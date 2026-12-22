@@ -11,8 +11,8 @@ films) and Mado (pictures), and stands on their foundations.
 first commit: CI, the installer, the updater, the release workflow and the downloads page; the
 window with its engine and token, Setup fetching ffmpeg, Settings (light or dark, Start with
 Windows, updates, nightly backups and restoring one, the export), and records damaged past use.
-Nothing of the shrinking yet. Next: the look, three of them drawn on the Tatami Looks canvas for
-the owner to pick, then [What's next](#whats-next).
+Nothing of the shrinking yet. The look is chosen: all three drawn on the Tatami Looks canvas, as
+themes, Sumi the default (under Design). Next: [What's next](#whats-next).
 
 ## Ground rules
 
@@ -20,9 +20,10 @@ the owner to pick, then [What's next](#whats-next).
   2026-12-22: "Make sure to only have the main branch for the repo"). No feature branches,
   worktrees or PRs unless the owner asks. Commit and push to `main` once every check passes. If
   another session is working at the same time, stage only your own files (never `git add -A`).
-- **Never change the look unasked.** Once the owner picks Tatami's look on its design canvas, its
-  colours, type, shapes and motion live in [app/src/styles/tokens.css](app/src/styles/tokens.css)
-  and change only with the owner. Until then the app wears Kura's Cinema tokens as a stand-in.
+- **Never change the look unasked.** Tatami's three themes (Sumi, Igusa and Heri, under Design)
+  come from its design canvas: their colours, type, shapes and motion live in
+  [app/src/styles/tokens.css](app/src/styles/tokens.css) and change only with the owner. Until
+  they're built there, the app wears Kura's Cinema tokens as a stand-in.
 - **Nothing changes unasked.** Tatami shrinks only the videos the owner ticked, to the place they
   chose. A copy replaces its original only after it has passed every check; the original then
   goes to quarantine for 7 days (or is deleted, if the owner chose that), and Jobs puts it back
@@ -137,8 +138,9 @@ Everything decided so far. Don't ask again; change only with the owner.
   card decodes. AV1 is the choice for "Smallest": the card's own AV1 encoder where it has one
   (RTX 40 and 50, Arc, RX 7000), else SVT-AV1 on the processor, which takes hours a film. The
   processor's route is AV1 because x265 is GPL and isn't in Tatami's ffmpeg.
-- AI on the PC: VMAF (Netflix's machine-learned model of how people see quality, BSD-2-Clause-Patent,
-  inside ffmpeg) picks each video's setting from short samples and checks the finished copy.
+- AI on the PC: VMAF (Netflix's machine-learned model of how people see quality,
+  BSD-2-Clause-Patent, inside ffmpeg) picks each video's setting from short samples and checks the
+  finished copy.
   Optional, later: Whisper (as in Kura) names audio tracks that have no language, for "keep only
   these languages", off by default. Not wanted: AI "compression" formats nothing plays, and AI
   denoising, which changes the picture.
@@ -191,10 +193,30 @@ Everything decided so far. Don't ask again; change only with the owner.
   as under Delivery.
 
 **Design**
-- To be chosen: "look of its own in the same family" (the owner, 2026-12-22): three looks drawn on
-  the Tatami Looks canvas for the owner to pick, each with Shrink, Jobs and a video's before and
-  after card, dark first with a light counterpart, made-up names only. Until then Kura's Cinema
-  tokens stand in.
+- **Three themes, Sumi the default.** The owner asked for a "look of its own in the same family"
+  (2026-12-22). Three looks were drawn on the
+  [Tatami Looks](https://claude.ai/artifact/7fs9VCPKfinLowoh4nPenq) canvas: Shrink, Jobs, a video's
+  card and Settings, dark and light, with made-up names. Then the owner asked: "Would it be possible
+  to have all 3 as themes, with Sumi as the default?", and answered "Yes".
+  - Each theme is whole, as drawn: its colours, type, corner shapes and one signature touch, in dark
+    and light. The screens and where everything sits are the same in all three. The signature
+    touches live in shared parts (the progress bar, the panel and the done mark).
+  - The theme is chosen in Settings › General (Sumi, Igusa, Heri), beside light or dark. The shell
+    keeps both, so the window opens in them from its first frame, as Maku's schemes do.
+  - Tatami's icon, the downloads page and the README's pictures use Sumi.
+  - Every screen is checked in all six combinations: three themes, dark and light.
+  - **Sumi** 墨, ink and the seal (the default): warm ink-black ground #121110, panels #1a1816,
+    text #f4f1ec, a vermilion accent #ff6b4a; light, a shoji-white ground #f5f5f2, panels #ffffff,
+    vermilion #cc3d1d. Hanken Grotesk for words and Fragment Mono for numbers; panels 14 px round.
+    What's done is stamped with a small solid square, like a name seal.
+  - **Igusa** 藺草, the rush: green-black ground #0d110e, panels #131915, text #edf2e8, a rush green
+    accent #a9cc78; light, ground #ecefe4, panels #fafbf6, green #4d7a20. DM Sans and DM Mono;
+    panels 18 px, pill buttons, a ribbed rail. Progress fills as woven rush: a strand for each video
+    and a row for each night.
+  - **Heri** 縁, the border: ink ground #0e0e12, panels #15151b with a #3d3170 band along their top
+    and down the rail, a wisteria accent #b9a3ff; light, ground #f2f1f6, panels #ffffff with a
+    #cfc4f4 band, wisteria #5a3ec8. Red Hat Display, Text and Mono; panels 10 px, crisp.
+  - The other values are on the canvas. Until the themes are built, Kura's Cinema tokens stand in.
 - Kura's rules carry over: motion that explains (120 ms hover and press, 200 ms toggles, 320 ms
   panels, one curve `cubic-bezier(.2,.8,.2,1)`, none when Windows' animation effects are off),
   status by shape first, light and dark designed together (as Windows is, or chosen in Settings ›
@@ -281,8 +303,9 @@ Everything decided so far. Don't ask again; change only with the owner.
 
 ## What's next
 
-1. The look: three looks on the Tatami Looks canvas, the owner's pick, its snapshots in
-   `docs/design/`, then every screen drawn in it.
+1. The themes: Sumi, Igusa and Heri as tokens, Sumi the default, with the Theme choice in
+   Settings › General; the Tatami Looks canvas's snapshot in `docs/design/`; then every screen drawn
+   in them.
 2. Tatami 1.0: Setup's PC check (each encoder tested and timed on the PC); Shrink (the tree, To,
    the choices and the numbers, Start now or tonight); the VMAF search, the shrink in pieces and
    every check; replacing, or saving to a new folder, with quarantine and Put back; Jobs with the
