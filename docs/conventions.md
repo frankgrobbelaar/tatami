@@ -50,9 +50,9 @@ How Tatami's code is written. The aim is code a newcomer can read top to bottom 
   loading, errors, caching and refetching. Local UI state stays in `useState`. Add a global store
   only when two distant screens truly share client state.
 - Every screen designs its **loading, empty and error** states, following the "small things" board.
-- Style with Tailwind classes built from the tokens (see [design.md](design.md); Kura's Cinema
-  tokens stand in until the three themes are built). Inline `style` only for values computed at
-  runtime (how far a progress bar's fill has moved, say).
+- Style with Tailwind classes built from the tokens (see [design.md](design.md)), which follow the
+  theme. Inline `style` only for values computed at runtime (how far a progress bar's fill has
+  moved, say).
 - Motion comes only from the tokens and moves only `transform` and `opacity`; motion run from
   code asks `prefers-reduced-motion` first (see [design.md](design.md#motion)).
 - Accessibility is part of done: real `<button>` and `<a>`, labels on icon-only buttons, visible

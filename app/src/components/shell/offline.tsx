@@ -15,9 +15,9 @@ export function Offline() {
   return (
     <div
       role="status"
-      className="flex animate-pop items-center gap-3 rounded-18 border border-tint/10 bg-raised px-4 py-3.5 text-14 shadow-toast"
+      className="flex animate-pop items-center gap-3 rounded-card border border-panel-edge bg-panel px-4 py-3.5 text-14 shadow-card"
     >
-      <WifiOff size={20} aria-hidden="true" className="shrink-0 text-fg-soft" />
+      <WifiOff size={20} aria-hidden="true" className="shrink-0 text-soft" />
       <span>
         You're offline. Downloads and the check for a new version wait till you're back; everything
         else keeps working.

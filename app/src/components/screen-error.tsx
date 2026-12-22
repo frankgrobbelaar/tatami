@@ -1,4 +1,6 @@
 import { Component, type ReactNode } from "react";
+import { Panel } from "@/components/panel";
+import { Problem } from "@/components/problem";
 import { Button } from "@/components/ui/button";
 
 interface State {
@@ -20,14 +22,12 @@ export class ScreenError extends Component<{ children: ReactNode }, State> {
     const { error } = this.state;
     if (!error) return this.props.children;
     return (
-      <section
-        role="alert"
-        className="flex animate-fade-up flex-col gap-3 rounded-18 border border-broken/26 bg-broken/7 px-4.5 py-4"
-      >
-        <p>
-          <strong>This screen couldn't be shown.</strong> Nothing in your folders was touched.
-        </p>
-        <pre className="max-h-40 overflow-auto rounded-12 bg-inset px-3 py-2.5 font-mono text-11 text-fg-muted leading-[1.7]">
+      <Panel role="alert" className="flex animate-fade-up flex-col gap-3 px-5.5 pt-3.5 pb-4">
+        <Problem>
+          <strong className="font-semibold">This screen couldn't be shown.</strong> Nothing in your
+          folders was touched.
+        </Problem>
+        <pre className="max-h-40 overflow-auto rounded-field bg-well px-3 py-2.5 font-mono text-11 text-muted leading-[1.7]">
           {error.message}
         </pre>
         <div className="flex flex-wrap gap-2">
@@ -38,7 +38,7 @@ export class ScreenError extends Component<{ children: ReactNode }, State> {
             Try again
           </Button>
         </div>
-      </section>
+      </Panel>
     );
   }
 }

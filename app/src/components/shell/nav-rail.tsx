@@ -1,11 +1,13 @@
+import { Fragment } from "react";
 import { Link, useLocation } from "react-router";
 import { cn } from "@/lib/utils";
 import { sectionOf, sections } from "./sections";
 
 /**
- * The main navigation. A column of tiles beside the page; in a compact window (under 900 px) the
- * tiles flow into a row on top. It never scrolls with the page. The section a page sits in stays
- * lit while it's open.
+ * The main navigation: the rail, a column of tiles beside the page in the theme's chrome (ribbed
+ * in Igusa, with Heri's band down its edge), Settings apart at its foot. In a compact window
+ * (under 900 px) the tiles sit in a row on top instead. It never scrolls with the page. The
+ * section a page sits in stays lit while it's open.
  */
 export function NavRail() {
   const location = useLocation();
@@ -13,24 +15,26 @@ export function NavRail() {
   return (
     <nav
       aria-label="Main"
-      className="flex shrink-0 flex-col px-2.5 pt-2 pb-3 standard:w-24 standard:pb-5"
+      className="rail-ground flex shrink-0 items-center gap-1.5 border-chrome-edge border-b px-3.5 py-2 standard:w-19 standard:flex-col standard:border-r standard:border-b-0 standard:px-0 standard:pt-3 standard:pb-3.5 standard:shadow-rail"
     >
-      <div className="flex flex-wrap gap-1.5">
-        {sections.map(({ path, label, icon: Icon }) => (
+      {sections.map(({ path, label, icon: Icon, apart }) => (
+        <Fragment key={path}>
+          {apart && <span aria-hidden="true" className="flex-1" />}
           <Link
-            key={path}
             to={path}
             aria-current={path === lit ? "page" : undefined}
             className={cn(
-              "press relative flex min-h-16 flex-[1_1_72px] flex-col items-center justify-center gap-1 rounded-16 px-1 py-1.5 font-bold text-11",
-              path === lit ? "bg-accent/12 text-accent-fg" : "text-fg-muted",
+              "press flex h-14.5 w-15 shrink-0 flex-col items-center justify-center gap-1 rounded-field text-11",
+              path === lit
+                ? "bg-accent-soft font-semibold text-accent-fg"
+                : "font-medium text-muted",
             )}
           >
-            <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+            <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
             {label}
           </Link>
-        ))}
-      </div>
+        </Fragment>
+      ))}
     </nav>
   );
 }

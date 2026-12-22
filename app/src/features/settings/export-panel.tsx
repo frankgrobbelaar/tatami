@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import { useState } from "react";
+import { Problem } from "@/components/problem";
 import { Button } from "@/components/ui/button";
 import { pickExport, pickFolder } from "@/lib/dialogs";
 import { restartEngine, useEngine, useExport, useImportExport } from "@/lib/engine";
@@ -68,7 +69,7 @@ export function ExportPanel() {
     <Panel
       title="Export and import"
       note="One zip with everything, in files you can open without Tatami."
-      className="flex-[1_1_300px] border-accent/35 bg-accent/5"
+      className="flex-[1_1_300px]"
     >
       <ul className="flex flex-col gap-1.5 text-13">
         {IN_IT.map((item) => (
@@ -79,7 +80,7 @@ export function ExportPanel() {
         ))}
       </ul>
       {done && (
-        <div className="flex flex-wrap items-center gap-2.5 rounded-14 bg-tint/4 px-3.5 py-2.5 text-13">
+        <div className="flex flex-wrap items-center gap-2.5 rounded-card bg-raised px-3.5 py-2.5 text-13">
           <Check size={16} aria-hidden="true" className="text-accent-fg" />
           <span className="min-w-0 flex-1 font-mono text-12 [overflow-wrap:anywhere]">
             {done.path} · {size(done.size)}
@@ -94,32 +95,27 @@ export function ExportPanel() {
         </div>
       )}
       {waiting && (
-        <p className="text-13 text-fg-soft">
+        <p className="text-13 text-soft">
           Tatami is starting again to import {split(asked?.path ?? "")[0]}.
         </p>
       )}
       {chosen && (
         <fieldset
           aria-label={`Import ${split(chosen)[0]}?`}
-          className="flex animate-fade-up flex-col gap-3 rounded-16 border border-edge bg-glass p-4"
+          className="flex animate-fade-up flex-col gap-3 rounded-card border border-field-edge bg-raised p-4"
         >
-          <span className="font-extrabold text-14">Import {split(chosen)[0]}?</span>
-          <span className="text-13 text-fg-soft">
+          <span className="font-semibold text-14">Import {split(chosen)[0]}?</span>
+          <span className="text-13 text-soft">
             Tatami's records become the export's, your settings too. Your videos stay as they are.
             What Tatami knows now is backed up first, so you can come back to it from Backups.
           </span>
           {importing.isError && (
-            <p role="alert" className="text-13 text-broken-fg">
+            <Problem role="alert" className="text-13">
               {importing.error.message}
-            </p>
+            </Problem>
           )}
           <div className="flex flex-wrap gap-2.5">
-            <Button
-              size="sm"
-              variant="danger"
-              disabled={importing.isPending}
-              onClick={importChosen}
-            >
+            <Button size="sm" disabled={importing.isPending} onClick={importChosen}>
               Import it
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setChosen(null)}>
@@ -129,19 +125,20 @@ export function ExportPanel() {
         </fieldset>
       )}
       {(exporting.isError || explorer.problem) && (
-        <p role="alert" className="text-13 text-broken-fg">
+        <Problem role="alert" className="text-13">
           {exporting.error?.message ?? explorer.problem}
-        </p>
+        </Problem>
       )}
       <div className="mt-auto flex flex-wrap gap-2.5">
         <Button
           variant="primary"
+          size="sm"
           disabled={picking || exporting.isPending || waiting}
           onClick={() => void exportEverything()}
         >
           {exporting.isPending ? "Exporting…" : "Export everything"}
         </Button>
-        <Button disabled={picking || waiting} onClick={() => void chooseExport()}>
+        <Button size="sm" disabled={picking || waiting} onClick={() => void chooseExport()}>
           Import an export
         </Button>
       </div>

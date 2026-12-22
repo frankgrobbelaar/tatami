@@ -13,6 +13,8 @@ with Rust stable (edition 2024).
 | `app/src-tauri/src/updater.rs` | Updates from the GitHub releases |
 | `app/src-tauri/src/tray.rs` | The tray icon, starting with Windows, and notifications |
 | `app/src-tauri/src/process.rs` | Running console programs without a console window |
+| `app/src-tauri/src/look.rs` | The window in the theme and light or dark chosen, and keeping both |
+| `app/src-tauri/src/single.rs` | Waiting for a Tatami only just starting (single-instance, below) |
 | `app/src-tauri/tauri.conf.json` | Name, version source, window, security policy, bundle, updater address and key |
 | `app/src-tauri/tauri.bundle.conf.json` | Extra settings for building the installer (see below) |
 | `app/src-tauri/capabilities/default.json` | What the window may ask of the shell |
@@ -28,13 +30,27 @@ title bar (`app/src/components/shell/title-bar.tsx`) as the design shows. Elemen
 doesn't appear when hovering our maximise button; Win+Z and dragging to the screen's edges still
 work.
 
-Light or dark (`look.rs`): the shell makes the window itself at start (`"create": false` in the
-config, then `WebviewWindowBuilder::from_config`), giving it the look the owner chose in Settings >
-General: none of its own to follow Windows, or always light or always dark. WebView2 takes the
-window's theme as the page's `prefers-color-scheme`, so the page is light or dark from its first
-frame, and its colours change with it (`light-dark()` in `tokens.css`). The window's own colour
-under the page, seen before it draws, follows the theme too (`ThemeChanged`). The UI reads and
-sets the look with the `look` and `set_look` commands (`app/src/lib/look.ts`).
+The theme, and light or dark (`look.rs`): the shell makes the window itself at start
+(`"create": false` in the config, then `WebviewWindowBuilder::from_config`), in what the owner
+chose in Settings > General.
+
+- **Light or dark**: none of its own to follow Windows, or always light or always dark. WebView2
+  takes the window's theme as the page's `prefers-color-scheme`, so the page is light or dark from
+  its first frame, and its colours change with it (`light-dark()` in `tokens.css`).
+- **The theme** (Sumi, Igusa or Heri): the window's `initialization_script`, which runs before
+  the page in every load, is the theme kept (`window.__TATAMI_THEME__ = "igusa";`) and the page's
+  own script, `app/src/lib/theme-script.js`, which `look.rs` embeds as it is. The script puts the
+  theme on `<html>` as `data-theme` before the first frame, waiting for `<html>` when it runs before
+  there is one; on a reload it takes the newest theme chosen in the session instead. Its tests run
+  it in `theme.test.ts`.
+- **The window's own colour** under the page, seen before it draws, is the theme's ground, light or
+  dark: set as the window is made, when the theme changes, and when light or dark does
+  (`ThemeChanged`). `tauri.conf.json`'s `backgroundColor` is Sumi's dark ground.
+
+A choice is shown first and kept after (`show_then_keep`): one the window doesn't take isn't
+kept, and one that can't be kept comes off the window again. The UI reads and sets them with the
+`look` and `set_look` commands (`app/src/lib/look.ts`) and `theme` and `set_theme`
+(`app/src/lib/theme.ts`, which puts a new theme on the page itself, fading in as one).
 
 ## Commands and events
 
@@ -52,6 +68,7 @@ The UI calls the shell through these commands and listens to two events:
 | `start_with_windows`, `set_start_with_windows` | command | Whether Tatami starts with Windows, in the tray |
 | `keep_in_tray`, `set_keep_in_tray` | command | Whether closing the window keeps Tatami running in the tray |
 | `look`, `set_look` | command | Light or dark: `windows` (as Windows is), `light` or `dark` |
+| `theme`, `set_theme` | command | The theme: `sumi` (the default), `igusa` or `heri` |
 | `engine-status` | event | Sent whenever the engine's status changes |
 | `notice` | event | What the engine tells of, while the window is open |
 
@@ -75,8 +92,10 @@ the person, so write it as a sentence.
 - **single-instance**: opening Tatami again focuses the open window, because two copies would share
   one database. The plugin has a gap, found in Mado: a second start that finds the first's lock
   (`<identifier>-sim`) before the first has made its message window (`<identifier>-sic`) carries
-  on as a second copy. Mado's `main.rs` first waits for that window, two seconds at most, whenever
-  the lock is taken (`opened::wait_for_first`); Tatami doesn't wait yet.
+  on as a second copy. So `main.rs` first waits for that window whenever the lock is taken,
+  looking every 10 ms for two seconds at most (`single::wait_for_first`, as Mado's
+  `opened::wait_for_first`), then lets the plugin hand over to it. The plugin (2.5.5) waits a
+  second of its own; the wait before it covers a first Tatami slower to start than that.
 - **updater**: downloads and verifies updates. Configured under `plugins.updater`: the address of
   the newest release's `latest.json`, the public key, and passive install mode. Tatami drives it
   from Rust (`updater.rs`), so the window needs no updater permission and the downloaded
@@ -94,10 +113,10 @@ the person, so write it as a sentence.
   Don't turn it on from a development build: Windows would start that build at sign-in.
 - **Closing the window** quits Tatami, unless "Keep Tatami running when you close the window" is on
   (Settings > General, `keep_in_tray` in `tray.rs`): then it hides the window and Tatami carries on
-  in the tray. The shell keeps that choice, and light or dark, in `window.json` in its own folder
-  (`choices.rs`; `%LOCALAPPDATA%\io.github.frankgrobbelaar.tatami`, which uninstalling removes with
-  "Delete the application data"). Until the owner chooses, it's whatever "Start with Windows" is,
-  as closing was before it had a setting of its own.
+  in the tray. The shell keeps that choice, the theme, and light or dark, in `window.json` in its
+  own folder (`choices.rs`; `%LOCALAPPDATA%\io.github.frankgrobbelaar.tatami`, which uninstalling
+  removes with "Delete the application data"). Until the owner chooses, it's whatever "Start with
+  Windows" is, as closing was before it had a setting of its own.
 - **notification**: Windows notifications for what the engine tells of on its stdout after the
   ready line (`{"event":"notify",...}`: a finished batch, a queue that paused itself), and for an
   engine that can't run (it's then tried again by itself), shown only while the window is away

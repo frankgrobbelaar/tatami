@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { TatamiLogo } from "@/components/tatami-logo";
 import { Button } from "@/components/ui/button";
 import { useEngineChanged } from "@/lib/engine";
 
@@ -55,17 +56,14 @@ export function Notices() {
       onMouseLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
-      className="flex animate-pop items-center gap-3.5 rounded-18 bg-featured px-4 py-3.5 text-white shadow-toast"
+      className="flex animate-pop items-center gap-3.5 rounded-card border border-panel-edge bg-panel px-4 py-3.5 shadow-card"
     >
-      <span
-        aria-hidden="true"
-        className="relative size-11 shrink-0 overflow-hidden rounded-12 bg-[#2449b8]"
-      >
-        <span className="absolute -top-2.5 -right-2.5 size-8 rounded-full bg-featured-orb" />
+      <span className="grid size-11 shrink-0 place-items-center rounded-field bg-accent-soft">
+        <TatamiLogo size={22} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="font-extrabold">{notice.title}</span>
-        <span className="text-12 text-white/80">{notice.body}</span>
+        <span className="font-semibold">{notice.title}</span>
+        <span className="text-12.5 text-muted">{notice.body}</span>
       </span>
       {link && (
         <Button
@@ -87,7 +85,7 @@ export function Notices() {
           setNotice(null);
           setHeld(false);
         }}
-        className="press inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/70 hover:text-white"
+        className="press inline-flex size-8.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted hover:text-fg"
       >
         <X size={16} aria-hidden="true" />
       </button>

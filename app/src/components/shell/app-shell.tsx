@@ -28,7 +28,7 @@ export function AppShell() {
         <main
           key={location.pathname}
           id="main"
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-8 overflow-y-auto pr-8 pb-14 pl-3.5 *:shrink-0"
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-8 pb-6 *:shrink-0"
         >
           <ScreenError>{damage ? <DamagedRecords damage={damage} /> : <Outlet />}</ScreenError>
         </main>

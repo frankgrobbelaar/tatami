@@ -1,6 +1,8 @@
 import { Check } from "lucide-react";
 import { RadioGroup } from "radix-ui";
 import { useState } from "react";
+import { Problem } from "@/components/problem";
+import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import {
   type Backup,
@@ -52,7 +54,7 @@ export function BackupsPanel({ className }: { className?: string }) {
   return (
     <Panel title="Backups" note="Every night at 03:00, keeping the last 7." className={className}>
       {restoring ? (
-        <p className="text-13 text-fg-soft">
+        <p className="text-13 text-soft">
           Tatami is starting again to restore the backup from {madeAt(madeOf(asked?.name ?? ""))}.
         </p>
       ) : (
@@ -65,34 +67,31 @@ export function BackupsPanel({ className }: { className?: string }) {
         </>
       )}
       {problem && (
-        <p role="alert" className="text-13 text-broken-fg">
+        <Problem role="alert" className="text-13">
           {problem.message}
-        </p>
+        </Problem>
       )}
       {!restoring && (
         <div className="mt-auto flex flex-wrap gap-2">
           {choosing ? (
             <>
-              <Button
-                variant="danger"
-                disabled={!chosen || restore.isPending}
-                onClick={restoreChosen}
-              >
+              <Button size="sm" disabled={!chosen || restore.isPending} onClick={restoreChosen}>
                 Restore it
               </Button>
-              <Button variant="ghost" onClick={() => setChoosing(false)}>
+              <Button size="sm" variant="ghost" onClick={() => setChoosing(false)}>
                 Cancel
               </Button>
             </>
           ) : (
             <>
               <Button
+                size="sm"
                 disabled={!found.data || backUp.isPending}
                 onClick={() => backUp.mutate({ path: "/backups" })}
               >
                 {backUp.isPending ? "Backing up…" : "Back up now"}
               </Button>
-              <Button disabled={list.length === 0} onClick={() => setChoosing(true)}>
+              <Button size="sm" disabled={list.length === 0} onClick={() => setChoosing(true)}>
                 Restore a backup
               </Button>
             </>
@@ -107,20 +106,13 @@ export function BackupsPanel({ className }: { className?: string }) {
 function Last({ backup, loading }: { backup: Backup | undefined; loading: boolean }) {
   if (loading) return null;
   return (
-    <div className="flex items-center gap-2.5 rounded-16 bg-tint/4 px-3.5 py-3">
-      {backup ? (
-        <Check size={18} strokeWidth={3} aria-hidden="true" className="shrink-0 text-accent-fg" />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="size-4.5 shrink-0 rounded-full shadow-[inset_0_0_0_2px_var(--color-missing)]"
-        />
-      )}
+    <div className="flex items-center gap-3 rounded-card bg-raised px-3.5 py-3">
+      <StatusMark status={backup ? "done" : "planned"} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="font-extrabold text-14">
+        <span className="font-semibold text-14">
           {backup ? `Last backup ${madeAt(backup.made)}` : "No backup yet"}
         </span>
-        <span className="text-12 text-fg-muted">
+        <span className="text-12.5 text-muted">
           {backup ? `${size(backup.size)} · checked` : "The first is made tonight at 03:00."}
         </span>
       </span>
@@ -137,11 +129,11 @@ function Outcome({ restored }: { restored: Backups["restored"] }) {
     ? "the export"
     : `the backup from ${madeAt(madeOf(restored.name))}`;
   return restored.problem ? (
-    <p role="alert" className="text-13 text-broken-fg">
+    <Problem role="alert" className="text-13">
       {capitalised(what)} wasn't restored: {restored.problem}
-    </p>
+    </Problem>
   ) : (
-    <p className="flex items-center gap-2 text-13 text-fg-soft">
+    <p className="flex items-center gap-2 text-13 text-soft">
       <Check size={16} aria-hidden="true" className="shrink-0 text-accent-fg" />
       {what === "the export" ? "Imported the export." : `Restored ${what}.`}
     </p>
@@ -172,23 +164,21 @@ function Choose(props: {
               value={backup.name}
               aria-label={`${made}${kind ? ` · ${kind}` : ""}, ${size(backup.size)}`}
               className={cn(
-                "press flex min-h-11 cursor-pointer items-center gap-3 rounded-14 px-3 text-left text-14",
-                on ? "bg-accent/10 font-extrabold text-fg" : "font-bold text-fg-soft",
+                "press flex min-h-10 cursor-pointer items-center gap-3 rounded-card px-3 text-left text-14",
+                on ? "bg-accent-soft font-semibold text-fg" : "font-medium text-soft",
               )}
             >
               <Dot on={on} />
               <span className="min-w-0 flex-1">
                 {made}
-                {kind && <span className="font-medium text-12 text-fg-muted"> · {kind}</span>}
+                {kind && <span className="font-medium text-12 text-muted"> · {kind}</span>}
               </span>
-              <span className="font-medium font-mono text-12 text-fg-muted">
-                {size(backup.size)}
-              </span>
+              <span className="font-mono text-12 text-muted">{size(backup.size)}</span>
             </RadioGroup.Item>
           );
         })}
       </RadioGroup.Root>
-      <p className="text-12 text-fg-muted">
+      <p className="text-12.5 text-muted">
         Tatami's records go back to then. Your videos stay as they are. What Tatami knows now is
         backed up first, so you can come back to it.
       </p>
@@ -196,19 +186,18 @@ function Choose(props: {
   );
 }
 
+/** A radio's dot: the accent with a hole when chosen, an empty ring in the waiting colour when
+ * not. */
 function Dot({ on }: { on: boolean }) {
   return on ? (
     <span
       aria-hidden="true"
-      className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-accent"
+      className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-accent"
     >
-      <span className="size-2 rounded-full bg-on-accent" />
+      <span className="size-1.5 rounded-full bg-on-accent" />
     </span>
   ) : (
-    <span
-      aria-hidden="true"
-      className="size-5 shrink-0 rounded-full shadow-[inset_0_0_0_2px_var(--color-control)]"
-    />
+    <span aria-hidden="true" className="size-4 shrink-0 rounded-full border-[1.5px] border-wait" />
   );
 }
 

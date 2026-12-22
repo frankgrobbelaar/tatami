@@ -21,6 +21,22 @@ tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-updater = "2.14.1"
 
+# One Tatami at a time (single.rs): the single-instance plugin's lock and message window.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = [
+  "Win32_Foundation",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# single.rs's tests take the lock and make the window as a first Tatami does.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.101.0", features = [
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_LibraryLoader",
+] }
+
 [profile.release]
 codegen-units = 1
 lto = true

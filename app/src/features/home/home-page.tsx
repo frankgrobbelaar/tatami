@@ -14,9 +14,9 @@ export function HomePage() {
 
   return (
     <>
-      <header className="page-top flex animate-fade-up flex-col gap-1.5">
+      <header className="page-top flex animate-fade-up flex-col gap-1">
         <h1 className="type-title">Home</h1>
-        <p className="text-14 text-fg-muted">畳, your videos folded small.</p>
+        <p className="text-14 text-muted">Your videos, folded small.</p>
       </header>
 
       <EngineProblem queries={[settings]} />

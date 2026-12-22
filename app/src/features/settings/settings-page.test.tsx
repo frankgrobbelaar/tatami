@@ -50,7 +50,7 @@ const LAST_NIGHT = backup(stamp(1, "03:00"));
 function renderSettings(section = "general", shellAnswers = true) {
   if (shellAnswers) {
     shell.invoke.mockImplementation(
-      async (command: string, args?: { on?: boolean; look?: string }) => {
+      async (command: string, args?: { on?: boolean; look?: string; theme?: string }) => {
         if (command === "engine_status") return READY;
         if (command === "pick_folder") return "D:\\Backups";
         if (command === "start_with_windows") return false;
@@ -59,6 +59,8 @@ function renderSettings(section = "general", shellAnswers = true) {
         if (command === "set_keep_in_tray") return args?.on;
         if (command === "look") return "windows";
         if (command === "set_look") return args?.look;
+        if (command === "theme") return "sumi";
+        if (command === "set_theme") return args?.theme;
         return undefined;
       },
     );
@@ -109,6 +111,8 @@ describe("SettingsPage", () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     shell.invoke.mockReset();
+    delete document.documentElement.dataset.theme;
+    sessionStorage.clear();
   });
 
   it("starts Tatami with Windows, waiting in the tray, when asked", async () => {
@@ -154,6 +158,49 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(shell.invoke).toHaveBeenCalledWith("set_look", { look: "light" }));
     await waitFor(() => expect(radio("Light")).toHaveAttribute("aria-checked", "true"));
     expect(radio("Same as Windows")).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("wears the theme the owner picks at once, and keeps it", async () => {
+    fakeEngine({});
+    renderSettings("general");
+
+    const themes = await screen.findByRole("radiogroup", { name: "Theme" });
+    const radio = (name: RegExp) => within(themes).getByRole("radio", { name });
+    await waitFor(() => expect(radio(/^Sumi/)).toHaveAttribute("aria-checked", "true"));
+    expect(radio(/^Sumi/)).toHaveTextContent("Default");
+    expect(themes).toHaveAccessibleDescription(
+      "A theme changes the whole look: colours, type and shapes.",
+    );
+    radio(/^Igusa/).click();
+
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("igusa"));
+    await waitFor(() => expect(shell.invoke).toHaveBeenCalledWith("set_theme", { theme: "igusa" }));
+    await waitFor(() => expect(radio(/^Igusa/)).toHaveAttribute("aria-checked", "true"));
+    expect(radio(/^Sumi/)).toHaveAttribute("aria-checked", "false");
+    expect(radio(/^Heri/)).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("goes back to the theme it keeps when the one picked couldn't be kept", async () => {
+    fakeEngine({});
+    renderSettings("general");
+    const answer = shell.invoke.getMockImplementation();
+    shell.invoke.mockImplementation((command: string, args?: unknown) =>
+      command === "set_theme"
+        ? Promise.reject("Tatami couldn't keep that: the disk is full.")
+        : answer?.(command, args),
+    );
+
+    const themes = await screen.findByRole("radiogroup", { name: "Theme" });
+    const radio = (name: RegExp) => within(themes).getByRole("radio", { name });
+    await waitFor(() => expect(radio(/^Sumi/)).toHaveAttribute("aria-checked", "true"));
+    radio(/^Heri/).click();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Tatami couldn't keep that: the disk is full.",
+    );
+    expect(document.documentElement.dataset.theme).toBe("sumi");
+    expect(radio(/^Sumi/)).toHaveAttribute("aria-checked", "true");
+    expect(radio(/^Heri/)).toHaveAttribute("aria-checked", "false");
   });
 
   it("shows where the data lives and how big each part is", async () => {

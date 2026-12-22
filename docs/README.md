@@ -31,7 +31,7 @@ Every tool Tatami uses, its version on 2026-12-22, and the page that explains ho
 | Tailwind CSS | 4.3 | Styling, fed by the design tokens | [tailwind.md](stack/tailwind.md) |
 | shadcn/ui, Radix | shadcn 4.21, radix-ui 1.9 | Accessible component starting points | [tailwind.md](stack/tailwind.md) |
 | Lucide | 1.94 | Icons | [tailwind.md](stack/tailwind.md) |
-| Fontsource | 5.3 | Manrope and Geist Mono, bundled for offline use | [tailwind.md](stack/tailwind.md) |
+| Fontsource | 5.3 | The themes' fonts (Hanken Grotesk, Fragment Mono, DM Sans, DM Mono, Red Hat), bundled for offline use | [tailwind.md](stack/tailwind.md) |
 | Python | 3.14 | The engine's language | [python.md](stack/python.md) |
 | uv | 0.13 | Python, packages, lockfile, running tools | [python.md](stack/python.md) |
 | Ruff, Pyright | 0.17, 1.1.414 | Python lint, format and strict types | [python.md](stack/python.md) |

@@ -22,8 +22,7 @@ themes, Sumi the default (under Design). Next: [What's next](#whats-next).
   another session is working at the same time, stage only your own files (never `git add -A`).
 - **Never change the look unasked.** Tatami's three themes (Sumi, Igusa and Heri, under Design)
   come from its design canvas: their colours, type, shapes and motion live in
-  [app/src/styles/tokens.css](app/src/styles/tokens.css) and change only with the owner. Until
-  they're built there, the app wears Kura's Cinema tokens as a stand-in.
+  [app/src/styles/tokens.css](app/src/styles/tokens.css) and change only with the owner.
 - **The family's guidelines.** Tatami follows the development and design guidelines that Kura,
   Maku and Mado follow. The owner, 2026-12-22: "follow the development and design guidelines from
   the other projects in here as well". They're in [AGENTS.md](AGENTS.md), each area's AGENTS.md,
@@ -72,7 +71,8 @@ app/            the desktop app
 engine/         the engine (Python): src/tatami/, tests/, tools/ (build tools), tatami-engine.spec,
                 openapi.json
 docs/           how it all works; docs/design/ holds the screens
-scripts/        release.mjs (versions, notes, the downloads page), design-snapshot.mjs
+scripts/        release.mjs (versions, notes, the downloads page), design-snapshot.mjs,
+                readme-pictures.mjs (each screen in every theme, light and dark), cut-off.mjs
 .github/        CI and release workflows
 ```
 
@@ -222,8 +222,8 @@ Everything decided so far. Don't ask again; change only with the owner.
     and down the rail, a wisteria accent #b9a3ff; light, ground #f2f1f6, panels #ffffff with a
     #cfc4f4 band, wisteria #5a3ec8. Red Hat Display, Text and Mono; panels 10 px, crisp.
   - The other values are on the canvas, and its snapshot is in
-    [docs/design/looks.html](docs/design/looks.html). Until the themes are built, Kura's Cinema
-    tokens stand in.
+    [docs/design/looks.html](docs/design/looks.html). They're built as tokens in
+    `app/src/styles/tokens.css`, and their touches as shared parts (docs/design.md).
 - **Smooth, clean motion.** The owner, 2026-12-22: "Remember nice clean smooth motions is
   important as well". Motion explains what happened and never makes you wait:
   - 120 ms for hover and press, 200 ms for toggles, 320 ms for panels and cards, 600 to 900 ms for
@@ -322,10 +322,10 @@ Everything decided so far. Don't ask again; change only with the owner.
 
 ## What's next
 
-1. The themes: Sumi, Igusa and Heri as tokens, Sumi the default, with the Theme choice in
-   Settings › General; then every screen built to the canvas in them. (The mark, the downloads page
-   in Sumi, the README's tour of the designed screens and the canvas's snapshot in `docs/design/`
-   are done.)
+1. The themes: done (Sumi, Igusa and Heri as tokens with their fonts, corners and touches, Sumi
+   the default, the Theme choice in Settings › General, the window opening in it; the mark, the
+   downloads page in Sumi, the README's tour of the designed screens and the canvas's snapshot in
+   `docs/design/`). Every screen from here is built to the canvas in them.
 2. Tatami 1.0: Setup's PC check (each encoder tested and timed on the PC); Shrink (the tree, To,
    the choices and the numbers, Start now or tonight); the VMAF search, the shrink in pieces and
    every check; replacing, or saving to a new folder, with quarantine and Put back; Jobs with the

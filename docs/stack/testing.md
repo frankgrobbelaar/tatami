@@ -52,8 +52,8 @@ The family's patterns, from Kura's and Mado's tests:
   `vi.mock("@tauri-apps/api/event", ...)`; stub `fetch` with `vi.stubGlobal` for engine answers.
   `home-page.test.tsx` shows both.
 - Render with a fresh `QueryClient` (retries off) per test.
-- `utils.test.ts` reads `tokens.css` to check `cn()` knows every Cinema size and radius; Vitest is
-  told to load that one CSS file (`test.css.include`).
+- `utils.test.ts` reads `tokens.css` to check `cn()` knows every size and radius; Vitest is told
+  to load that one CSS file (`test.css.include`).
 - jsdom has no `matchMedia`: a test of motion run from code stubs it (`vi.stubGlobal`) both ways,
   `prefers-reduced-motion` on and off, and checks that nothing moves when it's on.
 - A progress bar's test hands it the engine's figures one after another and checks it shows each

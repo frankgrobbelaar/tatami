@@ -4,12 +4,14 @@ export interface Section {
   path: string;
   label: string;
   icon: LucideIcon;
+  /** Kept apart at the rail's far end, as the boards draw Settings. */
+  apart?: boolean;
 }
 
 /** The places in Tatami, in nav rail order. More join as Tatami is built. */
 export const sections: Section[] = [
   { path: "/", label: "Home", icon: House },
-  { path: "/settings", label: "Settings", icon: SlidersHorizontal },
+  { path: "/settings", label: "Settings", icon: SlidersHorizontal, apart: true },
 ];
 
 /** The section a page sits in, whose tile stays lit while it's open: its address's first part. */

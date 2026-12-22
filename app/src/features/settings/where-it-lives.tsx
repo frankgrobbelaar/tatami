@@ -1,3 +1,4 @@
+import { Problem } from "@/components/problem";
 import { Button } from "@/components/ui/button";
 import type { DataSizes } from "@/lib/engine";
 import { openFolder, useExplorer } from "@/lib/explorer";
@@ -11,15 +12,17 @@ export function WhereItLives(props: { found: DataSizes | null; children: React.R
   return (
     <Panel
       title="Where your data lives"
-      note={<span className="font-mono text-12 text-fg-soft">{found.folder}</span>}
+      note={<span className="font-mono text-12 text-soft">{found.folder}</span>}
       action={
-        <Button onClick={() => explorer.run(() => openFolder(found.folder))}>Open folder</Button>
+        <Button size="sm" onClick={() => explorer.run(() => openFolder(found.folder))}>
+          Open folder
+        </Button>
       }
     >
       {explorer.problem && (
-        <p role="alert" className="text-13 text-broken-fg">
+        <Problem role="alert" className="text-13">
           {explorer.problem}
-        </p>
+        </Problem>
       )}
       {props.children}
     </Panel>

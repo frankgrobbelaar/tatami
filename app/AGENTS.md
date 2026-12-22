@@ -18,32 +18,36 @@ foot, and the way back from damaged records. Tatami's own screens come from its 
   values map one to one to the tokens in `src/styles/tokens.css`.
 - The look is chosen: three themes, Sumi the default, Igusa and Heri beside it, each whole (its
   colours, type, corners and a signature touch) in dark and light
-  ([design.md](../docs/design.md#the-three-themes)). Until they're built, `src/styles/tokens.css`
-  holds Kura's Cinema tokens as they are. Use only tokens: Tailwind's own palette and scales are
-  switched off on purpose; if a value isn't a token, ask the owner before adding one, with its
-  value in all three themes, dark and light.
+  ([design.md](../docs/design.md#the-three-themes)). `src/styles/tokens.css` holds them: each
+  token named for its job (`bg-panel`, `text-muted`, `rounded-card`), each theme's value under it.
+  Use only tokens: Tailwind's own palette and scales are switched off on purpose; if a value isn't
+  a token, ask the owner before adding one, with its value in all three themes, dark and light.
 - A screen built from tokens is right in every theme. So a screen never names a theme's value and
   never asks which theme is on (the theme picker's swatches are the one exception), and a
-  signature touch comes only with its shared part: the progress bar, the panel, the done mark.
+  signature touch comes only with its shared part: the progress bar (`components/progress-bar.tsx`),
+  the panel (`components/panel.tsx`), the rail, and the done mark (`components/status-mark.tsx`).
+  No theme's accent means danger (Igusa's is green), so a problem says so with its hatched mark
+  (`components/problem.tsx`), its words in the text's own colour.
 - Light and dark come from the same classes: every colour token holds both (`light-dark()`), and
-  the page follows the window's theme. So no `white/…` or `black/…` on the interface (`bg-tint/6`,
-  `border-rule`, `bg-field`, `bg-well` instead); white and black only on video frames, and in a part
-  that stays dark, which carries `scheme-dark`. Check a new screen in all six combinations, each
+  the page follows the window's theme. So no `white/…` or `black/…` on the interface (`bg-raised`,
+  `border-rule`, `bg-field`, `bg-well` instead); white and black only on video frames (the `frame`
+  tokens), and in a part that stays dark, which carries `scheme-dark`. Check a new screen in all six combinations, each
   theme dark and light: `color-scheme: light` on `<html>` shows it light.
 - One primary action per view; the rest are secondary or ghost buttons.
 - Every screen designs its loading, empty and error states, and its small things: name the
   problem, say what Tatami did, offer the next step.
 - Motion follows [design.md](../docs/design.md#motion): the tokens' times (`duration-120`, `200`,
-  `320`, and 600 to 900 ms for charts and bars) and one curve (`ease-cinema` while Cinema stands
-  in), `animate-fade-up` for entrances, and only `transform` and `opacity` move. Reduced motion is
+  `320`, and 600 to 900 ms for charts and bars) and one curve (`ease-tatami`), `animate-fade-up`
+  for entrances, and only `transform` and `opacity` move. Reduced motion is
   handled globally for CSS; don't work around it. Motion run from code (a smooth scroll, a number
   counting up) asks `prefers-reduced-motion` itself first, as `features/setup/parts.tsx` does. A
   progress bar glides to each figure the engine reports, never ahead of it.
 - Accessible as built: real `<button>` and `<a>`, labels on icon-only buttons, visible focus, a
   keyboard path for everything, `role="alert"` or `role="status"` for messages that appear.
 - Only the page scrolls. A page starts with its top, its header or a breadcrumb, carrying
-  `page-top`, so it stays put while the rest scrolls under it. Below itself it paints a band
-  0.625rem deep in the window's colour, so what scrolls up disappears a little below the title. At
+  `page-top`, 22 px below the title bar as the boards draw it, so it stays put while the rest
+  scrolls under it. Below itself it paints a band 0.625rem deep in the page's ground, so what
+  scrolls up disappears a little below the title. At
   rest the band must cover nothing, so what follows a page top starts below the band and then as
   far again as a focus ring reaches (Mado found a deeper band covering cards).
 - Nothing is cut off. A focus ring reaches 5 px outside its element (3 px off its edge, 2 px wide:
@@ -108,6 +112,28 @@ foot, and the way back from damaged records. Tatami's own screens come from its 
   another font. Draw a symbol they lack (an arrow between words, say) rather than typing it.
 - No real films, series, titles or people in the UI, its tests or its examples: made-up names,
   and frames made by code.
+
+## Pictures of a screen
+
+To look at a screen as Tatami draws it, in all six looks, without running Tatami, shoot it from a
+test (the README's pictures will come the same way once Shrink and Jobs are built):
+
+- Draw it as the other tests do, in `AppShell` with made-up data, and call `dump("name")` from
+  `src/test/shots.ts` once it has settled. Call `measuredBoxes("name")` before drawing, for a stage
+  that fits a frame to its space, or anything else that measures itself (a slider's thumb). An
+  element marked `data-shot-top` as it's dumped is shot scrolled to the top of its column.
+- Wrap it in `describe.runIf(SHOTS)`, so it runs only when asked: it can stay in the repo.
+- A screen needs no theme or scheme of its own: the scripts wrap each one in all six
+  (`<html data-theme="heri" style="color-scheme: light">`).
+- From the repo's root:
+  `node scripts/readme-pictures.mjs --screens app/src/features/<area>/<name>-screens.test.tsx --out <folder>`
+  shoots each screen at 1440 × 960 in every theme, dark and light, into that folder
+  (`<screen>-<theme>-<scheme>.png`; `--theme` and `--scheme` narrow it). It stops when a screen
+  hasn't its theme's font for words, and warns of any words that came out in another font.
+- `src/test/pages-screens.test.tsx` draws every page and state no other screens test does: add a
+  page's new state there, or to its piece's own screens test, and `node scripts/cut-off.mjs` looks
+  it over with the rest, in all six looks
+  ([docs/development.md](../docs/development.md), "Finding what's cut off").
 
 ## Commands
 

@@ -88,11 +88,17 @@ PYTHON_LICENCES = {
     "shellingham": "ISC",
 }
 
-# Packages that ship as CSS and font files, which Vite's report (JavaScript only) doesn't list.
+# Packages that ship as CSS and font files, which Vite's report (JavaScript only) doesn't list:
+# Tailwind, and the three themes' fonts (app/src/main.tsx).
 STYLES_AND_FONTS = (
     "tailwindcss",
-    "@fontsource-variable/manrope",
-    "@fontsource-variable/geist-mono",
+    "@fontsource-variable/hanken-grotesk",
+    "@fontsource/fragment-mono",
+    "@fontsource-variable/dm-sans",
+    "@fontsource/dm-mono",
+    "@fontsource-variable/red-hat-text",
+    "@fontsource-variable/red-hat-display",
+    "@fontsource-variable/red-hat-mono",
 )
 
 _LICENCE_FILE = re.compile(

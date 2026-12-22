@@ -9,12 +9,17 @@ mod explorer;
 mod links;
 mod look;
 mod process;
+mod single;
 mod tray;
 mod updater;
 
 use tauri::{Manager, RunEvent, WindowEvent};
 
 fn main() {
+    let context = tauri::generate_context!();
+    // A second start hands itself over to the Tatami running: it waits for that Tatami's window
+    // if it's only just starting, rather than give up on it (single.rs).
+    single::wait_for_first(&context.config().identifier);
     let app = tauri::Builder::default()
         // Opening Tatami again shows the window that's already open (or waiting in the tray):
         // two copies would share one database.
@@ -49,6 +54,8 @@ fn main() {
             tray::set_keep_in_tray,
             look::look,
             look::set_look,
+            look::theme,
+            look::set_theme,
         ])
         .on_window_event(|window, event| match event {
             // As the owner chose in Settings > General, closing the window keeps Tatami working in
@@ -72,7 +79,7 @@ fn main() {
             engine::start(app.handle().clone());
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Tatami's window couldn't be created");
 
     app.run(|app, event| {

@@ -13,7 +13,8 @@ process or updating belongs in the engine. Start with [../../AGENTS.md](../../AG
 | Starting, watching and stopping the engine | `src/engine.rs` |
 | Updates from the GitHub releases | `src/updater.rs` |
 | The tray icon, starting with Windows, notifications | `src/tray.rs` |
-| Making the window, light or dark | `src/look.rs` |
+| Making the window in its theme, light or dark, and keeping both | `src/look.rs` |
+| Waiting for a Tatami only just starting, before single-instance | `src/single.rs` |
 | The shell's own choices (`window.json`) | `src/choices.rs` |
 | Pages opened in the browser (the downloads page) | `src/links.rs` |
 | Windows' dialogs (the folder picker, an export to import) | `src/dialogs.rs` |
@@ -34,8 +35,9 @@ process or updating belongs in the engine. Start with [../../AGENTS.md](../../AG
 - **Start programs with `process::hidden()`** so no console window flashes.
 - **One Tatami at a time.** Two copies would share one database, and two workers the same videos.
   The single-instance plugin hands a second start to the open window, but it has a gap Mado found
-  and closed (`opened::wait_for_first`, see [tauri.md](../../docs/stack/tauri.md#plugins)): wait
-  for the first copy's message window the same way before Jobs runs anything.
+  and closed: `main.rs` waits for the first copy's message window (`single::wait_for_first`, see
+  [tauri.md](../../docs/stack/tauri.md#plugins)) before the plugin starts. Keep it first in
+  `main`.
 - **The registry: only Tatami's own keys, under HKCU**, if Tatami ever writes there (a File
   Explorer menu entry, say), as Mado's "Open in Mado" does. Never a file type's default value,
   never `UserChoice`, never another app's key or value: which app opens a video stays the owner's
@@ -43,6 +45,9 @@ process or updating belongs in the engine. Start with [../../AGENTS.md](../../AG
   writes them (its uninstaller beside it), so a development build never points File Explorer at
   itself. Test the registry code against a root of the test's own, and the uninstaller's half with
   `windows/hooks-test.ps1`.
+- **The theme reaches the page before its first frame**: `look.rs` embeds
+  `app/src/lib/theme-script.js` in the window's initialization script, so change the two, and
+  `Theme` in `look.rs` and `app/src/lib/theme.ts`, together.
 - **The engine handshake is a contract**: the ready line, `TATAMI_TOKEN`, stdin closing. Change
   `engine.rs` and `engine/tests/test_cli.py` together.
 - **No secrets in the binary.** Updates need no login (the releases are public); the signing key

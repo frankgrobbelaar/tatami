@@ -6,8 +6,8 @@ default?", then answered "Yes" (2026-12-22). They're drawn on the
 [Tatami Looks canvas](https://claude.ai/artifact/7fs9VCPKfinLowoh4nPenq): Shrink, Jobs, a video's
 card and Settings, dark and light, with made-up names. The canvas is the source of truth to build
 to; its snapshot, which opens locally, is [design/looks.html](design/looks.html). Build to those
-boards, and never change the look unasked. Until the themes are built in the tokens, the app wears
-Kura's Cinema tokens as a stand-in (the stack pages that say "Cinema" mean those tokens).
+boards, and never change the look unasked. The themes live in the tokens
+([Tokens in code](#tokens-in-code)) and the shared parts ([Components](#components)).
 
 ## The bar
 
@@ -96,8 +96,9 @@ what happened and never makes you wait.
 In code:
 
 - Times are only the four above (`duration-120`, `duration-200`, `duration-320`, and 600 to 900
-  for a chart or bar), and the curve and the entrances come only from the tokens (`ease-cinema`
-  while Cinema stands in, `animate-fade-up`). A screen never types a time in ms or a curve.
+  for a chart or bar), and the curve and the entrances come only from the tokens (`ease-tatami`,
+  `animate-fade-up`). A screen never types a time in ms or a curve. A transition without a
+  duration takes 200 ms on the curve (the tokens' default).
 - Colour, size, shadows and filters never animate: they change at once, or a layer fades in over
   or under (`opacity`). A hover's tint is a layer fading in, and a switch turns on by fading in
   the accent under its thumb; never `transition-colors`. A bar fills by sliding its fill
@@ -125,25 +126,43 @@ How each is checked:
 | Nothing with animation effects off | Turn off Windows' Settings › Accessibility › Visual effects › Animation effects (or, in DevTools, Rendering › Emulate CSS media feature `prefers-reduced-motion: reduce`): every screen is still, and a bar jumps to its figure. A test of motion run from code stubs `window.matchMedia` both ways (jsdom has none) |
 
 ```powershell
-git grep -nE '[0-9]m?s\b|cubic-bezier|ease-(in|out|linear)\b' -- app/src ':!app/src/styles/tokens.css'
-git grep -noE 'duration-[0-9]+|delay-[0-9]+' -- app/src | Select-String -NotMatch 'duration-(120|200|320|[6-8][0-9]{2}|900)$'
-git grep -nE 'transition-(all|colors|shadow|\[)|transition:' -- app/src
+git grep --untracked -nE '[0-9]m?s\b|cubic-bezier|ease-(in|out|linear)\b' -- app/src ':!app/src/styles/tokens.css'
+git grep --untracked -noE 'duration-[0-9]+|delay-[0-9]+' -- app/src | Select-String -NotMatch 'duration-(120|200|320|[6-8][0-9]{2}|900)$'
+git grep --untracked -nE 'transition-(all|colors|shadow|\[)|transition:' -- app/src
 ```
+
+(`--untracked` searches new files too, before they're committed.)
 
 ## Tokens in code
 
 The tokens live in [app/src/styles/tokens.css](../app/src/styles/tokens.css); Tailwind turns them
-into classes ([stack/tailwind.md](stack/tailwind.md)), and Tailwind's own palette is switched off
-so nothing off-system creeps in. A colour that differs in light mode is written
-`light-dark(light, dark)`, so one class serves both. For now they're Kura's Cinema values, as
-Kura's [design page](https://github.com/frankgrobbelaar/kura/blob/main/docs/design.md) lists them;
-the three themes replace them, value for value from the canvas.
+into classes ([stack/tailwind.md](stack/tailwind.md)), and Tailwind's own palette and scales are
+switched off so nothing off-system creeps in. They're named for what they're for, after the
+canvas, and every one holds all three themes: each reads its theme's value (`--theme-ground`,
+`--theme-accent`…), set by the theme the page wears, `data-theme="sumi"`, `"igusa"` or `"heri"`
+on `<html>` (Sumi when it wears none). A colour is written `light-dark(light, dark)`, so one class
+serves both. The values are the canvas's, value for value.
+
+| What | Classes (from the tokens) |
+| --- | --- |
+| Surfaces | `ground` (the page), `chrome` and `chrome-edge` (the title bar and the rail), `panel` and `panel-edge`, `raised` (inside a panel: a chosen card, a chip, a round button), `rule` (a line between rows), `field` and `field-edge` (a field, a secondary button, the chosen one of a few), `well` (under a choice of a few, a switch that's off) |
+| Text | `fg`, `soft` (labels, choices not chosen), `muted` (what's secondary), `faint` (footnotes, scales) |
+| The accent | `accent`, `on-accent` (words and icons on it), `accent-fg` (words in it), `accent-soft` (its wash: where you are) |
+| Bars and status | `track`, `used` (a drive's room used), `wait` (planned, left alone, off), `scrim` (over the page, behind a card) |
+| On a video's frame | `frame-tag`, `on-frame`, `on-frame-soft`, `frame-ink`: the same in every theme, as a frame is shown as it is |
+| Type | `font-sans` (words), `font-display` (headings: Heri's Red Hat Display, the others' own sans), `font-mono` (numbers, sizes, paths, times); sizes by their pixels, `text-9.5` to `text-34`; heading roles `type-hero`, `type-title`, `type-heading` and `type-eyebrow` (`global.css`) |
+| Shape | `rounded-panel`, `rounded-card` and `rounded-field`, each theme's own; `rounded-2` (a status mark), `rounded-4`, `rounded-5` (a tick box); buttons and tags are pills, `rounded-full` |
+| Depth | `shadow-panel` (Heri's band along a panel's top), `shadow-rail` (Heri's band down the rail), `shadow-card` (a card over the page), `shadow-chosen` (the chosen one of a few), `shadow-handle` (a handle on a frame) |
+| Textures | `bar-track`, `bar-fill`, `hatched` and `rail-ground` (`global.css`): a bar's track and fill (Igusa's woven rush), the accent hatched (a problem, a job's need on a drive), the rail's ground (Igusa's ribs) |
+| Motion | `ease-tatami`; `duration-120`, `-200`, `-320` and 600 to 900; `animate-fade-up`, `-pop`, `-card-in`, `-fade-in`, `-grow-x` and `-pulse` |
 
 Rules of thumb:
 
 - One `bg-accent` button per view; everything else is secondary or ghost.
 - Text on the accent is always `text-on-accent`; accent-coloured text is `text-accent-fg`, tuned
   for text in each theme, never `text-accent`.
+- No theme's accent means danger (Igusa's is green), and there's no danger colour: a problem is
+  said with `Problem`, its hatched mark beside words in the text's own colour.
 - No `white/…` or `black/…` on the interface: they don't turn with light mode. White and black are
   for what sits on a video's frame (a label on it), and a part that must stay dark carries
   `scheme-dark`.
@@ -156,17 +175,21 @@ Built so far, in `app/src/components/`:
 
 | Component | Use it for |
 | --- | --- |
-| `ui/button.tsx` | Every button. Variants `primary`, `secondary`, `ghost`, `danger`; sizes `md` (44 px) and `sm` (36 px); `asChild` to style a link |
-| `ui/dialog.tsx` | A card over the page, below the title bar, the page dimming behind it; `DialogHeader` and `DialogFooter` |
-| `ui/menu.tsx` | A row's "More" menu (⋮): what it can do, listed beside it |
-| `ui/segmented.tsx` | One choice from a few, side by side (Same as Windows, Light or Dark) |
-| `ui/switch.tsx`, `toggle.tsx` | On or off: the switch, and a row with its name and what it does |
+| `ui/button.tsx` | Every button, a pill. Variants `primary` (the accent), `secondary` (a field), `ghost` (words alone); sizes `md` (44 px) and `sm` (34 px); `asChild` to style a link |
+| `ui/dialog.tsx` | A card over the page, below the title bar, the page dimming behind it under the scrim; `DialogHeader` (its name, a line under it, its round cross), `DialogBody`, `DialogFooter` (below a rule) |
+| `ui/menu.tsx` | A row's "More" menu (⋮): what it can do, listed beside it in a card |
+| `ui/segmented.tsx` | One choice from a few, side by side in a well, the chosen one raised (Same as Windows, Light or Dark) |
+| `ui/switch.tsx`, `toggle.tsx` | On or off: the switch (40 × 22), and a row with its name, what it does and its switch at the end |
 | `ui/input.tsx` | A text field |
-| `panel.tsx` | A panel with its heading |
-| `empty-state.tsx` | A place with nothing in it yet, with its one next step |
+| `panel.tsx` | **Every panel**: `Panel`, a `<section>` (its props) in the theme's panel colour, edge, corners and shadow, which in Heri is the band along its top. Settings' and Setup's panels are built on it |
+| `progress-bar.tsx` | **Every bar of progress**: `ProgressBar` with `value` (0 to 100), `label` (what's getting on, for screen readers) and `className` (6 px tall; a job's is `h-2.5`, 10 px). Its fill slides inside its track and glides to each figure, never ahead; in Igusa it's woven rush. Setup's download bar is one |
+| `status-mark.tsx` | **A status by its shape**: `StatusMark` with `status` (`done`, the stamped square, Sumi's seal; `working`, pulsing; `planned`, dotted; `problem`, hatched) and `className`. Hidden from screen readers: the words beside it say what it is |
+| `theme-picker.tsx` | The three themes as cards with their swatches, `value` and `onChange` (Settings › General). The one part that shows a theme other than the one worn |
+| `empty-state.tsx` | A place with nothing in it yet, with its one next step, in a dashed edge; `MatsIllustration`, the mats of a room around the half mat in the accent |
 | `skeleton.tsx` | Shapes standing in for what's loading, the size and place of what comes |
-| `engine-problem.tsx`, `screen-error.tsx` | A screen whose data didn't come, and one that failed to draw: what happened and a way on |
-| `shell/` | The title bar, nav rail, update card and the notes at the window's foot (offline, what the engine tells of) around every screen |
+| `problem.tsx` | **Every problem said**: `Problem`, a paragraph (its props: `role="alert"` where it appears after something was asked) after a problem's hatched mark, beside its first line, its words in the text's own colour |
+| `engine-problem.tsx`, `screen-error.tsx` | A screen whose data didn't come, and one that failed to draw: a panel with the problem, what happened and a way on |
+| `shell/` | The title bar and the rail in the theme's chrome (the rail ribbed in Igusa, Heri's band down it, Settings at its foot), the update card and the notes at the window's foot (offline, what the engine tells of) around every screen |
 | `tatami-logo.tsx` | The mark: a four-and-a-half-mat room seen from above, its half mat stamped in the theme's accent like a seal |
 
 New primitives start from shadcn/ui (accessible, built on Radix) and are restyled to the tokens;
@@ -174,7 +197,7 @@ see [stack/tailwind.md](stack/tailwind.md).
 
 ## Patterns
 
-- **Page header**: `type-title`, a one-line summary under it in `text-fg-muted`, the page's primary
+- **Page header**: `type-title`, a one-line summary under it in `text-muted`, the page's primary
   action on the right.
 - **A long job**: its steps (done solid, now pulsing, the rest dotted), a bar with the percentage,
   "7 min left", and Pause, always there. A job's finish is a time on the clock, with how sure it is

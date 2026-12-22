@@ -9,9 +9,9 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 
-// Adapted from shadcn/ui's dialog (MIT, see LICENSE-shadcn.txt), restyled to Cinema: a card over
-// the page it tells more of, below the title bar, the page dimming behind it, with a header
-// (DialogHeader). Escape, the cross or a click beside it closes it; so does the title bar, which
+// Adapted from shadcn/ui's dialog (MIT, see LICENSE-shadcn.txt), restyled to Tatami: a card over
+// the page it tells more of, below the title bar, the page dimming behind it under the theme's
+// scrim, with a header (DialogHeader) and a foot below a rule (DialogFooter). Escape, the cross or a click beside it closes it; so does the title bar, which
 // keeps working (it lets the pointer through: TitleBar).
 
 export const Dialog = Primitive.Root;
@@ -43,13 +43,14 @@ export function DialogContent({
   }, []);
   return (
     <Primitive.Portal>
-      <Primitive.Overlay className="fixed inset-x-0 top-13 bottom-0 z-55 animate-fade-in bg-window/70" />
+      {/* Under the title bar (37 px with its edge), which keeps working. */}
+      <Primitive.Overlay className="fixed inset-x-0 top-9.25 bottom-0 z-55 animate-fade-in bg-scrim" />
       <Primitive.Content
         {...props}
         ref={content}
         data-slot="dialog"
         className={cn(
-          "fixed inset-x-0 top-[calc(3.25rem+6vh)] z-55 mx-auto flex max-h-[calc(100vh-3.25rem-6vh-2rem)] w-[min(40rem,calc(100vw-2rem))] animate-card-in flex-col overflow-hidden rounded-28 border border-edge bg-dialog shadow-dialog outline-none",
+          "fixed inset-x-0 top-[calc(37px+6vh)] z-55 mx-auto flex max-h-[calc(100vh-37px-6vh-2rem)] w-[min(40rem,calc(100vw-2rem))] animate-card-in flex-col overflow-hidden rounded-panel border border-panel-edge bg-panel shadow-card outline-none",
           className,
         )}
         // The card itself takes the focus as it opens, not its first button: the keyboard goes on
@@ -75,7 +76,9 @@ export function DialogContent({
 
 /** A card's heading: what it's about, which names it for screen readers too. */
 export function DialogTitle({ className, ...props }: ComponentProps<typeof Primitive.Title>) {
-  return <Primitive.Title className={cn("font-extrabold leading-tight", className)} {...props} />;
+  return (
+    <Primitive.Title className={cn("font-bold font-display leading-tight", className)} {...props} />
+  );
 }
 
 /** The line under a card's heading. Every card has one. */
@@ -83,22 +86,22 @@ export function DialogDescription({
   className,
   ...props
 }: ComponentProps<typeof Primitive.Description>) {
-  return <Primitive.Description className={cn("text-13 text-fg-muted", className)} {...props} />;
+  return <Primitive.Description className={cn("text-13 text-muted", className)} {...props} />;
 }
 
 /** A card's top: its heading, the line under it, and its cross. */
 export function DialogHeader({ title, description }: { title: ReactNode; description: ReactNode }) {
   return (
-    <header className="flex shrink-0 items-start gap-3 border-rule border-b px-6 pt-5 pb-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+    <header className="flex shrink-0 items-center gap-4 pt-4 pr-4 pb-3.5 pl-5.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-px">
         <DialogTitle className="text-18">{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </div>
       <Primitive.Close
         aria-label="Close"
-        className="press -mt-1 -mr-2 inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-fg-muted hover:bg-tint/8 hover:text-fg"
+        className="press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-raised text-soft"
       >
-        <X size={18} aria-hidden="true" />
+        <X size={15} strokeWidth={2} aria-hidden="true" />
       </Primitive.Close>
     </header>
   );
@@ -109,7 +112,7 @@ export function DialogBody({ className, children }: { className?: string; childr
   return (
     <div
       className={cn(
-        "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pt-4.5 pb-5.5",
+        "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5.5 pt-1 pb-5.5",
         className,
       )}
     >
@@ -129,7 +132,7 @@ export function DialogFooter({
   return (
     <div
       ref={at}
-      className="flex shrink-0 items-center justify-between gap-3 border-rule border-t px-4 py-2.5"
+      className="flex shrink-0 items-center justify-between gap-4 border-rule border-t py-3.5 pr-4.5 pl-5.5"
     >
       {children}
     </div>

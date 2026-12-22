@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Panel } from "@/components/panel";
+import { Problem } from "@/components/problem";
 import { Button } from "@/components/ui/button";
 import { type Damage, restartEngine, useRecordsAction } from "@/lib/engine";
 import { madeAt } from "@/lib/format";
@@ -48,18 +50,18 @@ export function DamagedRecords({ damage }: { damage: Damage }) {
 
   return (
     <>
-      <header className="page-top flex max-w-2xl animate-fade-up flex-col gap-1.5">
+      <header className="page-top flex max-w-2xl animate-fade-up flex-col gap-1">
         <h1 className="type-title">Tatami's records are damaged</h1>
-        <p className="text-14 text-fg-muted">
+        <p className="text-14 text-muted">
           {damage.badRead
             ? "Tatami couldn't read tatami.db, where it keeps what it knows about your videos, off its disk."
             : "Tatami can't read tatami.db, where it keeps what it knows about your videos."}{" "}
           Your videos are as they were.
         </p>
       </header>
-      <section
+      <Panel
         aria-label="The way back"
-        className="flex max-w-2xl animate-fade-up flex-col items-start gap-4 rounded-24 border border-edge bg-glass p-6 shadow-panel"
+        className="flex max-w-2xl animate-fade-up flex-col items-start gap-4 p-6"
       >
         {starting ? (
           <p role="status" className="text-15">
@@ -88,14 +90,14 @@ export function DamagedRecords({ damage }: { damage: Damage }) {
           </>
         )}
         {action.error && (
-          <p role="alert" className="text-13 text-broken-fg">
+          <Problem role="alert" className="text-13">
             {action.error.message}
-          </p>
+          </Problem>
         )}
-        <p className="text-12 text-fg-faint">
+        <p className="text-12 text-faint">
           Tatami keeps the damaged file beside its records, as it is. SQLite says: {damage.problem}.
         </p>
-      </section>
+      </Panel>
     </>
   );
 }

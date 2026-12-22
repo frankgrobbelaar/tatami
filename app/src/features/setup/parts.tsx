@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
+import { Panel as Card } from "@/components/panel";
 
 // The pieces every setup step is built from.
 
@@ -17,26 +18,26 @@ export function Panel(props: {
   }, []);
 
   return (
-    <section
+    <Card
       ref={panel}
       aria-labelledby={props.labelledBy}
-      className="flex animate-pop scroll-mt-6 flex-col gap-5 rounded-24 border border-accent/35 bg-raised p-6 shadow-panel"
+      className="flex animate-pop scroll-mt-6 flex-col gap-5 p-6"
     >
       <div className="flex flex-col gap-1">
-        <h2 id={props.labelledBy} className="font-extrabold text-24 tracking-[-0.02em]">
+        <h2 id={props.labelledBy} className="type-heading">
           {props.title}
         </h2>
-        {props.intro && <p className="text-14 text-fg-muted">{props.intro}</p>}
+        {props.intro && <p className="text-14 text-muted">{props.intro}</p>}
       </div>
       {props.children}
-    </section>
+    </Card>
   );
 }
 
 export function Footer({ note, children }: { note: string; children: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="flex-[1_1_320px] text-13 text-fg-muted">{note}</p>
+      <p className="flex-[1_1_320px] text-13 text-muted">{note}</p>
       <div className="flex gap-2.5">{children}</div>
     </div>
   );

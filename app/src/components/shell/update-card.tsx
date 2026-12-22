@@ -1,5 +1,6 @@
 import { ArrowDownToLine } from "lucide-react";
 import { useState } from "react";
+import { Problem } from "@/components/problem";
 import { Button } from "@/components/ui/button";
 import { openDownloadsPage } from "@/lib/links";
 import { useInstallUpdate, useReadyUpdate, whatsNew } from "@/lib/updates";
@@ -20,28 +21,26 @@ export function UpdateCard() {
   return (
     <section
       aria-labelledby="update-title"
-      className="fixed right-6 bottom-6 z-10 flex w-[min(26rem,calc(100vw-3rem))] animate-pop flex-col gap-4.5 rounded-28 border border-tint/10 bg-dialog p-7 shadow-dialog"
+      className="fixed right-6 bottom-6 z-10 flex w-[min(26rem,calc(100vw-3rem))] animate-pop flex-col gap-4.5 rounded-panel border border-panel-edge bg-panel p-6 shadow-card"
     >
       <div className="flex items-center gap-3.5">
-        <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">
-          <ArrowDownToLine size={22} strokeWidth={2.4} aria-hidden="true" />
+        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">
+          <ArrowDownToLine size={20} strokeWidth={2.2} aria-hidden="true" />
         </span>
-        <div className="flex flex-col">
-          <h2 id="update-title" className="font-extrabold text-22 tracking-[-0.01em]">
+        <div className="flex flex-col gap-px">
+          <h2 id="update-title" className="font-bold font-display text-18">
             Tatami {update.data.version} is ready
           </h2>
-          <span className="text-13 text-fg-muted">Downloaded in the background</span>
+          <span className="text-13 text-muted">Downloaded in the background</span>
         </div>
       </div>
       {changes.length > 0 && (
         <div className="flex flex-col gap-2">
-          <h3 className="font-bold text-12 text-fg-muted uppercase tracking-[0.06em]">
-            What's new
-          </h3>
-          <ul className="flex flex-col gap-1.5 text-13 text-fg-soft">
+          <h3 className="font-semibold text-13">What's new</h3>
+          <ul className="flex flex-col gap-1.5 text-13 text-soft">
             {changes.slice(0, SHOWN).map((change) => (
               <li key={change} className="flex gap-2.5">
-                {/* The board's amber dot: a list marker would vanish under line-clamp. */}
+                {/* A dot in the accent: a list marker would vanish under line-clamp. */}
                 <span
                   aria-hidden="true"
                   className="mt-2 size-1.5 shrink-0 rounded-full bg-accent"
@@ -51,13 +50,13 @@ export function UpdateCard() {
             ))}
           </ul>
           {more > 0 && (
-            <p className="text-13 text-fg-muted">
+            <p className="text-13 text-muted">
               And {more} more {more === 1 ? "change" : "changes"}.
             </p>
           )}
         </div>
       )}
-      <p className="text-13 text-fg-soft">
+      <p className="text-13 text-soft">
         Tatami closes, updates and opens again. Your settings and videos stay as they are.
       </p>
       <div className="flex flex-wrap gap-2.5">
@@ -72,9 +71,9 @@ export function UpdateCard() {
         </Button>
       </div>
       {install.isError && (
-        <p role="alert" className="text-13 text-broken-fg">
+        <Problem role="alert" className="text-13">
           The update didn't start: {String(install.error)}
-        </p>
+        </Problem>
       )}
     </section>
   );

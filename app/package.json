@@ -24,8 +24,13 @@
     "build:installer": "tauri build --config src-tauri/tauri.bundle.conf.json"
   },
   "dependencies": {
-    "@fontsource-variable/geist-mono": "^5.3.1",
-    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
+    "@fontsource-variable/red-hat-display": "^5.3.1",
+    "@fontsource-variable/red-hat-mono": "^5.3.1",
+    "@fontsource-variable/red-hat-text": "^5.3.1",
+    "@fontsource/dm-mono": "^5.3.1",
+    "@fontsource/fragment-mono": "^5.3.1",
     "@tanstack/react-query": "^5.108.9",
     "@tauri-apps/api": "^2.13.0",
     "class-variance-authority": "^0.7.1",

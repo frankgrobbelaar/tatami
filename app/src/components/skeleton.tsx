@@ -1,15 +1,16 @@
 import type { ReactNode } from "react";
+import { Panel } from "@/components/panel";
 import { useEngine } from "@/lib/engine";
 import { cn } from "@/lib/utils";
 
 /**
  * A shape standing in for what's loading, the size and place of what comes: a page shows its
- * layout at once and fills in. Drawn in the progress tracks' grey, breathing gently, and still
+ * layout at once and fills in. Drawn in the theme's track colour, breathing gently, and still
  * when Windows' animation effects are off.
  */
 export function Skeleton({ className }: { className?: string }) {
   return (
-    <span aria-hidden="true" className={cn("block animate-pulse rounded-6 bg-track", className)} />
+    <span aria-hidden="true" className={cn("block animate-pulse rounded-4 bg-track", className)} />
   );
 }
 
@@ -24,21 +25,16 @@ export function Loading(props: {
   if (engine.state === "failed" || props.queries.some((query) => query.isError)) return null;
   const { label, children } = props;
   return (
-    <div role="status" aria-label={label} className="flex flex-col gap-8">
+    <div role="status" aria-label={label} className="flex flex-col gap-4">
       {children}
     </div>
   );
 }
 
-/** A glass panel with a heading and rows. */
+/** A panel with a heading and rows. */
 export function PanelSkeleton({ rows = 4, className }: { rows?: number; className?: string }) {
   return (
-    <div
-      className={cn(
-        "flex min-w-0 flex-col gap-3.5 rounded-22 border border-edge bg-glass p-5 shadow-panel",
-        className,
-      )}
-    >
+    <Panel className={cn("flex min-w-0 flex-col gap-3 px-5.5 pt-3.5 pb-4", className)}>
       <Skeleton className="h-4 w-36" />
       <div className="flex flex-col">
         {places(rows).map((place) => (
@@ -52,7 +48,7 @@ export function PanelSkeleton({ rows = 4, className }: { rows?: number; classNam
           </div>
         ))}
       </div>
-    </div>
+    </Panel>
   );
 }
 

@@ -1,6 +1,8 @@
 import { Info } from "lucide-react";
 import { Navigate, NavLink, useParams } from "react-router";
 import { EngineProblem } from "@/components/engine-problem";
+import { Problem } from "@/components/problem";
+import { ThemePicker } from "@/components/theme-picker";
 import { Toggle } from "@/components/toggle";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
@@ -14,12 +16,13 @@ import {
   useSetStartWithWindows,
   useStartWithWindows,
 } from "@/lib/startup";
+import { startingTheme, useSetTheme, useTheme } from "@/lib/theme";
 import { updateStatus, useInstallUpdate, useReadyUpdate } from "@/lib/updates";
 import { cn } from "@/lib/utils";
 import { AboutPanel } from "./about-panel";
 import { BackupsPanel } from "./backups-panel";
 import { ExportPanel } from "./export-panel";
-import { Panel } from "./panel";
+import { Panel, ROW } from "./panel";
 import { WhereItLives } from "./where-it-lives";
 
 const SECTIONS = [
@@ -31,7 +34,8 @@ const SECTIONS = [
 
 type Section = (typeof SECTIONS)[number]["key"];
 
-/** Settings: how Tatami looks and starts, Tatami's data, updates and what Tatami is made of. */
+/** Settings: how Tatami looks and starts, Tatami's data, updates and what Tatami is made of.
+ * Its sections are listed beside them, as the boards draw Settings. */
 export function SettingsPage() {
   const { section } = useParams();
   const known = SECTIONS.find((each) => each.key === section);
@@ -39,12 +43,12 @@ export function SettingsPage() {
   return (
     <>
       <h1 className="page-top type-title animate-fade-up">Settings</h1>
-      <div className="@container flex flex-wrap items-start gap-5">
+      <div className="@container mt-0.5 flex flex-wrap items-start gap-7">
         {/* Beside the sections (not above them), it stays put while they scroll: under the
-            page's title (6 px, the title's 35.2 px and the 32 px gap). */}
+            page's title (22 px, the title's 29.9 px and the 18 px gap). */}
         <nav
           aria-label="Settings"
-          className="flex flex-[0_1_220px] animate-fade-up flex-col gap-1 @min-[800px]:sticky @min-[800px]:top-[4.575rem]"
+          className="flex flex-[0_1_176px] animate-fade-up flex-col gap-1 @min-[800px]:sticky @min-[800px]:top-[69.9px]"
         >
           {SECTIONS.map(({ key, label }) => (
             <NavLink
@@ -52,8 +56,8 @@ export function SettingsPage() {
               to={`/settings/${key}`}
               className={({ isActive }) =>
                 cn(
-                  "press flex min-h-11 items-center justify-between rounded-14 px-3.5 font-bold text-14",
-                  isActive ? "bg-accent/12 text-accent-fg" : "text-fg-soft",
+                  "press flex min-h-10 items-center justify-between rounded-card px-3.5 font-bold text-14",
+                  isActive ? "bg-accent-soft text-accent-fg" : "text-soft",
                 )
               }
             >
@@ -61,7 +65,7 @@ export function SettingsPage() {
             </NavLink>
           ))}
         </nav>
-        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-5">
+        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-3.5">
           <Content section={known.key} />
         </div>
       </div>
@@ -89,45 +93,60 @@ function General() {
   const changeKeep = useSetKeepInTray();
   const look = useLook();
   const changeLook = useSetLook();
+  const theme = useTheme();
+  const changeTheme = useSetTheme();
+  // The theme picked shows as chosen at once, and goes back should the shell not keep it.
+  const chosen =
+    (changeTheme.isPending ? changeTheme.variables : undefined) ?? theme.data ?? startingTheme();
   const problem =
-    change.error ?? start.error ?? changeKeep.error ?? keep.error ?? changeLook.error ?? look.error;
+    changeTheme.error ??
+    theme.error ??
+    change.error ??
+    start.error ??
+    changeKeep.error ??
+    keep.error ??
+    changeLook.error ??
+    look.error;
   return (
     <Panel title="General">
-      <div className="flex flex-wrap items-center justify-between gap-3.5 rounded-16 border border-edge bg-glass px-4 py-3.5">
-        <span className="flex flex-col gap-0.5">
-          <span className="font-extrabold">Light or dark</span>
-          <span className="text-13 text-fg-muted">
-            With Same as Windows, Tatami changes when Windows does.
-          </span>
+      <ThemePicker value={chosen} onChange={(picked) => changeTheme.mutate(picked)} />
+      <div className={cn(ROW, "flex flex-wrap items-center justify-between gap-x-6 gap-y-3")}>
+        <span className="flex min-w-0 flex-[1_1_240px] flex-col gap-px">
+          <span className="font-semibold">Light or dark</span>
+          <span className="text-12.5 text-muted">Same as Windows changes when Windows does.</span>
         </span>
         <Segmented
           label="Light or dark"
           value={look.data ?? "windows"}
           options={LOOKS}
-          onChange={(chosen) => changeLook.mutate(chosen)}
+          onChange={(picked) => changeLook.mutate(picked)}
         />
       </div>
       <Toggle
+        className={ROW}
         label="Start Tatami when Windows starts"
         text="It waits in the tray from when you sign in, so the nightly backup carries on, and it tells you what it finished."
         checked={start.data ?? false}
         onChange={(on) => change.mutate(on)}
       />
       <Toggle
+        className={ROW}
         label="Keep Tatami running when you close the window"
         text="Closing the window leaves Tatami in the tray, still at work; quit from there. Off, closing the window quits Tatami."
         checked={keep.data ?? false}
         onChange={(on) => changeKeep.mutate(on)}
       />
       {problem && (
-        <p role="alert" className="text-13 text-broken-fg">
+        <Problem role="alert" className="text-13">
           {String(problem)}
-        </p>
+        </Problem>
       )}
     </Panel>
   );
 }
 
+/** What Tatami's data folder holds, each part in a colour of the theme's: the database in the
+ * accent, the rest from the strongest of its greys to the faintest. */
 const PARTS: {
   key: Exclude<keyof DataSizes, "folder">;
   label: string;
@@ -135,10 +154,10 @@ const PARTS: {
   color: string;
 }[] = [
   { key: "database", label: "Database", note: "tatami.db, one SQLite file", color: "bg-accent" },
-  { key: "backups", label: "Backups", note: "last 7 nights", color: "bg-chart" },
-  { key: "cache", label: "Cache", note: "can be made again", color: "bg-missing" },
-  { key: "tools", label: "Tools", note: "ffmpeg", color: "bg-line-strong" },
-  { key: "logs", label: "Logs", note: "kept 30 days", color: "bg-control" },
+  { key: "backups", label: "Backups", note: "last 7 nights", color: "bg-muted" },
+  { key: "cache", label: "Cache", note: "can be made again", color: "bg-faint" },
+  { key: "tools", label: "Tools", note: "ffmpeg", color: "bg-wait" },
+  { key: "logs", label: "Logs", note: "kept 30 days", color: "bg-used" },
 ];
 
 function YourData() {
@@ -149,17 +168,17 @@ function YourData() {
       <EngineProblem queries={[sizes]} />
       <WhereItLives found={found ?? null}>
         {found && <Breakdown sizes={found} />}
-        <p className="text-13 text-fg-muted">
+        <p className="text-13 text-muted">
           What Tatami knows lives in one database file. There's no server to install, nothing
           listens beyond this PC, and none of it is uploaded.
         </p>
       </WhereItLives>
-      <div className="flex flex-wrap items-stretch gap-5">
+      <div className="flex flex-wrap items-stretch gap-3.5">
         <BackupsPanel className="flex-[1_1_300px]" />
         <ExportPanel />
       </div>
-      <p className="flex items-start gap-2.5 rounded-20 border border-tint/14 border-dashed px-5 py-4 text-13 text-fg-soft">
-        <Info size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-fg-muted" />
+      <p className="flex items-start gap-2.5 rounded-panel border border-field-edge border-dashed px-5.5 py-4 text-13 text-soft">
+        <Info size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" />
         Uninstalling asks you to export first, and keeps this folder unless you choose to delete it.
         Your videos are never touched.
       </p>
@@ -171,7 +190,7 @@ function Breakdown({ sizes }: { sizes: DataSizes }) {
   const total = PARTS.reduce((sum, part) => sum + sizes[part.key], 0) || 1;
   return (
     <>
-      <div aria-hidden="true" className="flex h-3 gap-0.5 overflow-hidden rounded-6 bg-track">
+      <div aria-hidden="true" className="bar-track flex h-3 gap-0.5 overflow-hidden rounded-full">
         {PARTS.map((part) => (
           <span
             key={part.key}
@@ -183,12 +202,12 @@ function Breakdown({ sizes }: { sizes: DataSizes }) {
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-3">
         {PARTS.map((part) => (
           <div key={part.key} className="flex flex-col gap-0.5">
-            <dt className="inline-flex items-center gap-1.5 text-12 text-fg-muted">
-              <span aria-hidden="true" className={cn("size-2 rounded-2", part.color)} />
+            <dt className="inline-flex items-center gap-1.5 text-12 text-muted">
+              <span aria-hidden="true" className={cn("size-2.5 rounded-2", part.color)} />
               {part.label}
             </dt>
-            <dd className="font-extrabold text-14">{size(sizes[part.key])}</dd>
-            <dd className="font-mono text-11 text-fg-faint">{part.note}</dd>
+            <dd className="font-semibold text-14">{size(sizes[part.key])}</dd>
+            <dd className="font-mono text-11 text-faint">{part.note}</dd>
           </div>
         ))}
       </dl>
@@ -212,29 +231,36 @@ function Updates() {
           <span className="text-14">
             This is Tatami <span className="font-mono">{health.data?.version ?? "…"}</span>
           </span>
-          <span role="status" className="text-13 text-fg-muted">
+          <span role="status" className="text-13 text-muted">
             {updateStatus(update)}
           </span>
         </span>
         <div className="flex flex-wrap gap-2.5">
           {update.data ? (
-            <Button variant="primary" disabled={install.isPending} onClick={() => install.mutate()}>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={install.isPending}
+              onClick={() => install.mutate()}
+            >
               Restart and update
             </Button>
           ) : (
             import.meta.env.PROD && (
-              <Button disabled={update.isFetching} onClick={() => void update.refetch()}>
+              <Button size="sm" disabled={update.isFetching} onClick={() => void update.refetch()}>
                 Check for a new version
               </Button>
             )
           )}
-          <Button onClick={() => void openDownloadsPage()}>Every version</Button>
+          <Button size="sm" onClick={() => void openDownloadsPage()}>
+            Every version
+          </Button>
         </div>
       </div>
       {install.isError && (
-        <p role="alert" className="text-13 text-broken-fg">
+        <Problem role="alert" className="text-13">
           The update didn't start: {String(install.error)}
-        </p>
+        </Problem>
       )}
     </Panel>
   );

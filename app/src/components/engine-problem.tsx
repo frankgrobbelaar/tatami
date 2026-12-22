@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Panel } from "@/components/panel";
+import { Problem } from "@/components/problem";
 import { Button } from "@/components/ui/button";
 import { restartEngine, useEngine } from "@/lib/engine";
 
@@ -10,8 +12,7 @@ interface Asked {
   refetch: () => Promise<unknown>;
 }
 
-const PANEL =
-  "flex animate-fade-up flex-col gap-3 rounded-18 border border-broken/26 bg-broken/7 px-4.5 py-4";
+const PANEL = "flex animate-fade-up flex-col gap-3 px-5.5 pt-3.5 pb-4";
 
 /**
  * Why a screen's data isn't there: the engine isn't running, or it couldn't answer. Names the
@@ -26,11 +27,11 @@ export function EngineProblem({ queries }: { queries: Asked[] }) {
   const [first] = failed;
   if (!first) return null;
   return (
-    <section role="alert" className={PANEL}>
-      <p>
-        <strong>Tatami couldn't load this screen.</strong> {first.error?.message} Nothing in your
-        folders was touched.
-      </p>
+    <Panel role="alert" className={PANEL}>
+      <Problem>
+        <strong className="font-semibold">Tatami couldn't load this screen.</strong>{" "}
+        {first.error?.message} Nothing in your folders was touched.
+      </Problem>
       <div>
         <Button
           variant="primary"
@@ -43,7 +44,7 @@ export function EngineProblem({ queries }: { queries: Asked[] }) {
           Try again
         </Button>
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -52,13 +53,13 @@ function EngineFailed({ message, details }: { message: string; details: string }
   const [retrying, setRetrying] = useState(false);
 
   return (
-    <section role="alert" className={PANEL}>
-      <p>
-        <strong>Tatami's engine isn't running.</strong> {message} Nothing in your folders was
-        touched.
-      </p>
+    <Panel role="alert" className={PANEL}>
+      <Problem>
+        <strong className="font-semibold">Tatami's engine isn't running.</strong> {message} Nothing
+        in your folders was touched.
+      </Problem>
       {details && (
-        <pre className="max-h-40 overflow-auto rounded-12 bg-inset px-3 py-2.5 font-mono text-11 text-fg-muted leading-[1.7]">
+        <pre className="max-h-40 overflow-auto rounded-field bg-well px-3 py-2.5 font-mono text-11 text-muted leading-[1.7]">
           {details}
         </pre>
       )}
@@ -80,6 +81,6 @@ function EngineFailed({ message, details }: { message: string; details: string }
           </Button>
         )}
       </div>
-    </section>
+    </Panel>
   );
 }
