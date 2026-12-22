@@ -9,8 +9,8 @@ videos, measuring them, shrinking them and checking every copy. Python 3.14, run
 
 | What | Where |
 | --- | --- |
-| Rules about videos: what's worth shrinking, plans, quality targets, checks, estimates and times | `src/tatami/core/`, pure functions only (it starts with the first such rule) |
-| Reaching the world: files, ffmpeg, the graphics card | modules beside `core/`, one per outside thing, each small and replaceable |
+| Rules about videos: what's worth shrinking, plans, quality targets, checks, estimates and times | `src/tatami/core/`, pure functions only: `media` (what a video holds), `decide` (left alone, and why), `encode` (each encoder's options), `search` (the quality search's steps), `pieces` and `manifest` (shrinking in pieces), `checks`, `speeds`, `sizes`, `progress`, `hardware` |
+| Reaching the world: files, ffmpeg, the graphics card | modules beside `core/`, one per outside thing, each small and replaceable: `ffmpeg` (running it), `probe`, `search`, `shrink` (one video, start to end), `verify`, `swap` (the journaled swap and put back), `places` (work and quarantine folders), `quarantine` (the clear-out), `speeds`, `hardware` and `pc_check` (this PC), `preferences` (the settings the engine reads) |
 | The API the UI calls | `src/tatami/api/<feature>.py`, one `APIRouter` per feature, included in `api/__init__.py` |
 | Shared API pieces | `src/tatami/api/common.py` (`ApiModel`, `Paths`, `Database`, `Toolbox`) |
 | The schema | `src/tatami/migrations.py`, append-only |

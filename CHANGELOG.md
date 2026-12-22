@@ -9,6 +9,25 @@ Tatami shows these notes when it offers the update.
 ## Unreleased
 
 ### Added
+- Shrinking, the heart of Tatami: a video made smaller on your graphics card, or the processor,
+  without losing anything you'd see. Tatami measures the smallest copy that still looks the same at
+  the video's worst moment, makes it a few minutes at a time, and checks it before it takes the
+  original's place: its length, every track and chapter, a full play-through, and its look on
+  moments it hadn't measured. The copy keeps the original's name, dates and attributes, and the
+  original waits 7 days, hidden on its own drive, to be put back.
+- Everything but the picture stays as it was: every sound track, subtitle, font and chapter, with
+  their languages, titles and default or forced marks. A turned picture stays turned, HDR10's
+  brightness details are kept, and 24-bit sound is stored losslessly as FLAC where the file can
+  hold it.
+- A shrink that's stopped, or cut off by a crash, carries on where it stopped, losing a few minutes
+  of work at most, and the copy comes out exactly the same.
+- Videos that can't be shrunk without losing something are left as they are, each with its reason:
+  Dolby Vision and HDR10+, interlaced video, files that can't hold the new format, more than one
+  picture, Tatami's own copies, videos already small, and copies that wouldn't save the least
+  saving you chose.
+- Tatami tests what your PC can do: which of NVIDIA's, AMD's and Intel's encoders and the
+  processor's AV1 encoder work here, which keep HDR10, how fast each is, and how long an hour of
+  1080p takes, measured on your own videos once some are shrunk.
 - Tatami's first window, on the foundations Kura, Maku and Mado share: Setup fetches ffmpeg, the
   one tool Tatami downloads, from the list the installer shows; Settings has light or dark, Start
   with Windows, keeping Tatami running when its window closes, updates, nightly backups you can

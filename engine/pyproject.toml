@@ -71,3 +71,4 @@ testpaths = ["tests"]
 pythonpath = ["tools"]
 strict = true
 addopts = ["-ra"]
+markers = ["slow: runs ffmpeg on made-up videos (skipped without TATAMI_FFMPEG_DIR)"]

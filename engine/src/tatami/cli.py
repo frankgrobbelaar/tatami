@@ -14,13 +14,14 @@ from typing import Annotated
 import typer
 import uvicorn
 
-from tatami import __version__, events
+from tatami import __version__, commands, events
 from tatami.api import create_app, openapi_schema
 from tatami.config import DataPaths
 from tatami.export import export_data
 from tatami.system import end_programs_with_engine
 
 app = typer.Typer(help="Tatami's engine.", no_args_is_help=True, add_completion=False)
+commands.register(app)  # probe, search, shrink, put-back and pc-check (tatami/commands.py)
 
 
 @app.command()

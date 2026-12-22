@@ -17,7 +17,7 @@ flowchart LR
     shell -- "starts with a token, stops on exit" --> engine
     ui -- "HTTP on 127.0.0.1 + token" --> engine
     engine --> data
-    engine -. "reads; shrinks only what's ticked (to come)" .-> videos
+    engine -- "reads; shrinks; puts copies in place" --> videos
     shell -- "latest.json, signed installer" --> releases
 ```
 
@@ -25,7 +25,7 @@ flowchart LR
 | --- | --- | --- |
 | Shell | `app/src-tauri` | The window and its title bar, one instance at a time, the engine's lifetime, updates, the tray |
 | UI | `app/src` | Every screen. Reads and changes things only through the engine's API |
-| Engine | `engine/src/tatami` | Setup's downloads, settings, backups, the export, the database; shrinking videos to come |
+| Engine | `engine/src/tatami` | Setup's downloads, settings, backups, the export, the database, checking this PC, and shrinking videos |
 
 The shell stays small on purpose: logic that isn't about the window or the process belongs in the
 engine, where it is easy to test.
@@ -43,9 +43,9 @@ engine, where it is easy to test.
    outlives the window. The engine puts itself in a Windows job that ends every program it starts
    (ffmpeg) when it ends, however it ends.
 6. With "Start with Windows" on (Settings › General), Windows starts Tatami at sign-in in the tray.
-   With "Keep Tatami running when you close the window" on (beside it), closing the window keeps
-   Tatami there, so its work and the nightly backup carry on; Quit Tatami in the tray's menu ends it.
-   Off, closing the window quits Tatami. After the ready line the engine may print
+   With "Keep running when the window closes" on (beside it), closing the window keeps Tatami
+   there, so its work and the nightly backup carry on; Quit Tatami in the tray's menu ends it. Off,
+   closing the window quits Tatami. After the ready line the engine may print
    `{"event": "notify", "title": …, "body": …, "link": …}` lines, which the shell shows as Windows
    notifications while the window is away, and passes to the window while it's open (the `notice`
    event), where they show as a note at its foot.
@@ -72,11 +72,38 @@ Change a contract on both sides in the same commit.
 | Route | For |
 | --- | --- |
 | `GET /health` | Is the engine up, its version, the data folder, the schema version (0 while the records are damaged) |
-| `GET /settings`, `PUT /settings` | The owner's choices; so far whether Setup is done |
+| `GET /settings`, `PUT /settings` | The owner's choices: whether Setup is done, and Settings › Shrinking's (card or processor, the night's hours, keeping the PC awake, low priority, the least saving, the originals, the default quality and format) and notifications |
+| `GET /pc`, `POST /pc/test` | This PC: its card and processor, each encoder with whether it works, keeps HDR10, its speed and an hour of 1080p's time, which encoder each format uses; testing it again in the background |
 | `GET /tools`, `POST /tools/{id}/download` | What Tatami downloads (ffmpeg), its state, and fetching it |
 | `GET /backups`, `POST /backups`, `POST /backups/import`, `POST /backups/{name}/restore` | The backups, one made by hand, importing an export, restoring one as the engine starts again |
 | `GET /data`, `POST /export` | What the data folder holds, by part, and the export zip |
 | `GET /records`, `POST /records/restore`, `POST /records/new` | Records damaged past use, and the two ways back |
+
+## Shrinking a video
+
+One video at a time goes through `tatami/shrink.py`: read (`probe.py`), measured (`search.py`),
+made in pieces, checked (`verify.py`) and swapped (`swap.py`). The pure parts are in `tatami/core`:
+`media.py` (ffprobe's report), `decide.py` (what's left alone), `search.py` (the quality search),
+`pieces.py` (the pieces, the join, the mux), `checks.py`, `sizes.py` (the size a copy comes to),
+`encode.py` (each encoder's options), `manifest.py` (a shrink's work, written after each piece),
+`hardware.py` (the encoder each format uses), `speeds.py` and `progress.py`. `pc_check.py` and
+`hardware.py` find what this PC can do; `speeds.py` keeps how fast it does each step;
+`preferences.py` reads Settings for the engine; `places.py` says where Tatami's folders go on each
+drive; `quarantine.py` clears out originals whose days are up. See
+[stack/shrinking.md](stack/shrinking.md).
+
+| Table | Holds |
+| --- | --- |
+| `videos` | Each video read: path, size, modified time, ffprobe's report, and whether `idet` found it interlaced |
+| `searches` | Each quality search: video, encoder, quality, the encoder's options, the setting, the size predicted, the worst moment and mean, every probe |
+| `swaps` | The journal of every copy put in place, saved elsewhere or put back: its state (moving, deleting, done, cleared, putting back, put back, failed), the paths, sizes, keep or delete, and when |
+
+The settings table holds the owner's choices (`/settings`), and the engine's own: `pc` (what this
+PC has and what checking it found) and `speeds` (this PC's measured speeds). Each drive a video is
+on gets two hidden folders at its top (or in the video's folder where the top can't be written):
+`.tatami-work` (a folder for each video being shrunk) and `.tatami-quarantine\<date>\…`
+(originals kept for 7 days). The engine settles any swap a crash cut short as it starts, before
+anything else, and `tatami/care.py` runs the daily clear-out.
 
 ## Data
 

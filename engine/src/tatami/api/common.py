@@ -11,6 +11,7 @@ from pydantic.alias_generators import to_camel
 
 from tatami import db
 from tatami.config import DataPaths
+from tatami.pc_check import PcCheck
 from tatami.tools import Tools
 
 
@@ -39,7 +40,13 @@ def _toolbox(request: Request) -> Tools:
     return toolbox
 
 
+def _this_pc(request: Request) -> PcCheck:
+    pc: PcCheck = request.app.state.pc
+    return pc
+
+
 # Use these as parameter types in routes, e.g. `def route(conn: Database) -> ...`.
 Paths = Annotated[DataPaths, Depends(_paths)]
 Database = Annotated[sqlite3.Connection, Depends(_database)]
 Toolbox = Annotated[Tools, Depends(_toolbox)]
+ThisPc = Annotated[PcCheck, Depends(_this_pc)]

@@ -1,5 +1,7 @@
-"""Shared test setup: every test gets its own empty data folder."""
+"""Shared test setup: every test gets its own empty data folder, and sees no development copy
+of a tool."""
 
+import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -13,6 +15,14 @@ from tatami.api import create_app
 from tatami.config import DataPaths
 
 TOKEN = "test-token"
+
+
+@pytest.fixture(autouse=True)
+def no_development_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tatami fetches its tools in every test as on any PC: a developer's TATAMI_FFMPEG_DIR
+    (which tests/media reads as it's collected, to run ffmpeg itself) isn't seen."""
+    for name in [key for key in os.environ if key.startswith("TATAMI_") and key.endswith("_DIR")]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture

@@ -21,6 +21,12 @@ and all of them run locally with the commands in [../development.md](../developm
   the snapshot (`uv run tatami openapi openapi.json`) and update the UI's types.
 - For the core: plain functions in, plain values out, with examples from the designs (made-up
   videos, file names and folders).
+- **The real ffmpeg** runs in `tests/media/`, on clips made with ffmpeg's lavfi sources and named
+  as made-up videos, through hevc_nvenc and SVT-AV1 where the PC has them. It needs
+  `TATAMI_FFMPEG_DIR` set to a folder holding ffmpeg 9.1 (about 4 minutes on the owner's PC);
+  without it those tests skip, as on CI. Each is also marked `slow` (`-m "not slow"` leaves them
+  out). An autouse fixture in `conftest.py` hides every `TATAMI_*_DIR` from the other tests, so
+  setting the variable never changes what the tools tests see.
 
 ### Videos, ffmpeg and the queue in tests
 

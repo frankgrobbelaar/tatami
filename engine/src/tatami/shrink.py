@@ -1,0 +1,498 @@
+"""Shrinking one video, start to end (docs/stack/shrinking.md): read it and decide whether it's
+worth it; measure the setting that keeps its look; make the new picture a few minutes at a time,
+each piece a file of its own; join the pieces and mux in everything else the original holds;
+check the copy; and only then put it in the original's place (or in the folder chosen).
+
+A stop (pause, cancel, the night's end, the engine closing) kills ffmpeg and drops only the piece
+it was making: the next run finds the work folder's manifest and carries on from the next piece.
+"""
+
+import contextlib
+import json
+import logging
+import shutil
+import sqlite3
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from fractions import Fraction
+from pathlib import Path, PurePath
+from typing import Literal, cast
+
+from tatami import __version__, probe, search, swap, verify
+from tatami.core import manifest as manifests
+from tatami.core import pieces as cut
+from tatami.core import speeds
+from tatami.core.choices import TARGETS, Format, Quality
+from tatami.core.decide import (
+    LEAST_SAVING,
+    LeftAlone,
+    copy_differs,
+    in_use,
+    left_alone,
+    look_lost,
+    no_room,
+    no_smaller,
+    offline,
+)
+from tatami.core.encode import (
+    CARD_DECODING,
+    Encoder,
+    on_grid,
+    picture_options,
+    setting_words,
+)
+from tatami.core.fields import Json
+from tatami.core.manifest import Manifest, Source
+from tatami.core.media import Media
+from tatami.core.pieces import Piece
+from tatami.core.progress import Progress, Step, Tick
+from tatami.ffmpeg import FfmpegError, Programs, Stopped, run_checked, run_decoding
+from tatami.places import Places
+from tatami.speeds import learn
+from tatami.swap import InUseError, Keep, Swap
+from tatami.system import file_times
+from tatami.system import in_use as open_elsewhere
+
+log = logging.getLogger(__name__)
+
+MANIFEST = "manifest.json"
+JOINED = "pieces.txt"
+ROOM_SHARE = 2.1  # free space wanted over the predicted copy: its pieces and the copy at once
+ROOM_SPARE = 200_000_000  # and this much more, bytes
+_PART = ".part"
+
+
+class ShrinkError(Exception):
+    """Something went wrong that isn't the video's: the message is in plain words, `said` holds
+    ffmpeg's own last lines for the log."""
+
+    def __init__(self, message: str, said: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.said = said or []
+
+
+@dataclass(frozen=True)
+class Choice:
+    """How the owner wants a video shrunk."""
+
+    quality: Quality = "same"
+    format: Format = "hevc"
+    keep: Keep = "week"  # the original kept its days, or deleted once the copy is checked
+    folder: Path | None = None  # save the copy to this folder instead of replacing
+    inside: PurePath | None = None  # the copy's path under `folder`: its name, by default
+    least: float = LEAST_SAVING
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """How a shrink ended: done, or left alone with why."""
+
+    path: Path
+    left_alone: LeftAlone | None
+    before: int
+    after: int | None = None
+    setting: float | None = None
+    mean: float | None = None  # VMAF on the check's fresh windows
+    worst: float | None = None
+    swap: Swap | None = None
+    seconds: dict[Step, float] = field(default_factory=dict[Step, float])
+
+    @property
+    def done(self) -> bool:
+        return self.left_alone is None
+
+
+def shrink(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    path: Path,
+    choice: Choice,
+    encoder: Encoder,
+    *,
+    keeps_hdr10: bool = True,
+    places: Places,
+    now: Callable[[], datetime],
+    report: Callable[[Progress], None] = lambda _: None,
+    stop: Callable[[], bool] = lambda: False,
+    every: float = cut.PIECE_SECONDS,
+) -> Outcome:
+    """Shrinks the video at `path` as `choice` says, with `encoder` (the PC check's for the
+    format: `keeps_hdr10` says whether it keeps HDR10's details), in pieces of about `every`
+    seconds. Raises Stopped when asked to stop (the work so far is kept), ShrinkError when
+    something isn't the video's fault."""
+    if not path.exists():
+        if not Path(path.anchor).exists():
+            return Outcome(path, offline(), 0)
+        raise ShrinkError(f"{path} isn't there any more.")
+    seconds: dict[Step, float] = {}
+    before = path.stat().st_size
+    accessed = _last_opened(path)  # before Tatami reads it: the copy takes it
+    began = time.monotonic()
+    try:
+        video_id, media = probe.remembered(conn, programs, path, now())
+        work = places.work_folder(path, _target(path, choice))
+        reason = _left_alone(conn, programs, path, media, choice, video_id, keeps_hdr10, work)
+        if reason is not None:
+            _tidy(work)
+            return Outcome(path, reason, before)
+        found = search.remembered(
+            conn, video_id, encoder, choice.quality, size=before, least=choice.least
+        )
+        if found is None:
+            found = search.find(
+                programs, path, media, encoder, choice.quality, work / "search",
+                least=choice.least, report=report, stop=stop,
+            )  # fmt: skip
+            search.keep(conn, video_id, encoder, choice.quality, found, now())
+            measured = speeds.work("measuring", media, probes=len(found.probes))
+            if found.seconds > 0:
+                _learn(conn, encoder, media, "measuring", measured / found.seconds, choice)
+        seconds["measuring"] = time.monotonic() - began
+        if found.left_alone is not None or found.setting is None or found.predicted is None:
+            _tidy(work)
+            return Outcome(path, found.left_alone, before)
+        return _make(
+            conn, programs, path, media, choice, encoder, found,
+            places=places, now=now, report=report, stop=stop, seconds=seconds, before=before,
+            every=every, accessed=accessed,
+        )  # fmt: skip
+    except FfmpegError as error:
+        raise ShrinkError(str(error), error.said) from error
+
+
+def _left_alone(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    path: Path,
+    media: Media,
+    choice: Choice,
+    video_id: int,
+    keeps_hdr10: bool,
+    work: Path,
+) -> LeftAlone | None:
+    """Why the video is left as it is, from what it holds, or None."""
+    video = media.video
+    if media.tatami is None and swap.made_by_tatami(conn, path, media.size or 0):
+        media = replace(media, tatami="Tatami's own copy")
+    first = left_alone(media, choice.format, keeps_hdr10=keeps_hdr10)
+    if first is not None or video is None:
+        return first
+    interlaced = None
+    if video.interlaced is None:
+        interlaced = probe.remembered_interlaced(conn, programs, video_id, path, media)
+    carried_data = [each for each in media.data if not cut.chapter_track(media, each)]
+    refused = None
+    if carried_data:
+        trial = work / "trial"
+        refused = probe.data_refused(
+            programs, path, replace(media, streams=tuple(carried_data)), trial
+        )
+        shutil.rmtree(trial, ignore_errors=True)
+    return left_alone(
+        media, choice.format, interlaced=interlaced, data_refused=refused, keeps_hdr10=keeps_hdr10
+    )
+
+
+def _make(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    path: Path,
+    media: Media,
+    choice: Choice,
+    encoder: Encoder,
+    found: search.Found,
+    *,
+    places: Places,
+    now: Callable[[], datetime],
+    report: Callable[[Progress], None],
+    stop: Callable[[], bool],
+    seconds: dict[Step, float],
+    before: int,
+    every: float,
+    accessed: int | None,
+) -> Outcome:
+    """The pieces, the copy, its checks and the swap."""
+    video = media.video
+    assert video is not None  # noqa: S101 - left alone otherwise
+    assert found.setting is not None  # noqa: S101 - as above
+    assert found.predicted is not None  # noqa: S101 - as above
+    target = _target(path, choice)
+    if choice.folder is None and open_elsewhere(path):
+        return Outcome(path, in_use(), before)
+    work = places.work_folder(path, target)
+    stat = path.stat()
+    source = Source(str(path), stat.st_size, stat.st_mtime_ns)
+    copy = work / f"copy.{media.container}"
+    plan = _manifest(work, source, encoder, found.setting)
+    if plan is not None:
+        plan = _as_made(work, plan, copy)
+    if plan is None or not (plan.checked and copy.exists()):
+        need = round(found.predicted * ROOM_SHARE) + ROOM_SPARE
+        if shutil.disk_usage(work.parent).free < need:
+            return Outcome(path, no_room(target.anchor or str(target.parent), need), before)
+    target_quality = TARGETS[choice.quality]
+    if plan is None:
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True, exist_ok=True)
+        frames = probe.frames(programs, path, media)
+        planned = cut.plan_pieces(frames, media.start or Fraction(0), every)
+        if not planned:
+            raise ShrinkError(f"ffprobe found no frames in {path.name}'s picture.")
+        plan = Manifest(
+            source, encoder.name, found.setting, choice.quality, target_quality,
+            frames.time_base, frames.times[0], frames.count, planned, accessed=accessed,
+        )  # fmt: skip
+        _write(work, plan)
+    while True:
+        if not plan.checked:
+            began = time.monotonic()
+            done_before = plan.frames_done()
+            plan = _pieces(programs, path, media, encoder, plan, work, report=report, stop=stop)
+            _join(programs, path, media, encoder, plan, work, copy, found, now(), stop=stop)
+            took = time.monotonic() - began
+            seconds["shrinking"] = seconds.get("shrinking", 0) + took
+            made = plan.frames - done_before
+            if made > 0 and took > 0:
+                _learn(conn, encoder, media, "shrinking", made / float(video.rate) / took, choice)
+            began = time.monotonic()
+            verdict = verify.verify(
+                programs, path, media, copy, encoder.format,
+                target=target_quality, frames=plan.frames, least=choice.least,
+                work=work / "check", report=report, stop=stop,
+            )  # fmt: skip
+            took = time.monotonic() - began
+            seconds["checking"] = seconds.get("checking", 0) + took
+            if media.duration and took > 0:
+                _learn(
+                    conn, encoder, media, "checking", speeds.work("checking", media) / took, choice
+                )
+            if verdict.problems:
+                _clear(work)
+                return Outcome(path, copy_differs(verdict.problems[0]), before)
+            if not verdict.look_kept:
+                better = on_grid(encoder, plan.setting - encoder.notch)
+                if plan.retried or better >= plan.setting:
+                    _clear(work)
+                    return Outcome(path, look_lost(), before, worst=verdict.worst)
+                log.info(
+                    "%s's copy fell short on fresh windows (worst %.1f): making it at %s %s",
+                    path.name, verdict.worst or 0, encoder.knob, setting_words(better),
+                )  # fmt: skip
+                plan = _again(work, plan, better)
+                continue
+            if not verdict.smaller:
+                after = copy.stat().st_size
+                _clear(work)
+                return Outcome(path, no_smaller(1 - after / before, choice.least), before, after)
+            plan = replace(plan, checked=True)
+            _write(work, plan)
+            mean, worst = verdict.mean, verdict.worst
+        else:
+            mean, worst = None, None
+        break
+    began = time.monotonic()
+    report(Progress("swapping", 0, 1))
+    after = copy.stat().st_size
+    try:
+        if choice.folder is None:
+            done = swap.replace(
+                conn, path, copy, keep=choice.keep, now=now(), places=places,
+                accessed=plan.accessed,
+            )  # fmt: skip
+        else:
+            done = swap.save_to(conn, path, copy, target, now(), accessed=plan.accessed)
+    except InUseError:
+        return Outcome(path, in_use(), before)
+    report(Progress("swapping", 1, 1))
+    seconds["swapping"] = time.monotonic() - began
+    _clear(work)
+    return Outcome(path, None, before, after, plan.setting, mean, worst, done, seconds)
+
+
+def _last_opened(path: Path) -> int | None:
+    """When the video was last opened, in Windows' 100-nanosecond steps, or None."""
+    try:
+        return file_times(path).accessed
+    except OSError:
+        return None
+
+
+def _pieces(
+    programs: Programs,
+    path: Path,
+    media: Media,
+    encoder: Encoder,
+    plan: Manifest,
+    work: Path,
+    *,
+    report: Callable[[Progress], None],
+    stop: Callable[[], bool],
+) -> Manifest:
+    """Makes every piece not yet made, each to a .part file renamed once it's whole."""
+    video = media.video
+    assert video is not None  # noqa: S101 - left alone otherwise
+    picture = picture_options(encoder, plan.setting)
+    count, total = len(plan.pieces), plan.frames
+    for piece in plan.todo():
+        done = plan.frames_done()
+
+        def told(
+            tick: Tick, done: int = done, number: int = piece.number, size: int = piece.frames
+        ) -> None:
+            frames = done + min(tick.frame or 0, size)
+            report(Progress("shrinking", frames, total, tick.speed, number + 1, count))
+
+        name = manifests.piece_name(piece)
+        part = work / (name + _PART)
+
+        def command(decode: Sequence[str], piece: Piece = piece, part: Path = part) -> list[str]:
+            return cut.piece_command(
+                programs.ffmpeg, path, video.index, piece, picture, part, decode=decode
+            )
+
+        try:
+            ran = run_decoding(programs, command, f"Making piece {piece.number + 1}",
+                               CARD_DECODING, progress=told, stop=stop)  # fmt: skip
+        except Stopped, FfmpegError:
+            part.unlink(missing_ok=True)
+            raise
+        made = ran.last.frame if ran.last is not None else None
+        if made != piece.frames:
+            part.unlink(missing_ok=True)
+            raise ShrinkError(
+                f"Piece {piece.number + 1} came out with {made} frames, not {piece.frames}, "
+                "so Tatami stopped rather than lose a frame."
+            )
+        part.replace(work / name)
+        plan = plan.with_done(piece.number, (work / name).stat().st_size)
+        _write(work, plan)
+    return plan
+
+
+def _join(
+    programs: Programs,
+    path: Path,
+    media: Media,
+    encoder: Encoder,
+    plan: Manifest,
+    work: Path,
+    copy: Path,
+    found: search.Found,
+    at: datetime,
+    *,
+    stop: Callable[[], bool],
+) -> None:
+    """Joins the pieces and muxes the copy, everything else the original holds with them."""
+    names = [manifests.piece_name(piece) for piece in plan.pieces]
+    (work / JOINED).write_text(
+        cut.concat_list(plan.pieces, names, plan.time_base), encoding="utf-8", newline="\n"
+    )
+    first = Fraction(plan.first) * plan.time_base
+    tag = _tag(encoder, plan, found, at)
+    command = cut.mux_command(
+        programs.ffmpeg, work / JOINED, path, media, encoder, copy, first=first, tag=tag
+    )
+    try:
+        run_checked(programs, command, "Putting the copy together", stop=stop)
+    except Stopped, FfmpegError:
+        copy.unlink(missing_ok=True)
+        raise
+
+
+def _tag(encoder: Encoder, plan: Manifest, found: search.Found, at: datetime) -> str:
+    """What Tatami writes inside its copy: its version, how and how well, and the day."""
+    scores = ""
+    if found.worst is not None and found.mean is not None:
+        scores = f": worst {found.worst:.1f}, mean {found.mean:.1f}"
+    return (
+        f"Tatami {__version__}; {encoder.name} {encoder.knob} {setting_words(plan.setting)}; "
+        f"{plan.quality}{scores}; {at.date().isoformat()}"
+    )
+
+
+def _again(work: Path, plan: Manifest, setting: float) -> Manifest:
+    """The pieces to be made again at a better setting, once."""
+    for piece in plan.pieces:
+        (work / manifests.piece_name(piece)).unlink(missing_ok=True)
+    again = replace(plan, setting=setting, done={}, retried=True, checked=False)
+    _write(work, again)
+    return again
+
+
+def _manifest(work: Path, source: Source, encoder: Encoder, setting: float) -> Manifest | None:
+    """The work folder's manifest when it's for this original as it is, made this way."""
+    try:
+        data: object = json.loads((work / MANIFEST).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    found = manifests.from_json(cast("Json", data))
+    if found is None:
+        return None
+    if found.source != source or found.encoder != encoder.name:
+        return None
+    if found.setting != setting and not found.retried:
+        return None
+    return found
+
+
+def _as_made(work: Path, plan: Manifest, copy: Path) -> Manifest:
+    """A stopped shrink's manifest without what isn't as it was made: a piece whose file is gone
+    or another size is made again, and a checked copy that's gone is made and checked again."""
+    numbered = {piece.number: piece for piece in plan.pieces}
+    kept: dict[int, int] = {}
+    for number, size in plan.done.items():
+        piece = numbered.get(number)
+        file = work / manifests.piece_name(piece) if piece is not None else None
+        if file is not None and file.is_file() and file.stat().st_size == size:
+            kept[number] = size
+    checked = plan.checked and copy.is_file()
+    if kept == dict(plan.done) and checked == plan.checked:
+        return plan
+    log.info("%s's work folder had pieces that weren't as made: making them again", work.name)
+    return replace(plan, done=kept, checked=checked)
+
+
+def _write(work: Path, plan: Manifest) -> None:
+    """The manifest, written whole: to a file beside it, then renamed over it."""
+    fresh = work / (MANIFEST + _PART)
+    fresh.write_text(json.dumps(manifests.to_json(plan), indent=1), encoding="utf-8")
+    fresh.replace(work / MANIFEST)
+
+
+def _tidy(work: Path) -> None:
+    """The work folder gone when nothing was left in it (not a stopped shrink's pieces)."""
+    with contextlib.suppress(OSError):
+        work.rmdir()
+
+
+def _clear(work: Path) -> None:
+    """The work folder gone: Tatami's own files only (its pieces, its copy, its manifest)."""
+    shutil.rmtree(work, ignore_errors=True)
+
+
+def _target(path: Path, choice: Choice) -> Path:
+    if choice.folder is None:
+        return path
+    return choice.folder / (choice.inside or PurePath(path.name))
+
+
+def _learn(
+    conn: sqlite3.Connection,
+    encoder: Encoder,
+    media: Media,
+    step: Literal["measuring", "shrinking", "checking"],
+    measured: float,
+    choice: Choice,
+) -> None:
+    video = media.video
+    if video is None or measured <= 0:
+        return
+    kind = speeds.kind_of(
+        encoder.name, choice.format, video.width, video.height, float(video.rate),
+        video.hdr != "none", step,
+    )  # fmt: skip
+    learn(conn, kind, measured)

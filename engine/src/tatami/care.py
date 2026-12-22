@@ -1,14 +1,16 @@
 """Looking after Tatami while it's open, on a background thread: tonight's backup of its records,
-from 03:00 or the first chance after (tatami/backups.py). The engine's log keeps its last 30 days
-by itself (tatami/cli.py).
+from 03:00 or the first chance after (tatami/backups.py), and each day's clear-out of the
+originals whose days are up (tatami/quarantine.py). The engine's log keeps its last 30 days by
+itself (tatami/cli.py).
 """
 
 import logging
 import threading
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from contextlib import closing
+from datetime import date, datetime, timedelta
 
-from tatami import backups
+from tatami import backups, db, quarantine
 from tatami.backups import BackupError
 from tatami.config import DataPaths
 
@@ -23,6 +25,7 @@ class Care:
         self._paths = paths
         self._now = now
         self._resting_until: datetime | None = None  # after a backup failed
+        self._cleared_on: date | None = None  # the day the clear-out last ran
         self._wake = threading.Event()
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
@@ -39,8 +42,11 @@ class Care:
             self._thread.join(timeout=10)
 
     def look_after(self) -> None:
-        """Does what's due: tonight's backup, unless the last try failed within the hour."""
+        """Does what's due: the day's clear-out, and tonight's backup unless the last try failed
+        within the hour."""
         now = self._now()
+        if self._cleared_on != now.date():
+            self._clear_out(now)
         if self._resting_until is not None and now < self._resting_until:
             return
         if backups.due(self._paths, now):
@@ -49,6 +55,15 @@ class Care:
             except BackupError as error:
                 log.warning("%s", error)
                 self._resting_until = now + _REST
+
+    def _clear_out(self, now: datetime) -> None:
+        """Deletes the originals whose days are up, once a day."""
+        try:
+            with closing(db.connect(self._paths.database)) as conn:
+                quarantine.clear_out(conn, now)
+        except Exception:  # the backup still runs
+            log.exception("The clear-out hit a problem")
+        self._cleared_on = now.date()
 
     def _loop(self) -> None:
         while True:

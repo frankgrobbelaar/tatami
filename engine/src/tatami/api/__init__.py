@@ -18,12 +18,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from tatami import __version__, db
-from tatami.api import backups, data, health, records, settings, tools
+from tatami import __version__, db, swap
+from tatami.api import backups, data, health, pc, records, settings, tools
 from tatami.backups import restore_asked
 from tatami.care import Care
 from tatami.config import DataPaths
 from tatami.events import Notify
+from tatami.ffmpeg import Programs
+from tatami.pc_check import PcCheck
 from tatami.rescue import Damage, damage
 from tatami.tools import Tools
 
@@ -82,9 +84,12 @@ def create_app(
             return
         with closing(db.connect(paths.database)) as conn:
             db.migrate(conn)
+            if work:
+                swap.recover(conn, _now())  # swaps a crash cut short, before anything else
         care: Care = running.state.care
         if work:
-            care.start()  # tonight's backup
+            care.start()  # tonight's backup, and the daily clear-out
+            running.state.pc.refresh()  # this PC checked when it needs to be
         yield
         if work:
             care.stop()
@@ -99,6 +104,7 @@ def create_app(
     app.state.rescued = False  # a way back was taken: the app starts the engine again
     app.state.tools = toolbox or Tools(paths)
     app.state.care = Care(paths, now=_now)
+    app.state.pc = PcCheck(paths, lambda: _programs(paths, app.state.tools), now=_now)
     # The middleware added last runs first: CORS answers the webview's preflight
     # checks, then only requests addressed to this PC get through.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
@@ -109,13 +115,19 @@ def create_app(
         allow_headers=["Authorization", "Content-Type"],
     )
     guarded = [Depends(require_token), Depends(require_records)]
-    for part in (health, tools, settings, data, backups, records):
+    for part in (health, tools, settings, data, backups, records, pc):
         app.include_router(part.router, dependencies=guarded)
     return app
 
 
 def _now() -> datetime:
     return datetime.now().astimezone()
+
+
+def _programs(paths: DataPaths, toolbox: Tools) -> Programs | None:
+    """ffmpeg and ffprobe, at the priority the owner chose."""
+    with closing(db.connect(paths.database)) as conn:
+        return Programs.as_chosen(toolbox, conn)
 
 
 def _way_back(found: Damage) -> str:

@@ -419,6 +419,53 @@
           }
         ]
       }
+    },
+    "/pc": {
+      "get": {
+        "summary": "This Pc",
+        "operationId": "this_pc_pc_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pc"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/pc/test": {
+      "post": {
+        "summary": "Test This Pc",
+        "description": "Checks and times this PC again, in the background.",
+        "operationId": "test_this_pc_pc_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pc"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -487,6 +534,123 @@
           "restored"
         ],
         "title": "Backups"
+      },
+      "CardOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "maker": {
+            "type": "string",
+            "enum": [
+              "nvidia",
+              "amd",
+              "intel",
+              "other"
+            ],
+            "title": "Maker"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "integrated": {
+            "type": "boolean",
+            "title": "Integrated"
+          },
+          "driver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "maker",
+          "memory",
+          "integrated",
+          "driver"
+        ],
+        "title": "CardOut"
+      },
+      "CheckingOut": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "enum": [
+              "encoders",
+              "timing"
+            ],
+            "title": "Step"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "done",
+          "total"
+        ],
+        "title": "CheckingOut"
+      },
+      "Chosen": {
+        "properties": {
+          "hevc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hevc"
+          },
+          "av1": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Av1"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hevc",
+          "av1"
+        ],
+        "title": "Chosen",
+        "description": "The encoder each format uses here, with the owner's choice of graphics card or processor:\nNone where none works, and HEVC's None when the processor does the work (it makes AV1)."
+      },
+      "Clock": {
+        "type": "string",
+        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
       },
       "Damage": {
         "properties": {
@@ -569,6 +733,119 @@
         ],
         "title": "DataSizes"
       },
+      "EncoderOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "hevc",
+              "av1"
+            ],
+            "title": "Format"
+          },
+          "place": {
+            "type": "string",
+            "enum": [
+              "card",
+              "processor"
+            ],
+            "title": "Place"
+          },
+          "works": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "hdr10": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hdr10"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "realtime": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realtime"
+          },
+          "hourOf1080p": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hourof1080P"
+          },
+          "measuredOn": {
+            "type": "integer",
+            "title": "Measuredon"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "format",
+          "place",
+          "works",
+          "problem",
+          "hdr10",
+          "fps",
+          "realtime",
+          "hourOf1080p",
+          "measuredOn"
+        ],
+        "title": "EncoderOut"
+      },
       "ExportRequest": {
         "properties": {
           "folder": {
@@ -599,6 +876,13 @@
           "size"
         ],
         "title": "Exported"
+      },
+      "Format": {
+        "type": "string",
+        "enum": [
+          "hevc",
+          "av1"
+        ]
       },
       "HTTPValidationError": {
         "properties": {
@@ -655,6 +939,157 @@
         ],
         "title": "ImportRequest"
       },
+      "Originals": {
+        "type": "string",
+        "enum": [
+          "keep",
+          "delete"
+        ]
+      },
+      "Pc": {
+        "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "processor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processor"
+          },
+          "cores": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cores"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkedat"
+          },
+          "timedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timedat"
+          },
+          "testing": {
+            "type": "boolean",
+            "title": "Testing"
+          },
+          "timing": {
+            "type": "boolean",
+            "title": "Timing"
+          },
+          "checking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "encoders": {
+            "items": {
+              "$ref": "#/components/schemas/EncoderOut"
+            },
+            "type": "array",
+            "title": "Encoders"
+          },
+          "chosen": {
+            "$ref": "#/components/schemas/Chosen"
+          },
+          "decodeFps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decodefps"
+          },
+          "vmafFps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vmaffps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "card",
+          "processor",
+          "cores",
+          "memory",
+          "checkedAt",
+          "timedAt",
+          "testing",
+          "timing",
+          "checking",
+          "encoders",
+          "chosen",
+          "decodeFps",
+          "vmafFps"
+        ],
+        "title": "Pc"
+      },
+      "Quality": {
+        "type": "string",
+        "enum": [
+          "same",
+          "closer",
+          "smaller"
+        ]
+      },
       "Restored": {
         "properties": {
           "name": {
@@ -691,6 +1126,52 @@
             "type": "boolean",
             "title": "Setup",
             "default": false
+          },
+          "worker": {
+            "$ref": "#/components/schemas/Worker",
+            "default": "card"
+          },
+          "nightStart": {
+            "$ref": "#/components/schemas/Clock",
+            "default": "23:00"
+          },
+          "nightEnd": {
+            "$ref": "#/components/schemas/Clock",
+            "default": "07:00"
+          },
+          "keepAwake": {
+            "type": "boolean",
+            "title": "Keepawake",
+            "default": true
+          },
+          "lowPriority": {
+            "type": "boolean",
+            "title": "Lowpriority",
+            "default": true
+          },
+          "leastSaving": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Leastsaving",
+            "default": 10
+          },
+          "originals": {
+            "$ref": "#/components/schemas/Originals",
+            "default": "keep"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/Quality",
+            "default": "same"
+          },
+          "format": {
+            "$ref": "#/components/schemas/Format",
+            "default": "hevc"
+          },
+          "notifications": {
+            "type": "boolean",
+            "title": "Notifications",
+            "default": true
           }
         },
         "type": "object",
@@ -813,6 +1294,13 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "Worker": {
+        "type": "string",
+        "enum": [
+          "card",
+          "processor"
+        ]
       }
     },
     "securitySchemes": {

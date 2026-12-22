@@ -4,8 +4,8 @@
 holds, an encoder makes its smaller copy, libvmaf measures how the copy looks against the original,
 and the muxer puts every track back together. Tatami doesn't ship it: Setup downloads one pinned
 build, from the list in [engine/src/tatami/downloads.json](../../engine/src/tatami/downloads.json),
-the same list the installer shows (see [releasing.md](../releasing.md)). Nothing in Tatami runs it
-yet; the shrinking says how here as it's built.
+the same list the installer shows (see [releasing.md](../releasing.md)). How Tatami shrinks a video
+with it is [shrinking.md](shrinking.md); the commands it runs are below.
 
 ## Which build, and why
 
@@ -37,7 +37,7 @@ than SVT-AV1 makes AV1.
 
 Checked on the owner's PC (GTX 1660 Super, Turing) on 2026-12-22: `hevc_nvenc` made a 10-bit HEVC
 copy of a test source, SVT-AV1 a 10-bit AV1 one, and `libvmaf` scored a copy against its source.
-Speeds and sizes come when the shrinking is built and measured on real videos.
+The speeds and sizes measured since are in [shrinking.md](shrinking.md#measured-on-the-owners-pc).
 
 ## Where it lives
 
@@ -70,9 +70,40 @@ More that the siblings learnt, which holds for Tatami's checks:
   what ffmpeg says at `-v error` with that in place.
 - **A run that fails says ffmpeg's last line** ("Invalid data found when processing input"), kept
   with the video, so Jobs can say why in a sentence.
-- **A stand-in in the tests.** As Kura's and Mado's `tests/fake_ffmpeg.py`, a script answers the
-  commands Tatami builds, reports progress as `-progress` does, and fails or goes slowly when a
-  test asks; the real ffmpeg runs on videos made by code (see [testing.md](testing.md)).
+- **A stand-in in the tests.** `tests/test_ffmpeg.py` runs a small Python program in ffmpeg's
+  place: it reports progress as `-progress` does, and fails, hangs or says its priority when a
+  test asks. The real ffmpeg runs in `tests/media/` on videos made by code (lavfi's test pictures
+  and tones, with made-up names) when `TATAMI_FFMPEG_DIR` points at it; without it (CI) those
+  tests are skipped (see [testing.md](testing.md)).
+
+## What Tatami runs
+
+Every command is built by a pure function in `tatami/core` (tested on its own) and run by
+`tatami/ffmpeg.py`, which reads progress and error output as they come, so neither pipe ever
+fills, and kills the program the moment it's asked to stop (a few times a second, and before a
+program starts).
+
+| For | Command, in short | Built in |
+| --- | --- | --- |
+| Reading a video | `ffprobe -show_format -show_streams -show_chapters -of json`, and `-show_frames` on a PQ picture's first frames (HDR10's side data) | `tatami/probe.py` |
+| Its frames | `ffprobe -show_entries packet=pts,duration,flags -of csv`: every frame's time and the keyframes | `tatami/probe.py` |
+| Interlaced or not | `idet` on 3 stretches, when the file doesn't say | `tatami/probe.py` |
+| A data track | a trial mux of it into the same container | `tatami/probe.py` |
+| A probe | its windows (`-noaccurate_seek -ss … -i`, one input each) trimmed, joined and encoded; then `libvmaf` against the original's windows, lined up with `setpts=N/TB` | `tatami/core/search.py` |
+| A piece | `-copyts -noautorotate -ss -t -i … -frames:v N -fps_mode passthrough -enc_time_base:v demux -output_ts_offset 10` into NUT | `tatami/core/pieces.py` |
+| The copy | the concat demuxer over the pieces (`inpoint`, `duration`), every other track copied from the original | `tatami/core/pieces.py` |
+| The check | a whole decode (`-f null`), then `libvmaf` on fresh windows of the copy and the original | `tatami/verify.py`, `tatami/core/search.py` |
+| The PC check | each encoder on 24 frames of `testsrc2`, its HDR10 kept or not, its speed on 480 frames of 1080p; a 1080p decode and VMAF timed | `tatami/pc_check.py` |
+
+- **Below-normal priority**, unless turned off in Settings › Shrinking: every ffmpeg starts with
+  `BELOW_NORMAL_PRIORITY_CLASS`, so the PC stays quick for everything else.
+- **The card decodes** where it can (`-hwaccel auto`; ffmpeg falls back to the processor for what
+  the card can't decode). A command that fails with the card decoding runs again on the processor,
+  and the check's decode, where the card complains, is decided by the processor's.
+- **Nothing between frames is guessed.** Progress is frames done from `-progress pipe:1`; a piece
+  must make exactly its frames; times are kept as the file has them.
+- **Only Tatami's own files are written or deleted**: `.part` files renamed when whole, work
+  folders, copies.
 
 ## Moving to a newer build
 
