@@ -89,7 +89,7 @@ const FFMPEG: Tool = {
   name: "ffmpeg",
   version: "9.1",
   purpose: "Reads, shrinks and checks every kind of video.",
-  licence: "LGPL-2.1-or-later",
+  licence: "LGPL-3.0-or-later",
   size: 82_792_900,
   when: "setup",
   state: "ready",

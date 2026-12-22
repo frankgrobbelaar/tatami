@@ -8,11 +8,17 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+### Added
 - Settings › Your data keeps finished jobs forever, or for 90, 30 or 7 days, and clears them when
   you ask, keeping the last day's, week's or month's if you like. Only records are forgotten: your
   videos never change, a job whose originals are still kept stays so they can be put back, and
   what every job saved still counts in Saved so far.
+
+### Changed
 - Jobs' Next and Done sit side by side at the same width.
+- The third-party notices now list ffmpeg, which Tatami downloads the first time it runs and never
+  ships, and ffmpeg's own licence file is kept beside it once downloaded. Setup and Settings › About
+  give its licence as its build has it: LGPL 3.0 or later, not 2.1.
 
 ## 0.1.0 - 2026-12-22
 

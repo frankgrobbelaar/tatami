@@ -43,7 +43,7 @@ def test_the_tools_say_what_they_are_and_that_ffmpeg_is_still_to_fetch(api: Test
             "Reads your videos, shrinks them on the graphics card or the processor, and checks "
             "every copy against its original. Tatami fetches it the first time it starts."
         ),
-        "licence": "LGPL-2.1-or-later",
+        "licence": "LGPL-3.0-or-later",
         "size": len(BUILD),
         "when": "setup",
         "state": "missing",

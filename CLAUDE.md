@@ -311,7 +311,8 @@ Everything decided so far. Don't ask again; change only with the owner.
   until the first release.
 - `THIRD-PARTY-NOTICES.txt` lists everything that ships, with its licence, and goes next to Tatami
   with `LICENSE.txt`; `engine/tools/third_party_notices.py` writes it from what was actually
-  bundled and stops the build on a licence that isn't allowed.
+  bundled and stops the build on a licence that isn't allowed. Apart, after them, it names what
+  Tatami downloads (ffmpeg, LGPL 3.0 or later), whose licence file stays beside it.
 - **Every download is listed in the installer.** No one installs anything by hand. What isn't
   inside the installer (WebView2 on a PC without it, ffmpeg) goes in one manifest,
   `engine/src/tatami/downloads.json`: what it's for, version, size, licence, source and checksum.

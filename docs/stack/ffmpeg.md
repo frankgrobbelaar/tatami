@@ -11,12 +11,16 @@ with it is [shrinking.md](shrinking.md); the commands it runs are below.
 
 - **BtbN's LGPL shared build for Windows** (`ffmpeg-n9.1-…-win64-lgpl-shared-9.1.zip`, 83 MB,
   179 MB unpacked): the release branch with nothing under the GPL, so Tatami's MIT code may drive
-  it. The shared build keeps ffmpeg's libraries as separate DLLs.
+  it. The shared build keeps ffmpeg's libraries as separate DLLs. BtbN makes its LGPL builds with
+  `--enable-version3`, so this one is LGPL 3.0 or later (`ffmpeg -L` says so), and the LGPL's
+  text comes at the archive's top as `LICENSE.txt`.
 - **Pinned to a month's last build.** BtbN keeps the last build of each month for two years, while
   "latest" changes daily. `downloads.json` names one such build (autobuild-2026-11-30-12-45) with
   its size and SHA-256, and Tatami uses the download only when both match.
 - **Downloaded from BtbN, not from Tatami.** The PC fetches it from where it's published, with its
-  licence and source there.
+  licence and source there. `THIRD-PARTY-NOTICES.txt` names it apart from what ships ("Downloaded
+  to the PC, never shipped"), and a bundle holding one of its files stops the build
+  ([releasing.md](../releasing.md#third-party-notices)).
 
 ## What Tatami uses in it
 
@@ -42,12 +46,13 @@ The speeds and sizes measured since are in [shrinking.md](shrinking.md#measured-
 ## Where it lives
 
 `%LOCALAPPDATA%\Tatami\tools\ffmpeg\` holds the build's `bin` folder (ffmpeg.exe, ffprobe.exe and
-their DLLs) and `tatami-download.json`, which names the build and every file unpacked from it. When
-`downloads.json` moves to a new build, the next start sees the difference and offers the download
-again; the new build replaces the old one. A file that goes missing (an antivirus, say) makes
-ffmpeg "missing" again, and Setup offers the download.
-[tatami/tools.py](../../engine/src/tatami/tools.py) does the downloading, checking and unpacking,
-and finds the programs.
+their DLLs), its licence (`LICENSE.txt`, the list's `notices`, kept beside them) and
+`tatami-download.json`, which names the build and every file unpacked from it. A copy unpacked
+before the licence was kept (Tatami 0.1.0) gets it with the next build. When `downloads.json` moves
+to a new build, the next start sees the difference and offers the download again; the new build
+replaces the old one. A file that goes missing (an antivirus, say) makes ffmpeg "missing" again, and
+Setup offers the download. [tatami/tools.py](../../engine/src/tatami/tools.py) does the downloading,
+checking and unpacking, and finds the programs.
 
 In development, set `TATAMI_FFMPEG_DIR` to a folder holding `ffprobe.exe` and `ffmpeg.exe` to skip
 the download.

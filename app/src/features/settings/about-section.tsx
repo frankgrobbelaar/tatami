@@ -75,7 +75,7 @@ export function AboutSection() {
             name="ffmpeg"
             version={ffmpeg?.version}
             text="Reads, shrinks and checks every video. Downloaded in Setup."
-            licence={ffmpeg?.licence ?? "LGPL-2.1-or-later"}
+            licence={ffmpeg?.licence ?? "LGPL-3.0-or-later"}
           />
           <Part
             name="VMAF"

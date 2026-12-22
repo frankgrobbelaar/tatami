@@ -3,7 +3,8 @@ the first time the owner asks for what needs it.
 
 A download is used only when its size and SHA-256 match the list. An archive is unpacked into
 the data folder's tools folder, replacing an older build, keeping only the listed folder of the
-archive; a download that comes as several files (a model's) is saved there file by file, each
+archive and, beside it, the licence files the list names (its `notices`, ffmpeg's LICENSE.txt);
+a download that comes as several files (a model's) is saved there file by file, each
 checked, a file fetched whole already kept when a download starts again. Downloads run on a
 background thread and say how far they are. In development, TATAMI_FFMPEG_DIR (or
 TATAMI_<TOOL>_DIR for another download) can point at a copy that's already on the PC instead.
@@ -64,6 +65,7 @@ class Download:
     # what needs it.
     when: Literal["setup", "asked"] = "setup"
     files: tuple[File, ...] = ()
+    notices: tuple[str, ...] = ()  # files at the archive's top kept beside it: its licence
 
 
 def manifest() -> tuple[Download, ...]:
@@ -75,8 +77,12 @@ def manifest() -> tuple[Download, ...]:
 
 def _entry(item: dict[str, Any]) -> Download:
     """One entry of the list, with its files when it comes as several."""
-    listed = {key: value for key, value in item.items() if key != "files"}
-    return Download(**listed, files=tuple(File(**each) for each in item.get("files", [])))
+    listed = {key: value for key, value in item.items() if key not in ("files", "notices")}
+    return Download(
+        **listed,
+        files=tuple(File(**each) for each in item.get("files", [])),
+        notices=tuple(item.get("notices", [])),
+    )
 
 
 type State = Literal["missing", "downloading", "unpacking", "ready", "failed"]
@@ -332,13 +338,18 @@ class Tools:
                             f"The {item.name} download holds an unsafe file name, so Tatami didn't "
                             "use it."
                         )
-                    if member.is_dir() or len(parts) < 3 or parts[1] != item.keep:
+                    # its licence, beside it: at the archive's top, or in a folder below it
+                    notice = "/".join(parts[1:]) in item.notices
+                    if member.is_dir() or not (
+                        notice or (len(parts) >= 3 and parts[1] == item.keep)
+                    ):
                         continue  # only the listed folder, below the archive's top folder
-                    target = staging.joinpath(*parts[2:])
+                    kept = parts[1:] if notice else parts[2:]
+                    target = staging.joinpath(*kept)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with zipped.open(member) as source, target.open("wb") as out:
                         shutil.copyfileobj(source, out)
-                    files.append("/".join(parts[2:]))
+                    files.append("/".join(kept))
             marker = {"version": item.version, "sha256": item.sha256, "files": files}
             (staging / _MARKER).write_text(json.dumps(marker), encoding="utf-8")
             final = self._folder(item)

@@ -160,7 +160,11 @@ what was actually bundled:
   Rust's standard library;
 - the UI: Vite's licence report (`app/dist/.vite/licenses.json`), Tailwind's styles, the fonts, and
   the shadcn/ui notice;
-- the installer: NSIS and Tauri's NSIS plugin.
+- the installer: NSIS and Tauri's NSIS plugin;
+- and, apart, after them all: what Tatami downloads to the PC (`downloads.json`'s entries Tatami
+  fetches: ffmpeg), with its licence and where it's fetched from. None of it ships inside Tatami,
+  so its licence (LGPL) isn't checked as if it did, and a file of ffmpeg's found in the engine
+  bundle stops the build (`DOWNLOADED_ONLY`).
 
 The installer puts it next to Tatami with `LICENSE.txt`, and the release workflow attaches it to the
 release. If a part's licence isn't on the allowed list (permissive licences, MPL-2.0,

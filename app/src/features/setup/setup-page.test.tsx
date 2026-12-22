@@ -16,7 +16,7 @@ const FFMPEG: Tool = {
   name: "ffmpeg",
   version: "9.1",
   purpose: "Reads, shrinks and checks every kind of video.",
-  licence: "LGPL-2.1-or-later",
+  licence: "LGPL-3.0-or-later",
   size: 82_792_900,
   when: "setup",
   state: "missing",
@@ -98,7 +98,7 @@ describe("SetupPage", () => {
 
     expect(screen.getByRole("heading", { name: "Welcome to Tatami" })).toBeInTheDocument();
     expect(await screen.findByText("ffmpeg")).toBeInTheDocument();
-    expect(screen.getByText("83 MB · LGPL-2.1-or-later")).toBeInTheDocument();
+    expect(screen.getByText("83 MB · LGPL-3.0-or-later")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Next: This PC" })).toHaveTextContent(
       "Once ffmpeg is here, Tatami tries what this PC can do: a minute or two.",
     );

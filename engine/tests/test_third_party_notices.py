@@ -9,6 +9,8 @@ from third_party_notices import (
     Part,
     allowed,
     cpp_runtime,
+    downloaded_only,
+    downloaded_parts,
     is_licence_file,
     is_windows_runtime,
     render,
@@ -141,3 +143,57 @@ def test_the_notices_show_each_licence_text_once():
     assert "(The licence text is the same as for a 1.0.0, above.)" in text
     assert "NSIS\nLicence: Zlib\n" in text
     assert "It comes with no licence file; the licence named above applies." in text
+
+
+def test_what_tatami_downloads_is_told_apart_from_what_it_ships():
+    found = {part.name: part for part in downloaded_parts()}
+
+    assert list(found) == ["ffmpeg"]  # WebView2 is the installer's to fetch, not Tatami's
+    ffmpeg = found["ffmpeg"]
+    assert (ffmpeg.version, ffmpeg.licence) == ("9.1", "LGPL-3.0-or-later")
+    assert ffmpeg.source == "https://ffmpeg.org"
+    assert not allowed(ffmpeg.licence)  # Tatami couldn't ship it: it never does
+    note = " ".join(ffmpeg.texts[0].split())
+    assert note.startswith("Not inside Tatami: the PC downloads it from https://github.com/BtbN/")
+    assert "the first time it starts" in note
+    assert "size and SHA-256 match the list" in note
+    assert "keeps its licence files beside it in Tatami's tools folder" in note
+
+    text = render("0.2.0", {"The installer": []}, list(found.values()))
+
+    assert "  2. Downloaded to the PC, never shipped: 1\n" in text
+    assert text.index("Downloaded to the PC, never shipped") > text.index("1. The installer")
+    assert "ffmpeg 9.1\nLicence: LGPL-3.0-or-later\nSource: https://ffmpeg.org\n" in text
+    assert "None of them ships inside" in " ".join(text.split())
+
+
+def test_without_downloads_the_notices_list_only_what_ships():
+    text = render("0.2.0", {"The installer": []})
+
+    assert "Downloaded to the PC" not in text
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ffmpeg.exe",
+        "ffprobe.exe",
+        "ffplay.exe",
+        "avcodec-63.dll",
+        "AVFORMAT-63.DLL",
+        "avfilter-12.dll",
+        "avutil-61.dll",
+        "avdevice-63.dll",
+        "swresample-7.dll",
+        "swscale-10.dll",
+    ],
+)
+def test_a_bundle_carrying_what_tatami_only_downloads_stops_the_build(name: str):
+    assert downloaded_only(Path(r"C:\build\_internal") / name)
+
+
+@pytest.mark.parametrize(
+    "name", ["python314.dll", "vcruntime140.dll", "sqlite3.dll", "libcrypto-3.dll", "_avx.pyd"]
+)
+def test_what_tatami_ships_isnt_taken_for_a_download(name: str):
+    assert not downloaded_only(Path(r"C:\build\_internal") / name)

@@ -82,7 +82,8 @@ def test_ffmpeg_is_pinned_to_one_build_that_stays_online():
     assert ffmpeg.url is not None
     assert "/autobuild-" in ffmpeg.url
     assert "latest" not in ffmpeg.url
-    assert ffmpeg.licence == "LGPL-2.1-or-later"
+    assert ffmpeg.licence == "LGPL-3.0-or-later"  # BtbN's LGPL builds are made --enable-version3
+    assert ffmpeg.notices == ("LICENSE.txt",)  # its licence comes with it, kept beside it
 
 
 def test_only_tatamis_own_downloads_are_offered_by_the_engine(paths: DataPaths):
@@ -106,6 +107,33 @@ def test_a_tool_is_downloaded_checked_and_unpacked_into_the_data_folder(paths: D
     assert (paths.tools / "ffmpeg" / "avcodec-63.dll").read_bytes() == b"codecs"
     assert not (paths.tools / "ffmpeg" / "ffmpeg.html").exists()  # only the bin folder is kept
     assert [file.name for file in paths.tools.iterdir()] == ["ffmpeg"]  # no download left behind
+
+
+def test_ffmpegs_licence_file_is_kept_beside_it(paths: DataPaths):
+    build = archive(
+        {
+            "ffmpeg-n9.1-win64-lgpl-shared/bin/ffprobe.exe": b"probe",
+            "ffmpeg-n9.1-win64-lgpl-shared/bin/ffmpeg.exe": b"mpeg",
+            "ffmpeg-n9.1-win64-lgpl-shared/LICENSE.txt": b"lesser",
+            "ffmpeg-n9.1-win64-lgpl-shared/doc/LICENSE.txt": b"not this one",
+            "ffmpeg-n9.1-win64-lgpl-shared/include/libavutil/avutil.h": b"code",
+        }
+    )
+    tools = Tools(paths, items=(listing(build),), fetch=serving(build))
+
+    downloaded(tools)
+
+    folder = paths.tools / "ffmpeg"
+    assert sorted(file.name for file in folder.iterdir()) == [
+        "LICENSE.txt",
+        "ffmpeg.exe",
+        "ffprobe.exe",
+        "tatami-download.json",
+    ]
+    assert (folder / "LICENSE.txt").read_bytes() == b"lesser"
+    (folder / "LICENSE.txt").unlink()  # gone: ffmpeg is fetched again, with its licence
+    [(_, progress)] = tools.status()
+    assert progress.state == "missing"
 
 
 def test_a_download_that_doesnt_match_the_list_is_thrown_away(paths: DataPaths):
