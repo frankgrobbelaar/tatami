@@ -1,8 +1,8 @@
 # Tauri (the shell)
 
 [Tauri 2](https://v2.tauri.app) turns the web UI into a Windows app: a native window drawn by
-WebView2, a small Rust program around it, and the installer and updater. Tatami uses Tauri 2.12 with
-Rust stable (edition 2024).
+WebView2, a small Rust program around it, and the installer and updater. Tatami uses Tauri 2.13
+with Rust stable (edition 2024).
 
 ## Files
 
@@ -73,7 +73,10 @@ the person, so write it as a sentence.
 ## Plugins
 
 - **single-instance**: opening Tatami again focuses the open window, because two copies would share
-  one database.
+  one database. The plugin has a gap, found in Mado: a second start that finds the first's lock
+  (`<identifier>-sim`) before the first has made its message window (`<identifier>-sic`) carries
+  on as a second copy. Mado's `main.rs` first waits for that window, two seconds at most, whenever
+  the lock is taken (`opened::wait_for_first`); Tatami doesn't wait yet.
 - **updater**: downloads and verifies updates. Configured under `plugins.updater`: the address of
   the newest release's `latest.json`, the public key, and passive install mode. Tatami drives it
   from Rust (`updater.rs`), so the window needs no updater permission and the downloaded
@@ -140,12 +143,13 @@ folder, with `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` beside Tatami; and turn
   Windows lets a running program's folder be renamed, so a running engine is set aside too; the
   files it holds stay in `engine-old` until the next install or the uninstall.
 
-Hooks can use the template's variables (`$UpdateMode`, `$PassiveMode`, `$DeleteAppDataCheckboxState`).
-After a Tauri upgrade, build an installer and test an install, an update and an uninstall. The
-pre-install hook runs before the template checks whether Tatami is open, and nothing runs between
-that check and the copying. `windows/hooks-test.ps1` checks the engine's replacement on a scratch
-folder in `target/` (an update, a first install, a stopped install, a running engine), with the
-NSIS that `pnpm build:installer` downloads: run it after changing `hooks.nsh` or upgrading Tauri.
+Hooks can use the template's variables (`$UpdateMode`, `$PassiveMode`,
+`$DeleteAppDataCheckboxState`). After a Tauri upgrade, build an installer and test an install, an
+update and an uninstall. The pre-install hook runs before the template checks whether Tatami is
+open, and nothing runs between that check and the copying. `windows/hooks-test.ps1` checks the
+engine's replacement on a scratch folder in `target/` (an update, a first install, a stopped
+install, a running engine), with the NSIS that `pnpm build:installer` downloads: run it after
+changing `hooks.nsh` or upgrading Tauri.
 
 ## Commands you'll use
 

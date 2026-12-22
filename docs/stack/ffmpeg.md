@@ -60,13 +60,28 @@ What Kura learnt running ffmpeg under its window holds for Tatami: run it as a c
 ffmpeg looking at it for key presses can stop for good part way through a file. Progress comes from
 `-progress` (frames and time done), never from guessing.
 
+More that the siblings learnt, which holds for Tatami's checks:
+
+- **A test play keeps the file's own times.** By default ffmpeg rounds the frames' times to the
+  frame rate for its output, and an MKV's millisecond times can round two frames to one: then it
+  complains ("non monotonically increasing dts to muxer") at points of files that play well,
+  originals too. That threw 42 of Kura's good results away on 2026-10-14. So a decode that checks
+  a copy keeps the times as the file has them (`-enc_time_base:v demux`), and what fails it is
+  what ffmpeg says at `-v error` with that in place.
+- **A run that fails says ffmpeg's last line** ("Invalid data found when processing input"), kept
+  with the video, so Jobs can say why in a sentence.
+- **A stand-in in the tests.** As Kura's and Mado's `tests/fake_ffmpeg.py`, a script answers the
+  commands Tatami builds, reports progress as `-progress` does, and fails or goes slowly when a
+  test asks; the real ffmpeg runs on videos made by code (see [testing.md](testing.md)).
+
 ## Moving to a newer build
 
 1. Pick the last build of a month on [BtbN's releases](https://github.com/BtbN/FFmpeg-Builds/releases)
    (`autobuild-YYYY-MM-<last day>-…`) and its `win64-lgpl-shared` zip for the newest release branch.
 2. Put its address, size and SHA-256 (the release lists each asset's digest) in `downloads.json`.
 3. Check the encoders and filters above are still in it, run the engine tests, and check the
-   download in Setup before releasing.
+   download in Setup before releasing. Its VMAF must score the same copies as the build before
+   it did, or "looks the same" would mean something else from one version to the next.
 
 A new pin means every copy of Tatami downloads ffmpeg again (83 MB), so it moves for a new release
 or a month's last build, not for each day's.

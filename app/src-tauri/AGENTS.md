@@ -32,6 +32,17 @@ process or updating belongs in the engine. Start with [../../AGENTS.md](../../AG
   it. Loosen the content security policy only with a reason in the commit.
 - **Never block the main thread.** Waiting and process work go on their own threads or async tasks.
 - **Start programs with `process::hidden()`** so no console window flashes.
+- **One Tatami at a time.** Two copies would share one database, and two workers the same videos.
+  The single-instance plugin hands a second start to the open window, but it has a gap Mado found
+  and closed (`opened::wait_for_first`, see [tauri.md](../../docs/stack/tauri.md#plugins)): wait
+  for the first copy's message window the same way before Jobs runs anything.
+- **The registry: only Tatami's own keys, under HKCU**, if Tatami ever writes there (a File
+  Explorer menu entry, say), as Mado's "Open in Mado" does. Never a file type's default value,
+  never `UserChoice`, never another app's key or value: which app opens a video stays the owner's
+  choice. Take away only what Tatami wrote, then the keys it left empty. Only an installed Tatami
+  writes them (its uninstaller beside it), so a development build never points File Explorer at
+  itself. Test the registry code against a root of the test's own, and the uninstaller's half with
+  `windows/hooks-test.ps1`.
 - **The engine handshake is a contract**: the ready line, `TATAMI_TOKEN`, stdin closing. Change
   `engine.rs` and `engine/tests/test_cli.py` together.
 - **No secrets in the binary.** Updates need no login (the releases are public); the signing key

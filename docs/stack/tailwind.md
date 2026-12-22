@@ -1,15 +1,17 @@
 # Tailwind, shadcn/ui, icons and fonts (styling)
 
-[Tailwind CSS 4](https://tailwindcss.com) styles the UI from the Cinema tokens. New components
-start from [shadcn/ui](https://ui.shadcn.com) (copied into the repo, built on
-[Radix](https://www.radix-ui.com) primitives) and are restyled to Cinema. Icons are
+[Tailwind CSS 4](https://tailwindcss.com) styles the UI from the design tokens: Kura's Cinema
+tokens, standing in until Tatami's three themes are built ([design.md](../design.md)). New
+components start from [shadcn/ui](https://ui.shadcn.com) (copied into the repo, built on
+[Radix](https://www.radix-ui.com) primitives) and are restyled to the tokens. Icons are
 [Lucide](https://lucide.dev); fonts come from [Fontsource](https://fontsource.org) so they work
 offline.
 
 ## The tokens
 
-`app/src/styles/tokens.css` is Cinema, value for value from the canvas. It is a Tailwind `@theme`
-block, so each token becomes classes:
+`app/src/styles/tokens.css` is Cinema for now, value for value from Kura's canvas; Sumi, Igusa and
+Heri replace it from the Tatami Looks canvas. It is a Tailwind `@theme` block, so each token
+becomes classes:
 
 - `--color-accent` → `bg-accent`, `text-accent`, `border-accent`, `fill-accent`, with opacity
   modifiers like `bg-accent/12`.
@@ -23,11 +25,23 @@ initial`…), so `bg-blue-500` or `text-sm` simply don't exist. Spacing keeps Ta
 
 `app/src/styles/global.css` imports Tailwind and the tokens, then adds:
 
-- base styles: dark colour scheme, body font and size, the amber focus ring, thin scrollbars, and
-  no motion when Windows' animation effects are off;
+- base styles: light or dark as the window is (`color-scheme: light dark`), body font and size,
+  the accent focus ring, thin scrollbars, and no motion when Windows' animation effects are off;
 - `press` (hover and press feedback) and `lift` (cards rising on hover);
-- `status-ready`, `status-converting`, `status-convert`, `status-broken`, `status-missing`;
+- `page-top`, a page's top that stays put while the page scrolls under it, with the band below
+  it (see [app/AGENTS.md](../../app/AGENTS.md));
+- `status-ready`, `status-joined`, `status-converting`, `status-convert`, `status-broken`,
+  `status-missing`;
 - type roles: `type-display`, `type-hero`, `type-title`, `type-heading`, `type-eyebrow`.
+
+Motion uses the tokens' times and curve (`duration-120`, `ease-cinema`, the `animate-`
+entrances) and moves only `transform` and `opacity`: the rules and their checks are in
+[design.md](../design.md#motion).
+
+When the themes come, each theme sets the same tokens to its own values (its colours, its fonts,
+its panels' corners), as Maku's colour schemes set its colours. A class built from a token then
+follows the theme, so a screen uses the token for the job, never a theme's value, and is checked
+in all six combinations.
 
 When adding a token, also add size and radius names to `fontSizes` and `radii` in
 `app/src/lib/utils.ts` (a test fails if they drift), so `cn()` merges them correctly.
@@ -82,6 +96,11 @@ an `aria-label`.
 `@fontsource-variable/manrope` and `@fontsource-variable/geist-mono` are imported in `main.tsx`,
 so Vite bundles the font files and Tatami never fetches fonts from the internet. Families in CSS:
 `"Manrope Variable"` and `"Geist Mono Variable"` (the `font-sans` and `font-mono` tokens).
+
+These are Cinema's. The themes bring their own, bundled from Fontsource the same way: Hanken
+Grotesk and Fragment Mono (Sumi), DM Sans and DM Mono (Igusa), Red Hat Display, Text and Mono
+(Heri). A character a font lacks comes out in another font, so whatever a screen shows must be in
+all of them ([design.md](../design.md#the-three-themes)).
 
 ## Upgrading
 

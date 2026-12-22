@@ -25,7 +25,8 @@ uv run tatami openapi openapi.json              # rewrite the API snapshot
 
 Each command is a typed function in `cli.py`; Typer builds the help from the docstrings and
 `Annotated` options. `serve` needs `TATAMI_TOKEN`; it binds `127.0.0.1`, prints the ready line as
-JSON, logs to `logs/engine.log`, and with `--watch-stdin` stops when its stdin closes.
+JSON, logs to `logs/engine.log` (a library's crash, which Python can't log, to `logs/crash.log`),
+and with `--watch-stdin` stops when its stdin closes.
 
 ## The API
 

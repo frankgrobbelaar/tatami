@@ -22,6 +22,26 @@ and all of them run locally with the commands in [../development.md](../developm
 - For the core: plain functions in, plain values out, with examples from the designs (made-up
   videos, file names and folders).
 
+### Videos, ffmpeg and the queue in tests
+
+The family's patterns, from Kura's and Mado's tests:
+
+- **No real film or recording, anywhere.** A video a test needs is made by code, with ffmpeg's own
+  test sources (`testsrc2` for the picture, `sine` for the sound), a few seconds long.
+- **A stand-in ffmpeg** for most tests, as Kura's `tests/fake_ffmpeg.py`: a script that answers
+  the commands Tatami's core builds, writes the file asked for, tells its progress the way
+  `-progress` does, and, when a test sets an environment variable, fails a step or goes slowly. The
+  queue, pausing, cancelling, a drive gone and every small thing are tested with it, in moments.
+  The real ffmpeg, on made-up video, tests the commands themselves.
+- **The quarantine stays in the test's folder**: a fixture keeps it there, never on a drive's real
+  one.
+- **The worker is driven, not waited on**: a test runs it until nothing more can be done now, then
+  looks.
+- **Another program's hold** is a file the test opens with Python's `open()`: Windows then won't
+  let it be moved, as with a player that has it open.
+- **Estimates against what happened**: a job's estimates are checked against recorded runs (what a
+  real job said and took, kept as data in the tests, its names made up).
+
 ## UI (Vitest and Testing Library)
 
 - Vitest reuses `vite.config.ts` (the `test` section): jsdom as the browser, `src/test/setup.ts`
@@ -34,6 +54,12 @@ and all of them run locally with the commands in [../development.md](../developm
 - Render with a fresh `QueryClient` (retries off) per test.
 - `utils.test.ts` reads `tokens.css` to check `cn()` knows every Cinema size and radius; Vitest is
   told to load that one CSS file (`test.css.include`).
+- jsdom has no `matchMedia`: a test of motion run from code stubs it (`vi.stubGlobal`) both ways,
+  `prefers-reduced-motion` on and off, and checks that nothing moves when it's on.
+- A progress bar's test hands it the engine's figures one after another and checks it shows each
+  as it comes (`aria-valuenow`), never more than the latest.
+- jsdom is held at 31.2.0: see "Updating dependencies" in
+  [../development.md](../development.md#updating-dependencies).
 
 ## Shell (cargo test)
 
@@ -45,5 +71,9 @@ the token. Pass `std::io::Cursor` where the code reads a pipe.
 - Behaviour a person relies on, and every "small thing" a screen promises (empty, error, recovery).
 - Every contract between the parts, from both sides.
 - Every bug, with a test that fails before the fix.
+- Every small thing a job can meet: a stop, a crash, the night's end, a drive gone, no room, a
+  video open in another program, a copy that fails its checks or comes out no smaller.
 
-Not worth testing: styling, and code that only passes values through.
+Not worth testing: styling, and code that only passes values through. Each screen's look in all
+six combinations, its keyboard path and its motion are checked by eye in the running app (see
+[../development.md](../development.md#common-changes)).

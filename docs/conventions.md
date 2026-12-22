@@ -11,8 +11,8 @@ How Tatami's code is written. The aim is code a newcomer can read top to bottom 
 - **No speculative code.** No unused options, placeholder abstractions or "for later" parameters.
   Add the second implementation when it exists.
 - **Errors are for people.** A message names the problem, says what Tatami already did, and offers
-  the next step: "The export didn't work, so Tatami was not removed." Never swallow an error silently;
-  log it, show it, or both.
+  the next step: "The export didn't work, so Tatami was not removed." Never swallow an error
+  silently; log it, show it, or both.
 - **Plain language** in UI text, logs, docs and commit messages. British or American spelling is
   fine; be consistent within a file.
 - **Latest stable versions** of tools and libraries (see [development.md](development.md)).
@@ -31,8 +31,12 @@ How Tatami's code is written. The aim is code a newcomer can read top to bottom 
   and API turn them into exit codes and status codes.
 - One `APIRouter` module per feature in `tatami/api/`; share dependencies through `api/common.py`.
 - Log with the standard `logging` module (`logging.getLogger(__name__)`); the engine writes
-  `logs/engine.log`. Nothing but the events in `tatami/events.py` (the ready line, "working"
-  while a long job keeps it starting, notifications) goes to stdout while serving.
+  `logs/engine.log`. A library crashing (an access violation) ends the engine before Python can
+  log it, so `faulthandler` writes where each thread was to `logs/crash.log`. Nothing but the
+  events in `tatami/events.py` (the ready line, "working" while a long job keeps it starting,
+  notifications) goes to stdout while serving.
+- Programs the engine starts (ffmpeg, ffprobe) run without a console window and with nothing on
+  standard input (see [stack/ffmpeg.md](stack/ffmpeg.md#running-it)).
 
 ## TypeScript and React (the UI)
 
@@ -46,8 +50,11 @@ How Tatami's code is written. The aim is code a newcomer can read top to bottom 
   loading, errors, caching and refetching. Local UI state stays in `useState`. Add a global store
   only when two distant screens truly share client state.
 - Every screen designs its **loading, empty and error** states, following the "small things" board.
-- Style with Tailwind classes built from the Cinema tokens (see [design.md](design.md)). Inline
-  `style` only for values computed at runtime (a progress width, say).
+- Style with Tailwind classes built from the tokens (see [design.md](design.md); Kura's Cinema
+  tokens stand in until the three themes are built). Inline `style` only for values computed at
+  runtime (how far a progress bar's fill has moved, say).
+- Motion comes only from the tokens and moves only `transform` and `opacity`; motion run from
+  code asks `prefers-reduced-motion` first (see [design.md](design.md#motion)).
 - Accessibility is part of done: real `<button>` and `<a>`, labels on icon-only buttons, visible
   focus, keyboard paths, `role="alert"` or `role="status"` for messages that appear.
 - Imports use the `@/` alias for anything outside the current folder.

@@ -5,17 +5,22 @@ How a change becomes an installed, self-updating Tatami.
 ## The short version
 
 On GitHub, when `main` is ready: **Actions › Release › Run workflow**, keep "Use workflow from" on
-`main`, pick **patch**, **minor** or **major** (or type an exact version), and run it. The first
-release, `0.1.0`, went out on 2026-10-12; from here, patch, minor or major picks the next.
+`main`, pick **patch**, **minor** or **major** (or type an exact version), and run it. Tatami
+hasn't been released yet: the code says `0.0.0`, so the first release is `0.1.0` (minor), and from
+there patch, minor or major picks the next.
+
+Releasing is the owner's call, with one exception (the owner, 2026-12-22: "You can commit & push,
+release as you like to main"): while Tatami 1.0 is built, Claude releases each tested piece as a
+minor version (CLAUDE.md, Delivery).
 
 The workflow checks that `main` passed CI, then does what
-[scripts/release.mjs](../scripts/release.mjs) does on a PC: moves what's under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md) under the new
-version, sets the version everywhere, commits "Release 0.3.0" and tags it. It builds and checks the
-installer, and only then pushes the commit and the tag to `main` together and publishes. About
-fifteen minutes after starting it, the release is on GitHub and on the
-[downloads page](https://frankgrobbelaar.github.io/tatami/), and every installed Tatami offers
-"Tatami 0.3.0 is ready", with what changed, within a day. Pull `main` before working on a PC again:
-the release commit is on GitHub.
+[scripts/release.mjs](../scripts/release.mjs) does on a PC: moves what's under "Unreleased" in
+[CHANGELOG.md](../CHANGELOG.md) under the new version, sets the version everywhere, commits
+"Release 0.3.0" and tags it. It builds and checks the installer, and only then pushes the commit
+and the tag to `main` together and publishes. About fifteen minutes after starting it, the release
+is on GitHub and on the [downloads page](https://frankgrobbelaar.github.io/tatami/), and every
+installed Tatami offers "Tatami 0.3.0 is ready", with what changed, within a day. Pull `main`
+before working on a PC again: the release commit is on GitHub.
 
 The same from a PC, which publishes when the tag is pushed:
 
@@ -82,8 +87,8 @@ address). Then, for that tag or for one pushed from a PC:
    notes, writes `latest.json` (the update manifest: version, notes, date, signature, and the
    installer's download address), uploads it, then publishes the release as the latest. Installed
    copies only ever see a complete release.
-7. Reads `releases/latest/download/latest.json`, the address every installed Tatami checks, and fails
-   unless it names the new version, so a release can't silently miss installed copies.
+7. Reads `releases/latest/download/latest.json`, the address every installed Tatami checks, and
+   fails unless it names the new version, so a release can't silently miss installed copies.
 8. Starts the downloads page workflow, which republishes the page with the new version.
 
 Ticking **Dry run** does all of it except pushing and publishing: the installer, the notices and
@@ -116,8 +121,8 @@ Download `Tatami_<version>_x64-setup.exe` from the
 [downloads page](https://frankgrobbelaar.github.io/tatami/) (or the
 [releases page](https://github.com/frankgrobbelaar/tatami/releases)) and run it. Tatami isn't
 code-signed, so Windows SmartScreen warns once: choose More info › Run anyway. (Updates don't warn:
-the updater downloads them, not a browser.) Tatami installs for this user only, without admin rights,
-into `%LOCALAPPDATA%\Programs\Tatami`; its data stays apart in `%LOCALAPPDATA%\Tatami`.
+the updater downloads them, not a browser.) Tatami installs for this user only, without admin
+rights, into `%LOCALAPPDATA%\Programs\Tatami`; its data stays apart in `%LOCALAPPDATA%\Tatami`.
 
 ## The downloads page
 
@@ -146,8 +151,8 @@ notices to travel with it, and a few of Microsoft's libraries. `pnpm build:insta
 after building the engine and the UI. It writes `app/src-tauri/target/THIRD-PARTY-NOTICES.txt` from
 what was actually bundled:
 
-- the engine: every file in PyInstaller's records (`engine/build/tatami-engine/*.toc`), traced to its
-  Python package (with the package's own third-party notices, when it carries some), Python's
+- the engine: every file in PyInstaller's records (`engine/build/tatami-engine/*.toc`), traced to
+  its Python package (with the package's own third-party notices, when it carries some), Python's
   own licence, and Microsoft's C++ runtime, taken from Windows (see
   [stack/pyinstaller.md](stack/pyinstaller.md));
 - the shell: the crates Cargo links into `tatami.exe` for Windows (normal dependencies only), and
