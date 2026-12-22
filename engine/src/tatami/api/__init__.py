@@ -19,13 +19,16 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from tatami import __version__, db, swap
-from tatami.api import backups, data, health, pc, records, settings, tools
+from tatami.api import backups, data, health, jobs, pc, records, settings, shrink, tools
 from tatami.backups import restore_asked
 from tatami.care import Care
 from tatami.config import DataPaths
 from tatami.events import Notify
 from tatami.ffmpeg import Programs
+from tatami.jobs import Jobs
+from tatami.library import Reader
 from tatami.pc_check import PcCheck
+from tatami.planning import Sampler
 from tatami.rescue import Damage, damage
 from tatami.tools import Tools
 
@@ -90,8 +93,12 @@ def create_app(
         if work:
             care.start()  # tonight's backup, and the daily clear-out
             running.state.pc.refresh()  # this PC checked when it needs to be
+            running.state.jobs.start()  # what a stop cut short settled, then the jobs worked on
+            running.state.reader.start()  # the sources read, and the plan measured
         yield
         if work:
+            running.state.reader.stop()
+            running.state.jobs.stop()
             care.stop()
 
     app = FastAPI(
@@ -104,7 +111,11 @@ def create_app(
     app.state.rescued = False  # a way back was taken: the app starts the engine again
     app.state.tools = toolbox or Tools(paths)
     app.state.care = Care(paths, now=_now)
-    app.state.pc = PcCheck(paths, lambda: _programs(paths, app.state.tools), now=_now)
+    programs = lambda: _programs(paths, app.state.tools)  # noqa: E731
+    app.state.jobs = Jobs(paths, programs, now=_now, notify=notify)
+    app.state.pc = PcCheck(paths, programs, now=_now, busy=app.state.jobs.has_card)
+    app.state.sampler = Sampler(paths, programs, now=_now, busy=app.state.jobs.has_card)
+    app.state.reader = Reader(paths, programs, now=_now, sample=app.state.sampler)
     # The middleware added last runs first: CORS answers the webview's preflight
     # checks, then only requests addressed to this PC get through.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
@@ -115,7 +126,7 @@ def create_app(
         allow_headers=["Authorization", "Content-Type"],
     )
     guarded = [Depends(require_token), Depends(require_records)]
-    for part in (health, tools, settings, data, backups, records, pc):
+    for part in (health, tools, settings, data, backups, records, pc, shrink, jobs):
         app.include_router(part.router, dependencies=guarded)
     return app
 

@@ -466,10 +466,947 @@
           }
         ]
       }
+    },
+    "/choices": {
+      "get": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Get Choices",
+        "operationId": "get_choices_choices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Choices"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Put Choices",
+        "operationId": "put_choices_choices_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Choices"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/sources": {
+      "get": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Get Sources",
+        "operationId": "get_sources_sources_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sources"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Add Sources",
+        "operationId": "add_sources_sources_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Adding"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sources"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Remove Source",
+        "operationId": "remove_source_sources_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sources"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tree": {
+      "get": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Tree",
+        "operationId": "tree_tree_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tree"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ticks": {
+      "post": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Tick",
+        "operationId": "tick_ticks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ticking"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sources"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/ticks/all": {
+      "post": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Tick All",
+        "operationId": "tick_all_ticks_all_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sources"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/ticks/none": {
+      "post": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Tick None",
+        "operationId": "tick_none_ticks_none_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sources"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/ticks/worth": {
+      "post": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Tick Worth",
+        "operationId": "tick_worth_ticks_worth_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sources"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/plan": {
+      "get": {
+        "tags": [
+          "shrink"
+        ],
+        "summary": "Get Plan",
+        "operationId": "get_plan_plan_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/jobs": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Get Jobs",
+        "operationId": "get_jobs_jobs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsNow"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Make Job",
+        "operationId": "make_job_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Making"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Get Job",
+        "operationId": "get_job_jobs__job_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobFiles"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/clear": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Clear Jobs",
+        "operationId": "clear_jobs_jobs_clear_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Clearing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forgotten"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/jobs/{job_id}/pause": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Pause",
+        "operationId": "pause_jobs__job_id__pause_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/resume": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Resume",
+        "operationId": "resume_jobs__job_id__resume_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/cancel": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Cancel",
+        "operationId": "cancel_jobs__job_id__cancel_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/again": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Again",
+        "operationId": "again_jobs__job_id__again_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/files/{file_id}": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Card",
+        "operationId": "card_jobs__job_id__files__file_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileCard"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/files/{file_id}/frame": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Frame",
+        "description": "That moment of the original (where it's kept) or the copy, at most 1280 wide.",
+        "operationId": "frame_jobs__job_id__files__file_id__frame_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "File Id"
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "title": "At"
+            }
+          },
+          {
+            "name": "which",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "before",
+                "after"
+              ],
+              "type": "string",
+              "title": "Which"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/files/{file_id}/put-back": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Put Back",
+        "operationId": "put_back_jobs__job_id__files__file_id__put_back_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileCard"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Adding": {
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paths"
+        ],
+        "title": "Adding"
+      },
       "Backup": {
         "properties": {
           "name": {
@@ -534,6 +1471,58 @@
           "restored"
         ],
         "title": "Backups"
+      },
+      "Block": {
+        "properties": {
+          "start": {
+            "type": "number",
+            "title": "Start"
+          },
+          "length": {
+            "type": "number",
+            "title": "Length"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "done",
+              "now",
+              "planned"
+            ],
+            "title": "Kind"
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "fileId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fileid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "length",
+          "kind",
+          "done",
+          "fileId"
+        ],
+        "title": "Block"
       },
       "CardOut": {
         "properties": {
@@ -615,6 +1604,75 @@
         ],
         "title": "CheckingOut"
       },
+      "Checks": {
+        "properties": {
+          "length": {
+            "type": "boolean",
+            "title": "Length"
+          },
+          "tracks": {
+            "type": "boolean",
+            "title": "Tracks"
+          },
+          "playsToEnd": {
+            "type": "boolean",
+            "title": "Playstoend"
+          },
+          "nameAndDates": {
+            "type": "boolean",
+            "title": "Nameanddates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "length",
+          "tracks",
+          "playsToEnd",
+          "nameAndDates"
+        ],
+        "title": "Checks"
+      },
+      "Choices": {
+        "properties": {
+          "to": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "folder"
+            ],
+            "title": "To"
+          },
+          "originals": {
+            "$ref": "#/components/schemas/Originals"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/Quality"
+          },
+          "format": {
+            "$ref": "#/components/schemas/Format"
+          }
+        },
+        "type": "object",
+        "required": [
+          "to",
+          "originals",
+          "folder",
+          "quality",
+          "format"
+        ],
+        "title": "Choices"
+      },
       "Chosen": {
         "properties": {
           "hevc": {
@@ -647,6 +1705,25 @@
         ],
         "title": "Chosen",
         "description": "The encoder each format uses here, with the owner's choice of graphics card or processor:\nNone where none works, and HEVC's None when the processor does the work (it makes AV1)."
+      },
+      "Clearing": {
+        "properties": {
+          "keep": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "none"
+            ],
+            "title": "Keep"
+          }
+        },
+        "type": "object",
+        "required": [
+          "keep"
+        ],
+        "title": "Clearing"
       },
       "Clock": {
         "type": "string",
@@ -732,6 +1809,65 @@
           "tools"
         ],
         "title": "DataSizes"
+      },
+      "Day": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "title": "Day"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/JobSummary"
+            },
+            "type": "array",
+            "title": "Jobs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "jobs"
+        ],
+        "title": "Day"
+      },
+      "Drive": {
+        "properties": {
+          "drive": {
+            "type": "string",
+            "title": "Drive"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "free": {
+            "type": "integer",
+            "title": "Free"
+          },
+          "comesBack": {
+            "type": "integer",
+            "title": "Comesback"
+          },
+          "needs": {
+            "type": "integer",
+            "title": "Needs"
+          },
+          "fits": {
+            "type": "boolean",
+            "title": "Fits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "drive",
+          "size",
+          "free",
+          "comesBack",
+          "needs",
+          "fits"
+        ],
+        "title": "Drive"
       },
       "EncoderOut": {
         "properties": {
@@ -846,6 +1982,33 @@
         ],
         "title": "EncoderOut"
       },
+      "EncoderUsed": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "place": {
+            "type": "string",
+            "enum": [
+              "card",
+              "processor"
+            ],
+            "title": "Place"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "place"
+        ],
+        "title": "EncoderUsed"
+      },
       "ExportRequest": {
         "properties": {
           "folder": {
@@ -876,6 +2039,402 @@
           "size"
         ],
         "title": "Exported"
+      },
+      "FileCard": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "jobId": {
+            "type": "integer",
+            "title": "Jobid"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "folder": {
+            "type": "string",
+            "title": "Folder"
+          },
+          "shrunkAt": {
+            "type": "string",
+            "title": "Shrunkat"
+          },
+          "before": {
+            "$ref": "#/components/schemas/Sized"
+          },
+          "after": {
+            "$ref": "#/components/schemas/Sized"
+          },
+          "quality": {
+            "type": "number",
+            "title": "Quality"
+          },
+          "worst": {
+            "type": "number",
+            "title": "Worst"
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "same",
+              "closer",
+              "smaller"
+            ],
+            "title": "Target"
+          },
+          "saved": {
+            "type": "integer",
+            "title": "Saved"
+          },
+          "savedPercent": {
+            "type": "integer",
+            "title": "Savedpercent"
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration"
+          },
+          "tracks": {
+            "$ref": "#/components/schemas/Tracks"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/Checks"
+          },
+          "moment": {
+            "type": "number",
+            "title": "Moment"
+          },
+          "canCompare": {
+            "type": "boolean",
+            "title": "Cancompare"
+          },
+          "keptUntil": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keptuntil"
+          },
+          "canPutBack": {
+            "type": "boolean",
+            "title": "Canputback"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "jobId",
+          "path",
+          "name",
+          "folder",
+          "shrunkAt",
+          "before",
+          "after",
+          "quality",
+          "worst",
+          "target",
+          "saved",
+          "savedPercent",
+          "duration",
+          "tracks",
+          "checks",
+          "moment",
+          "canCompare",
+          "keptUntil",
+          "canPutBack"
+        ],
+        "title": "FileCard"
+      },
+      "FileNow": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "step": {
+            "$ref": "#/components/schemas/Step"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepNow"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "progress": {
+            "type": "number",
+            "title": "Progress"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed"
+          },
+          "piece": {
+            "type": "integer",
+            "title": "Piece"
+          },
+          "pieces": {
+            "type": "integer",
+            "title": "Pieces"
+          },
+          "left": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "path",
+          "name",
+          "bytes",
+          "after",
+          "step",
+          "steps",
+          "progress",
+          "speed",
+          "piece",
+          "pieces",
+          "left"
+        ],
+        "title": "FileNow"
+      },
+      "FileRow": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FileState"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "bytesBefore": {
+            "type": "integer",
+            "title": "Bytesbefore"
+          },
+          "bytesAfter": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytesafter"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "worst": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate"
+          },
+          "took": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Took"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "path",
+          "name",
+          "state",
+          "reason",
+          "bytesBefore",
+          "bytesAfter",
+          "quality",
+          "worst",
+          "estimate",
+          "took"
+        ],
+        "title": "FileRow"
+      },
+      "FileState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "measuring",
+          "shrinking",
+          "checking",
+          "swapping",
+          "done",
+          "left",
+          "failed",
+          "putBack"
+        ]
+      },
+      "Folder": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "folder",
+            "title": "Kind",
+            "default": "folder"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "videos": {
+            "type": "integer",
+            "title": "Videos"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "ticked": {
+            "type": "integer",
+            "title": "Ticked"
+          },
+          "tickedBytes": {
+            "type": "integer",
+            "title": "Tickedbytes"
+          },
+          "tick": {
+            "$ref": "#/components/schemas/Tick"
+          },
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
+          },
+          "reading": {
+            "type": "boolean",
+            "title": "Reading"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "name",
+          "videos",
+          "bytes",
+          "ticked",
+          "tickedBytes",
+          "tick",
+          "connected",
+          "reading"
+        ],
+        "title": "Folder"
+      },
+      "Forgotten": {
+        "properties": {
+          "forgotten": {
+            "type": "integer",
+            "title": "Forgotten"
+          }
+        },
+        "type": "object",
+        "required": [
+          "forgotten"
+        ],
+        "title": "Forgotten"
       },
       "Format": {
         "type": "string",
@@ -938,6 +2497,661 @@
           "path"
         ],
         "title": "ImportRequest"
+      },
+      "JobFiles": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "folder"
+            ],
+            "title": "To"
+          },
+          "originals": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "delete"
+            ],
+            "title": "Originals"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "when": {
+            "$ref": "#/components/schemas/When"
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "videos": {
+            "type": "integer",
+            "title": "Videos"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "leftAlone": {
+            "type": "integer",
+            "title": "Leftalone"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "bytesBefore": {
+            "type": "integer",
+            "title": "Bytesbefore"
+          },
+          "bytesAfter": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytesafter"
+          },
+          "work": {
+            "type": "number",
+            "title": "Work"
+          },
+          "workLeft": {
+            "type": "number",
+            "title": "Workleft"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish"
+          },
+          "giveOrTake": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Giveortake"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileRow"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "to",
+          "originals",
+          "folder",
+          "when",
+          "state",
+          "videos",
+          "done",
+          "leftAlone",
+          "failed",
+          "bytesBefore",
+          "bytesAfter",
+          "work",
+          "workLeft",
+          "finish",
+          "giveOrTake",
+          "createdAt",
+          "startedAt",
+          "endedAt",
+          "files"
+        ],
+        "title": "JobFiles"
+      },
+      "JobNow": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "folder"
+            ],
+            "title": "To"
+          },
+          "originals": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "delete"
+            ],
+            "title": "Originals"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "when": {
+            "$ref": "#/components/schemas/When"
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "videos": {
+            "type": "integer",
+            "title": "Videos"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "leftAlone": {
+            "type": "integer",
+            "title": "Leftalone"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "bytesBefore": {
+            "type": "integer",
+            "title": "Bytesbefore"
+          },
+          "bytesAfter": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytesafter"
+          },
+          "work": {
+            "type": "number",
+            "title": "Work"
+          },
+          "workLeft": {
+            "type": "number",
+            "title": "Workleft"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish"
+          },
+          "giveOrTake": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Giveortake"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          },
+          "progress": {
+            "type": "number",
+            "title": "Progress"
+          },
+          "guess": {
+            "type": "boolean",
+            "title": "Guess"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          },
+          "lastNight": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Said"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waitingFor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waitingfor"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileNow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nights": {
+            "items": {
+              "$ref": "#/components/schemas/Night"
+            },
+            "type": "array",
+            "title": "Nights"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "to",
+          "originals",
+          "folder",
+          "when",
+          "state",
+          "videos",
+          "done",
+          "leftAlone",
+          "failed",
+          "bytesBefore",
+          "bytesAfter",
+          "work",
+          "workLeft",
+          "finish",
+          "giveOrTake",
+          "createdAt",
+          "startedAt",
+          "endedAt",
+          "progress",
+          "guess",
+          "why",
+          "lastNight",
+          "waitingFor",
+          "file",
+          "nights"
+        ],
+        "title": "JobNow"
+      },
+      "JobState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "running",
+          "paused",
+          "done",
+          "cancelled"
+        ]
+      },
+      "JobSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "folder"
+            ],
+            "title": "To"
+          },
+          "originals": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "delete"
+            ],
+            "title": "Originals"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "when": {
+            "$ref": "#/components/schemas/When"
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "videos": {
+            "type": "integer",
+            "title": "Videos"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "leftAlone": {
+            "type": "integer",
+            "title": "Leftalone"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "bytesBefore": {
+            "type": "integer",
+            "title": "Bytesbefore"
+          },
+          "bytesAfter": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytesafter"
+          },
+          "work": {
+            "type": "number",
+            "title": "Work"
+          },
+          "workLeft": {
+            "type": "number",
+            "title": "Workleft"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish"
+          },
+          "giveOrTake": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Giveortake"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "to",
+          "originals",
+          "folder",
+          "when",
+          "state",
+          "videos",
+          "done",
+          "leftAlone",
+          "failed",
+          "bytesBefore",
+          "bytesAfter",
+          "work",
+          "workLeft",
+          "finish",
+          "giveOrTake",
+          "createdAt",
+          "startedAt",
+          "endedAt"
+        ],
+        "title": "JobSummary"
+      },
+      "JobsNow": {
+        "properties": {
+          "savedSoFar": {
+            "type": "integer",
+            "title": "Savedsofar"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobNow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "items": {
+              "$ref": "#/components/schemas/JobSummary"
+            },
+            "type": "array",
+            "title": "Next"
+          },
+          "done": {
+            "items": {
+              "$ref": "#/components/schemas/Day"
+            },
+            "type": "array",
+            "title": "Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "savedSoFar",
+          "now",
+          "next",
+          "done"
+        ],
+        "title": "JobsNow"
+      },
+      "Making": {
+        "properties": {
+          "when": {
+            "$ref": "#/components/schemas/When"
+          }
+        },
+        "type": "object",
+        "required": [
+          "when"
+        ],
+        "title": "Making"
+      },
+      "Night": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "now": {
+            "type": "boolean",
+            "title": "Now"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array",
+            "title": "Blocks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "label",
+          "note",
+          "now",
+          "blocks"
+        ],
+        "title": "Night"
+      },
+      "Node": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Folder"
+          },
+          {
+            "$ref": "#/components/schemas/Video"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "folder": "#/components/schemas/Folder",
+            "video": "#/components/schemas/Video"
+          }
+        }
       },
       "Originals": {
         "type": "string",
@@ -1082,6 +3296,159 @@
         ],
         "title": "Pc"
       },
+      "Plan": {
+        "properties": {
+          "videos": {
+            "type": "integer",
+            "title": "Videos"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "saves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saves"
+          },
+          "savesPercent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Savespercent"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work"
+          },
+          "measured": {
+            "type": "integer",
+            "title": "Measured"
+          },
+          "measuring": {
+            "type": "boolean",
+            "title": "Measuring"
+          },
+          "guess": {
+            "type": "boolean",
+            "title": "Guess"
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncoderUsed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "drives": {
+            "items": {
+              "$ref": "#/components/schemas/Drive"
+            },
+            "type": "array",
+            "title": "Drives"
+          },
+          "finishTonight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishtonight"
+          },
+          "finishNow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishnow"
+          },
+          "giveOrTake": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Giveortake"
+          },
+          "fits": {
+            "type": "boolean",
+            "title": "Fits"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "videos",
+          "bytes",
+          "after",
+          "saves",
+          "savesPercent",
+          "work",
+          "measured",
+          "measuring",
+          "guess",
+          "encoder",
+          "drives",
+          "finishTonight",
+          "finishNow",
+          "giveOrTake",
+          "fits",
+          "problem"
+        ],
+        "title": "Plan"
+      },
       "Quality": {
         "type": "string",
         "enum": [
@@ -1119,6 +3486,24 @@
           "problem"
         ],
         "title": "Restored"
+      },
+      "Said": {
+        "properties": {
+          "said": {
+            "type": "number",
+            "title": "Said"
+          },
+          "took": {
+            "type": "number",
+            "title": "Took"
+          }
+        },
+        "type": "object",
+        "required": [
+          "said",
+          "took"
+        ],
+        "title": "Said"
       },
       "Settings": {
         "properties": {
@@ -1172,20 +3557,154 @@
             "type": "boolean",
             "title": "Notifications",
             "default": true
+          },
+          "historyDays": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  7,
+                  30,
+                  90
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historydays"
           }
         },
         "type": "object",
         "title": "Settings"
       },
-      "State": {
+      "Sized": {
+        "properties": {
+          "codec": {
+            "type": "string",
+            "title": "Codec"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codec",
+          "bytes"
+        ],
+        "title": "Sized"
+      },
+      "Sources": {
+        "properties": {
+          "roots": {
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            },
+            "type": "array",
+            "title": "Roots"
+          },
+          "videos": {
+            "type": "integer",
+            "title": "Videos"
+          },
+          "ticked": {
+            "type": "integer",
+            "title": "Ticked"
+          },
+          "tickedBytes": {
+            "type": "integer",
+            "title": "Tickedbytes"
+          },
+          "leftAlone": {
+            "type": "integer",
+            "title": "Leftalone"
+          },
+          "reading": {
+            "type": "boolean",
+            "title": "Reading"
+          }
+        },
+        "type": "object",
+        "required": [
+          "roots",
+          "videos",
+          "ticked",
+          "tickedBytes",
+          "leftAlone",
+          "reading"
+        ],
+        "title": "Sources"
+      },
+      "Step": {
         "type": "string",
         "enum": [
-          "missing",
-          "downloading",
-          "unpacking",
-          "ready",
-          "failed"
+          "measuring",
+          "shrinking",
+          "checking",
+          "swapping"
         ]
+      },
+      "StepNow": {
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/Step"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "now",
+              "next"
+            ],
+            "title": "State"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "state",
+          "seconds"
+        ],
+        "title": "StepNow"
+      },
+      "Tick": {
+        "type": "string",
+        "enum": [
+          "all",
+          "some",
+          "none"
+        ]
+      },
+      "Ticking": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "ticked": {
+            "type": "boolean",
+            "title": "Ticked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "ticked"
+        ],
+        "title": "Ticking"
       },
       "Tool": {
         "properties": {
@@ -1222,7 +3741,7 @@
             "title": "When"
           },
           "state": {
-            "$ref": "#/components/schemas/State"
+            "$ref": "#/components/schemas/tatami__tools__State"
           },
           "done": {
             "type": "integer",
@@ -1254,6 +3773,55 @@
           "problem"
         ],
         "title": "Tool"
+      },
+      "Tracks": {
+        "properties": {
+          "sound": {
+            "type": "integer",
+            "title": "Sound"
+          },
+          "subtitles": {
+            "type": "integer",
+            "title": "Subtitles"
+          },
+          "chapters": {
+            "type": "boolean",
+            "title": "Chapters"
+          },
+          "attachments": {
+            "type": "integer",
+            "title": "Attachments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sound",
+          "subtitles",
+          "chapters",
+          "attachments"
+        ],
+        "title": "Tracks"
+      },
+      "Tree": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            },
+            "type": "array",
+            "title": "Children"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "children"
+        ],
+        "title": "Tree"
       },
       "ValidationError": {
         "properties": {
@@ -1295,11 +3863,100 @@
         ],
         "title": "ValidationError"
       },
+      "Video": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "video",
+            "title": "Kind",
+            "default": "video"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "state": {
+            "$ref": "#/components/schemas/tatami__core__facts__State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "ticked": {
+            "type": "boolean",
+            "title": "Ticked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "name",
+          "bytes",
+          "label",
+          "state",
+          "reason",
+          "ticked"
+        ],
+        "title": "Video"
+      },
+      "When": {
+        "type": "string",
+        "enum": [
+          "now",
+          "tonight"
+        ]
+      },
       "Worker": {
         "type": "string",
         "enum": [
           "card",
           "processor"
+        ]
+      },
+      "tatami__core__facts__State": {
+        "type": "string",
+        "enum": [
+          "worth",
+          "small",
+          "left",
+          "shrunk",
+          "unknown"
+        ]
+      },
+      "tatami__tools__State": {
+        "type": "string",
+        "enum": [
+          "missing",
+          "downloading",
+          "unpacking",
+          "ready",
+          "failed"
         ]
       }
     },

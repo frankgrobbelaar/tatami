@@ -1,0 +1,130 @@
+# Shrink and Jobs
+
+How Tatami goes from folders to a night's work: the sources and their tree, the ticks, the plan,
+the jobs worker, and the bar, the time left, the finish and the nights. The routes are in
+[architecture.md](../architecture.md#the-engines-api); one video's shrink is in
+[shrinking.md](shrinking.md).
+
+The worker is Mado's queue (`mado/jobs.py`, itself Kura's) for videos: one thread, one video at a
+time, a job taken in one statement, a stop that loses one piece at most, and a crash that counts
+as a try only twice. What's Tatami's own is the step (`shrink.shrink`), the nights, and the time
+left, which the owner asked to be right: "Accurate progression, ETA, timeline etc is really
+important".
+
+## The sources and the tree
+
+`tatami/library.py`. The owner adds folders or single files (`sources`); one inside a source isn't
+added again, and a folder holding sources takes them in. Taking one away takes its ticks and its
+videos with it.
+
+The reader, a thread of its own, walks each source (`os.scandir`, a video by its extension,
+skipping Tatami's `.tatami-work` and `.tatami-quarantine` and Windows' recycle bin), keeps each
+video's path, size and modified time in `files`, and reads each new or changed one with ffprobe at
+low priority, one at a time. `probe.py` keeps ffprobe's report by path, size and modified time, so a
+video read before isn't read again. From the report it keeps what the tree and the plan need
+(`core/facts.py`): the picture's label ("H.264 · 1080p"), size, rate, HDR and length, whether
+Tatami made it, and why it's left alone in each format (`core/decide.py`), so the tree never
+reads a report again. A drive that isn't connected keeps its videos; Shrink reads every source
+again when asked and the last reading is a minute old.
+
+A video's state comes from its facts with the choices as they are now: Tatami's own copy is
+"shrunk", one `decide.left_alone` leaves (already small, unreadable, a picture to keep) is "small"
+or "left", HDR10 the encoder can't keep is "left", and once its quality search has run, one not
+worth it is "left" with the search's reason. The rest are "worth", or "unknown" till read.
+
+## The ticks
+
+`core/ticks.py`, pure. The ticks are a set of paths, none under another. A video is ticked when it
+or a folder above it is in the set and it may be ticked (worth it, or not read yet). So:
+
+- Ticking a path drops the ticks under it and adds it; a folder whose every video that may be
+  ticked now is, is ticked whole in their place, and so on up.
+- Unticking under a ticked folder splits it: what's beside the path, at each level down to it, is
+  ticked on its own instead.
+
+A folder ticked whole takes in videos added later, as its job's Run again does; a folder part
+ticked keeps exactly what was ticked, as nothing above its videos is in the set. All ticks every
+source; Worth it ticks exactly the videos that are "worth", folders collapsing as above.
+
+## The plan
+
+`core/plan.py`, pure, with `GET /plan`. The ticked videos' size now; after, from what's measured:
+a video measured by its own search, the rest by how the measured ones of their kind shrank (codec,
+height and HDR), else all the measured ones; nothing before any is measured. The work is each
+video's steps at this PC's speeds for its kind (`speeds.py`), the PC check's guess till measured.
+Each drive: what comes back, and the most it needs free at a time: one copy's work (2.1 times the
+copy, and 200 MB) when the originals are deleted once checked; every copy too when they're kept 7
+days, as they stay till the clear-out (CLAUDE.md: "the drive needs room for the copies too"); a
+new folder's drive takes every copy, and the originals' drives give nothing back.
+
+`tatami/planning.py` measures for it: when the ticks or the choices change (about 2 s after), the
+quality search runs on a spread of the ticked videos not measured, kinds in turn, each kind's
+biggest first, one at a time at low priority, till 24 are measured. It never runs while a job has
+the card, and a job starting stops it at once. What it finds is kept with the video, so its job
+doesn't measure it again, and how fast it measured is learnt like any step's speed.
+
+## The jobs worker
+
+`tatami/jobs.py`. A job is a row in `jobs` (its choices, the ticks it was made from, its place in
+line) and a row in `job_files` per video, with each step's estimate reckoned as it was made, frozen
+for the bar.
+
+- **Order.** The worker works on the first job not over, in its order. "Now" goes ahead of what
+  waits, and the video being worked on finishes its piece first (`shrink`'s `rest`); "tonight"
+  goes behind. A paused job at the head holds the line.
+- **Nights.** A job for tonight starts only in Settings › Shrinking's hours (23:00 till 07:00
+  unless chosen) and waits for "the night (23:00)" by day. At the night's end the piece being made
+  finishes, measuring or checking stops at once, and the work carries on the next night. With
+  "Keep the PC awake" on, Windows doesn't sleep while a video is worked on or a tonight job waits
+  for its night (the screen may still turn off).
+- **Pause, resume and cancel.** Pausing stops ffmpeg at once and loses one piece at most; the
+  video goes back in line, not counted as a try. Cancelling stops it the same way, clears its
+  pieces, and ends the job; the videos done stay done. A video being put in place finishes first:
+  nothing is left half moved.
+- **Recovery.** As the engine starts, `swap.recover` settles a swap a stop cut short, then a
+  video caught mid-step is done (its swap finished), back in line, or failed once a crash cut it
+  short twice.
+- **Drives gone, files held open, room.** A video whose drive isn't connected waits ("F: to be
+  connected") while the others go. One open in another program is tried again after the others,
+  then every 30 s for 10 minutes, then left alone with the reason. A drive without room for the
+  copy makes the video wait ("room on D:") and the owner is told once; the job carries on by
+  itself when there's room, looked at every 30 s.
+- **The end.** The owner is told what it came to ("312 videos shrunk · 1.5 TB back"), unless
+  notifications are off. Run again makes a new job from the same ticks and choices, of the videos
+  not yet shrunk: a folder ticked whole takes in what's been added.
+
+## The bar, the time left and the finish
+
+`core/timeline.py`, pure.
+
+- **The bar** is work done over work: each video's steps weigh their frozen estimates, a step
+  running counts its frames done over its frames, and a video left alone or failed counts as done.
+  The engine never shows it lower than it last did.
+- **The time left**: the step running at its pace now (ffmpeg's frames, smoothed over about ten
+  seconds), then the video's later steps and the videos not started by their estimates. Each
+  estimate is moved by how the job's finished steps went against theirs: (took + 300 s) over
+  (estimated + 300 s), so the first video's few minutes don't swing an all-night job.
+- **The finish** lays the time left over the hours the job may run: straight through for now, the
+  night's hours for tonight, each job after the one before it. Give or take is a quarter of the
+  time left while it's the PC check's guess, a tenth once a video is done, rounded up to 5, 10, 20
+  or 30 minutes, then half hours.
+- **The nights**, for a job for tonight: a row a night from the evening it starts, each video a
+  block along the night's hours: done ones at their real times (each stretch of work is noted),
+  the one now with how far it's got, and the rest planned by their estimates from when the one now
+  ends, split across nights where they run over. Notes: "96 videos done", "01:34 · 32 done", "84
+  planned", "ends Fri 04:10".
+
+Not yet: "why the finish moved" and last night's "said 8 h 00, took 7 h 52" come back as null; the
+card's worst moment is the middle of the video till the check notes where its worst second was.
+
+## Records
+
+A finished video's card (`GET /jobs/{id}/files/{fid}`) reads the job's row and its swap: what it
+was and became, the look, the copy's tracks (ffprobe, kept), when its kept original goes, and
+whether it can be put back (`swap.put_back`, journaled). Its frames are made with ffmpeg at most
+1280 wide and kept in the cache. Clearing the jobs' records (`POST /jobs/clear`, and Settings ›
+Your data's `historyDays`, forgotten daily by `care.py`) forgets records only: videos never
+change, and a job with an original still kept stays, so it can be put back.
+
+`tatami jobs` prints the jobs waiting and running, with their work left and when each will be
+done.

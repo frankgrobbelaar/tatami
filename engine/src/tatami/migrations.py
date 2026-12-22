@@ -70,4 +70,77 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     CREATE INDEX swaps_by_state ON swaps (state);
     CREATE INDEX swaps_by_target ON swaps (target);
     """,
+    # 3. Shrink and Jobs (docs/stack/jobs.md): the folders and files added (sources); the paths
+    # ticked, each with everything under it (a ticked folder takes in videos added later); every
+    # video the background reader found under the sources, with what the tree and the plan need
+    # from its probe; the jobs, each with its choices and the ticks it was made from; and each
+    # job's videos, with each step's estimate beside what it took.
+    """
+    CREATE TABLE sources (
+        id       INTEGER PRIMARY KEY,
+        path     TEXT NOT NULL UNIQUE,  -- a folder or a single video, as added
+        added_at TEXT NOT NULL
+    ) STRICT;
+
+    CREATE TABLE ticks (
+        path TEXT PRIMARY KEY  -- ticked, with everything under it; never under another tick
+    ) STRICT;
+
+    CREATE TABLE files (
+        id       INTEGER PRIMARY KEY,
+        path     TEXT NOT NULL UNIQUE,
+        folder   TEXT NOT NULL,      -- the folder it's in
+        size     INTEGER NOT NULL,
+        modified INTEGER NOT NULL,   -- nanoseconds since 1970, as the file system says
+        video_id INTEGER REFERENCES videos (id) ON DELETE SET NULL,  -- its probe, once read
+        facts    TEXT,               -- JSON: what the tree and the plan need, once read
+        problem  TEXT,               -- why it couldn't be read
+        seen_at  TEXT NOT NULL
+    ) STRICT;
+
+    CREATE INDEX files_by_folder ON files (folder);
+
+    CREATE TABLE jobs (
+        id          INTEGER PRIMARY KEY,
+        title       TEXT NOT NULL,     -- its roots: "D:\\Videos, F:\\Phone"
+        starts      TEXT NOT NULL,     -- now or tonight
+        choices     TEXT NOT NULL,     -- JSON: to, originals, folder, quality, format
+        ticks       TEXT NOT NULL,     -- JSON: the paths ticked, as decisions
+        state       TEXT NOT NULL,     -- waiting, running, paused, done or cancelled
+        position    INTEGER NOT NULL,  -- its place in line
+        waiting_for TEXT,              -- "the night (23:00)", "room on D:"…
+        created_at  TEXT NOT NULL,
+        started_at  TEXT,
+        ended_at    TEXT,
+        told        INTEGER NOT NULL DEFAULT 0  -- the owner was told it ended
+    ) STRICT;
+
+    CREATE TABLE job_files (
+        id           INTEGER PRIMARY KEY,
+        job_id       INTEGER NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+        path         TEXT NOT NULL,
+        position     INTEGER NOT NULL,
+        -- waiting, measuring, shrinking, checking, swapping, done, left, failed or put_back
+        state        TEXT NOT NULL,
+        reason       TEXT,             -- left alone or failed, in a sentence
+        bytes_before INTEGER NOT NULL,
+        bytes_after  INTEGER,          -- done: as it came out; else predicted, when known
+        codec        TEXT,             -- the original's picture: "h264"
+        made         TEXT,             -- the copy's: "hevc" or "av1"
+        quality      REAL,             -- VMAF's mean on the check's fresh windows
+        worst        REAL,             -- and its worst second
+        duration     REAL,
+        steps        TEXT NOT NULL,    -- JSON: each step's estimate in seconds, and what it took
+        guess        INTEGER NOT NULL, -- the estimate is the PC check's, no video's yet
+        attempts     INTEGER NOT NULL DEFAULT 0,  -- starts a crash cut short count
+        held_since   TEXT,             -- open in another program since
+        held_until   TEXT,             -- tried again then
+        runs         TEXT NOT NULL DEFAULT '[]',  -- JSON: [start, end] of each stretch of work
+        swap_id      INTEGER REFERENCES swaps (id),
+        started_at   TEXT,
+        ended_at     TEXT
+    ) STRICT;
+
+    CREATE INDEX job_files_by_job ON job_files (job_id, position);
+    """,
 )

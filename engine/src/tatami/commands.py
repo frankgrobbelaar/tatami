@@ -17,8 +17,9 @@ from typing import Annotated, NoReturn
 
 import typer
 
-from tatami import db, hardware, pc_check, preferences, probe, search, speeds, swap
+from tatami import db, hardware, jobs, pc_check, preferences, probe, search, speeds, swap
 from tatami.config import DataPaths
+from tatami.core import timeline
 from tatami.core.choices import TARGETS, Format, Quality
 from tatami.core.decide import left_alone
 from tatami.core.encode import ENCODERS, Encoder, setting_words
@@ -67,6 +68,7 @@ def register(app: typer.Typer) -> None:
     app.command(name="shrink")(shrink_command)
     app.command(name="put-back")(put_back_command)
     app.command(name="pc-check")(pc_check_command)
+    app.command(name="jobs")(jobs_command)
 
 
 def probe_command(file: FileArgument) -> None:
@@ -245,6 +247,39 @@ def pc_check_command() -> None:
     typer.echo(
         f"HEVC uses {uses['hevc'] or 'nothing: AV1 is the format here'}; AV1 uses {uses['av1']}"
     )
+
+
+def jobs_command() -> None:
+    """List the jobs waiting and running, with the time left and when each will be done."""
+    with _database() as conn:
+        rows = conn.execute(
+            "SELECT * FROM jobs WHERE state IN ('waiting', 'running', 'paused') "
+            "ORDER BY position, id"
+        ).fetchall()
+        if not rows:
+            typer.echo("No jobs are waiting.")
+            return
+        hours = jobs.night_hours(conn)
+        cursor: datetime | None = _now()
+        for row in rows:
+            files = conn.execute(
+                "SELECT * FROM job_files WHERE job_id = ? ORDER BY position", (row["id"],)
+            ).fetchall()
+            works = [jobs.file_work(each, None) for each in files]
+            factor = timeline.correction(works)
+            left = sum(timeline.file_left(work, factor) for work in works)
+            done = sum(1 for each in files if each["state"] in jobs.OVER)
+            when = "now" if row["starts"] == "now" else "tonight"
+            if row["state"] == "paused" or cursor is None:
+                cursor, finish = None, "paused"
+            else:
+                cursor = timeline.lay(left, cursor, row["starts"], hours)
+                finish = f"done {cursor:%a %H:%M}"
+            waiting = f", waiting for {row['waiting_for']}" if row["waiting_for"] else ""
+            typer.echo(
+                f"{row['id']}. {row['title']} ({when}): {done} of {len(files)} videos, "
+                f"{_minutes(left)} of work left, {finish}{waiting}"
+            )
 
 
 def describe(media: Media, frames: Frames | None = None) -> list[str]:

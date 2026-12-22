@@ -1,0 +1,635 @@
+"""Shrink's From: the folders and files the owner added (sources), the videos found under them, read
+in the background, and what's ticked (docs/stack/jobs.md).
+
+The reader walks each source (a video by its extension), keeps each video's path, size and
+modified time in the file index (`files`), and reads each new or changed one with ffprobe at low
+priority, one at a time (tatami/probe.py keeps the report, so a video read before isn't read
+again), keeping what the tree and the plan need (tatami/core/facts.py). A folder is read again
+when the tree asks for it, and every source when Shrink asks and they're a minute old. Between
+readings it measures a spread of the ticked videos for the plan (tatami/planning.py), never while
+a job has the card.
+
+A video's state (worth it, small, left alone, shrunk) comes from its facts with the choices as
+they are now, then from its quality search once one has run (`Snapshot`).
+"""
+
+import json
+import logging
+import os
+import sqlite3
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime
+from fractions import Fraction
+from pathlib import Path, PureWindowsPath
+from typing import cast
+
+from tatami import db, hardware, preferences, probe, speeds
+from tatami.config import DataPaths
+from tatami.core import ticks as rules
+from tatami.core.choices import TARGETS, Format, Originals, Quality
+from tatami.core.decide import best_fails, not_worth
+from tatami.core.encode import ENCODERS, Encoder, recipe
+from tatami.core.facts import Facts, State, facts_from_json, facts_of, facts_to_json, state_of
+from tatami.core.hardware import (
+    Checked,
+    best_card,
+    chosen,
+    encoder_for,
+    guesses_for,
+    keeps_hdr10,
+)
+from tatami.core.plan import Item
+from tatami.core.progress import Step
+from tatami.core.speeds import EXPECTED_PROBES, Speed, kind_of, work_of
+from tatami.core.ticks import key
+from tatami.ffmpeg import FfmpegError, Programs
+
+log = logging.getLogger(__name__)
+
+VIDEOS = frozenset(
+    {
+        "mkv", "mp4", "m4v", "mov", "ts", "m2ts", "mts", "webm", "avi", "wmv", "flv", "mpg",
+        "mpeg", "vob", "3gp", "asf", "ogv", "divx", "mxf",
+    }
+)  # fmt: skip
+_SKIPPED = frozenset(
+    {".tatami-work", ".tatami-quarantine", "$recycle.bin", "system volume information"}
+)
+STALE = 60.0  # seconds after which Shrink asking reads every source again
+_REST = 5.0  # seconds the reader rests with nothing to do; a change wakes it at once
+_DEBOUNCE = 2.0  # seconds after the ticks or choices change before the plan's search starts
+CHOICES = "choices"
+
+
+@dataclass(frozen=True)
+class Choices:
+    to: str  # replace or folder
+    originals: Originals
+    folder: str | None
+    quality: Quality
+    format: Format
+
+
+def choices(conn: sqlite3.Connection) -> Choices:
+    """Shrink's choices: as kept, else Settings > Shrinking's defaults."""
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (CHOICES,)).fetchone()
+    kept: dict[str, object] = {}
+    if row is not None:
+        try:
+            found: object = json.loads(row["value"])
+        except ValueError:
+            found = None
+        if isinstance(found, dict):
+            kept = cast("dict[str, object]", found)
+    to = kept.get("to")
+    originals = kept.get("originals")
+    folder = kept.get("folder")
+    quality = kept.get("quality")
+    format_ = kept.get("format")
+    return Choices(
+        to="folder" if to == "folder" else "replace",
+        originals=originals if originals in ("keep", "delete") else preferences.originals(conn),
+        folder=folder if isinstance(folder, str) and folder else None,
+        quality=quality if quality in ("same", "closer", "smaller") else preferences.quality(conn),
+        format=format_ if format_ in ("hevc", "av1") else preferences.chosen_format(conn),
+    )
+
+
+def keep_choices(conn: sqlite3.Connection, chosen_: Choices) -> None:
+    value = {
+        "to": chosen_.to,
+        "originals": chosen_.originals,
+        "folder": chosen_.folder,
+        "quality": chosen_.quality,
+        "format": chosen_.format,
+    }
+    with conn:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            (CHOICES, json.dumps(value)),
+        )
+
+
+def roots(conn: sqlite3.Connection) -> list[str]:
+    return [row["path"] for row in conn.execute("SELECT path FROM sources ORDER BY id")]
+
+
+def add_sources(conn: sqlite3.Connection, paths: list[str], now: datetime) -> None:
+    """Adds folders or files: one inside a source already isn't added again, and a folder
+    holding sources takes them in."""
+    for given in paths:
+        path = os.path.normpath(given)
+        existing = roots(conn)
+        if any(rules.at_or_inside(path, each) for each in existing):
+            continue
+        with conn:
+            for each in existing:
+                if rules.inside(each, path):
+                    conn.execute("DELETE FROM sources WHERE path = ?", (each,))
+            conn.execute(
+                "INSERT INTO sources (path, added_at) VALUES (?, ?)", (path, now.isoformat())
+            )
+
+
+def remove_source(conn: sqlite3.Connection, path: str) -> None:
+    """Takes a source away, with its ticks and the videos found under it."""
+    found = next((each for each in roots(conn) if key(each) == key(path)), None)
+    if found is None:
+        return
+    with conn:
+        conn.execute("DELETE FROM sources WHERE path = ?", (found,))
+        for each in [row["path"] for row in conn.execute("SELECT path FROM ticks")]:
+            if rules.at_or_inside(each, found):
+                conn.execute("DELETE FROM ticks WHERE path = ?", (each,))
+        for row in conn.execute("SELECT id, path FROM files").fetchall():
+            if rules.at_or_inside(row["path"], found):
+                conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
+
+
+def connected(path: str) -> bool:
+    """Whether a path's drive is there now: an unplugged drive's letter is gone."""
+    anchor = PureWindowsPath(path).anchor or Path(path).anchor
+    return not anchor or Path(anchor).exists()
+
+
+def drive_of(path: str) -> str:
+    """A path's drive as Windows names it: "D:", or a share's "\\\\server\\share"."""
+    drive = PureWindowsPath(path).drive
+    return drive.upper() if drive else (Path(path).anchor or path)
+
+
+def walk(root: str) -> Iterator[tuple[str, int, int]]:
+    """Each video under a folder (or the file itself): its path, size and modified time."""
+    if Path(root).is_file():
+        if _is_video(root):
+            stat = Path(root).stat()
+            yield root, stat.st_size, stat.st_mtime_ns
+        return
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name.casefold() not in _SKIPPED:
+                    yield from walk(entry.path)
+            elif entry.is_file() and _is_video(entry.name):
+                stat = entry.stat()
+                yield entry.path, stat.st_size, stat.st_mtime_ns
+        except OSError:
+            continue
+
+
+def parent_of(path: str) -> str:
+    """The folder a path is in."""
+    return str(PureWindowsPath(path).parent)
+
+
+def _is_video(name: str) -> bool:
+    return name.rsplit(".", 1)[-1].casefold() in VIDEOS if "." in name else False
+
+
+def index(conn: sqlite3.Connection, folder: str, now: datetime) -> int:
+    """The file index brought up to date under a folder (or a source file): new videos added,
+    changed ones to be read again, gone ones dropped. Nothing is dropped while its drive isn't
+    there. Returns how many are new or changed."""
+    if not connected(folder):
+        return 0
+    found = {key(path): (path, size, modified) for path, size, modified in walk(folder)}
+    known = {
+        key(row["path"]): row
+        for row in conn.execute("SELECT id, path, size, modified FROM files").fetchall()
+        if rules.at_or_inside(row["path"], folder)
+    }
+    changed = 0
+    with conn:
+        for each, row in known.items():
+            if each not in found:
+                conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
+        for each, (path, size, modified) in found.items():
+            row = known.get(each)
+            if row is None:
+                conn.execute(
+                    "INSERT INTO files (path, folder, size, modified, seen_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (path, parent_of(path), size, modified, now.isoformat()),
+                )
+                changed += 1
+            elif row["size"] != size or row["modified"] != modified:
+                conn.execute(
+                    "UPDATE files SET size = ?, modified = ?, video_id = NULL, facts = NULL, "
+                    "problem = NULL WHERE id = ?",
+                    (size, modified, row["id"]),
+                )
+                changed += 1
+    return changed
+
+
+def read_one(conn: sqlite3.Connection, programs: Programs, now: datetime) -> bool:
+    """Reads the next video not yet read, with ffprobe. False when none waits."""
+    row = conn.execute(
+        "SELECT id, path FROM files WHERE facts IS NULL AND problem IS NULL ORDER BY id LIMIT 1"
+    ).fetchone()
+    if row is None:
+        return False
+    path = Path(row["path"])
+    try:
+        video_id, media = probe.remembered(conn, programs, path, now)
+    except FfmpegError as error:
+        with conn:
+            conn.execute("UPDATE files SET problem = ? WHERE id = ?", (str(error), row["id"]))
+        return True
+    except OSError:
+        with conn:
+            conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
+        return True
+    stat = path.stat()
+    with conn:
+        conn.execute(
+            "UPDATE files SET video_id = ?, facts = ?, size = ?, modified = ? WHERE id = ?",
+            (
+                video_id,
+                json.dumps(facts_to_json(facts_of(media))),
+                stat.st_size,
+                stat.st_mtime_ns,
+                row["id"],
+            ),
+        )
+    return True
+
+
+def ticked_paths(conn: sqlite3.Connection) -> frozenset[str]:
+    return frozenset(row["path"] for row in conn.execute("SELECT path FROM ticks"))
+
+
+def keep_ticks(conn: sqlite3.Connection, found: frozenset[str]) -> None:
+    with conn:
+        conn.execute("DELETE FROM ticks")
+        conn.executemany("INSERT INTO ticks (path) VALUES (?)", [(each,) for each in found])
+
+
+@dataclass(frozen=True)
+class Video:
+    """A video under the sources, as the tree, the plan and a job see it."""
+
+    id: int
+    path: str
+    folder: str
+    bytes: int
+    video_id: int | None
+    facts: Facts | None
+    state: State
+    reason: str | None
+    ticked: bool
+    after: int | None  # its copy, as its quality search predicted
+    measured: bool
+
+    @property
+    def tickable(self) -> bool:
+        return self.state in ("worth", "unknown")
+
+
+@dataclass(frozen=True)
+class Machine:
+    """The encoder the choices use on this PC, what checking it found, and the card's name."""
+
+    encoder: Encoder | None
+    checked: Checked | None
+    keeps_hdr10: bool
+    card: str | None = None
+
+
+def machine(conn: sqlite3.Connection, format_: Format) -> Machine:
+    facts, checked = hardware.stored(conn)
+    worker = preferences.worker(conn)
+    card = best_card(facts.cards) if facts is not None else None
+    name = encoder_for(chosen(checked, card, worker), format_, worker)
+    encoder = ENCODERS[name] if name is not None else None
+    hdr10 = keeps_hdr10(checked, name) if name is not None else False
+    return Machine(encoder, checked, hdr10, card.name if card is not None else None)
+
+
+class Snapshot:
+    """Every video under the sources with its state and tick, as things are now."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.choices = choices(conn)
+        self.machine = machine(conn, self.choices.format)
+        self.roots = roots(conn)
+        self.ticks = ticked_paths(conn)
+        encoder = self.machine.encoder
+        format_ = encoder.format if encoder is not None else self.choices.format
+        least = preferences.least_saving(conn)
+        searches: dict[int, sqlite3.Row] = {}
+        if encoder is not None:
+            for row in conn.execute(
+                "SELECT video_id, setting, predicted_size FROM searches "
+                "WHERE encoder = ? AND quality = ? AND recipe = ?",
+                (encoder.name, self.choices.quality, recipe(encoder)),
+            ):
+                searches[row["video_id"]] = row
+        made = {
+            (key(row["target"]), row["copy_size"])
+            for row in conn.execute(
+                "SELECT target, copy_size FROM swaps WHERE state IN ('done', 'cleared')"
+            )
+        }
+        self.videos: list[Video] = []
+        for row in conn.execute(
+            "SELECT id, path, folder, size, video_id, facts, problem FROM files ORDER BY path"
+        ):
+            facts = facts_from_json(json.loads(row["facts"])) if row["facts"] else None
+            found = searches.get(row["video_id"]) if row["video_id"] is not None else None
+            searched: tuple[str, str] | None = None
+            after = None
+            if found is not None:
+                if found["setting"] is None or found["predicted_size"] is None:
+                    reason = best_fails(TARGETS[self.choices.quality])
+                else:
+                    after = int(found["predicted_size"])
+                    reason = not_worth(row["size"], after, least)
+                if reason is not None:
+                    searched = (reason.why, reason.words)
+            state, why = state_of(
+                facts,
+                format_,
+                keeps_hdr10=self.machine.keeps_hdr10,
+                problem=row["problem"],
+                searched=searched,
+                made_here=(key(row["path"]), row["size"]) in made,
+            )
+            video = Video(
+                row["id"], row["path"], row["folder"], row["size"], row["video_id"], facts,
+                state, why, False, after, found is not None,
+            )  # fmt: skip
+            ticked = video.tickable and rules.ticked(video.path, self.ticks)
+            self.videos.append(video if not ticked else _with_tick(video))
+
+    def under(self, folder: str) -> list[Video]:
+        return [each for each in self.videos if rules.at_or_inside(each.path, folder)]
+
+    def ticked(self) -> list[Video]:
+        return [each for each in self.videos if each.ticked]
+
+    def children(self, folder: str) -> list[str]:
+        """A folder's own folders and videos, as the index has them."""
+        found: dict[str, str] = {}
+        for video in self.videos:
+            if not rules.inside(video.path, folder):
+                continue
+            rest = video.path.replace("/", "\\")[len(folder.rstrip("\\/")) + 1 :]
+            first = rest.split("\\", 1)[0]
+            child = str(PureWindowsPath(folder) / first)
+            found.setdefault(key(child), child)
+        return list(found.values())
+
+    def tickable_under(self, folder: str) -> list[str]:
+        return [each.path for each in self.under(folder) if each.tickable]
+
+    def ancestors(self, path: str) -> list[str]:
+        """The folders above a path, nearest first, up to its source."""
+        root = next((each for each in self.roots if rules.at_or_inside(path, each)), None)
+        if root is None:
+            return []
+        found: list[str] = []
+        here = parent_of(path)
+        while rules.at_or_inside(here, root):
+            found.append(here)
+            if key(here) == key(root):
+                break
+            parent = parent_of(here)
+            if parent == here:
+                break
+            here = parent
+        return found
+
+
+def _with_tick(video: Video) -> Video:
+    return Video(
+        video.id, video.path, video.folder, video.bytes, video.video_id, video.facts,
+        video.state, video.reason, True, video.after, video.measured,
+    )  # fmt: skip
+
+
+def set_tick(conn: sqlite3.Connection, path: str, ticked: bool) -> None:
+    """Ticks or unticks a folder (all under it) or a video, by the tick rules."""
+    snapshot = Snapshot(conn)
+    path = os.path.normpath(path)
+    if ticked:
+        found = rules.tick(snapshot.ticks, path, snapshot.ancestors(path), snapshot.tickable_under)
+    else:
+        found = rules.untick(snapshot.ticks, path, snapshot.children)
+    keep_ticks(conn, found)
+
+
+def tick_all(conn: sqlite3.Connection) -> None:
+    keep_ticks(conn, frozenset(roots(conn)))
+
+
+def tick_none(conn: sqlite3.Connection) -> None:
+    keep_ticks(conn, frozenset())
+
+
+def tick_worth(conn: sqlite3.Connection) -> None:
+    """Exactly the videos worth shrinking, each folder whose every video may be ticked and is
+    taking them in whole."""
+    snapshot = Snapshot(conn)
+    found: frozenset[str] = frozenset()
+    for video in snapshot.videos:
+        if video.state == "worth":
+            found = rules.tick(
+                found, video.path, snapshot.ancestors(video.path), snapshot.tickable_under
+            )
+    keep_ticks(conn, found)
+
+
+def estimate(
+    machine_: Machine,
+    kept: dict[str, Speed],
+    facts: Facts | None,
+    *,
+    measured: bool,
+) -> tuple[dict[Step, float], bool]:
+    """A video's seconds for each step on this PC (measuring only when it hasn't been), and
+    whether they're the PC check's guess: its kind's speed as this PC measured it, else the PC
+    check's for its size."""
+    encoder = machine_.encoder
+    if encoder is None or facts is None or facts.duration <= 0 or facts.rate <= 0:
+        return {}, True
+    rate = Fraction(facts.rate).limit_denominator(1001000)
+    duration = Fraction(facts.duration).limit_denominator(1000)
+    guessed = guesses_for(machine_.checked, encoder.name, facts.width, facts.height, rate, duration)
+    found: dict[Step, float] = {}
+    guess = False
+    steps: tuple[Step, ...] = ("shrinking", "checking") if measured else (
+        "measuring", "shrinking", "checking")  # fmt: skip
+    for step in steps:
+        kind = kind_of(
+            encoder.name, encoder.format, facts.width, facts.height, facts.rate,
+            facts.hdr != "none", step,
+        )  # fmt: skip
+        speed = kept.get(kind.key)
+        value = speed.value if speed is not None and speed.measured > 0 else guessed.of(step)
+        if speed is None or speed.measured == 0:
+            guess = True
+        work = work_of(step, duration, rate, probes=EXPECTED_PROBES)
+        found[step] = work / value if value else work  # no speed known: a second a second
+    found["swapping"] = 0.0
+    return found, guess
+
+
+def items(conn: sqlite3.Connection, snapshot: Snapshot) -> list[Item]:
+    """The ticked videos as the plan sees them."""
+    kept = speeds.kept(conn)
+    found: list[Item] = []
+    for video in snapshot.ticked():
+        steps, guess = estimate(snapshot.machine, kept, video.facts, measured=video.measured)
+        facts = video.facts
+        kind = (
+            (facts.codec, facts.height_class, facts.hdr != "none")
+            if facts is not None
+            else ("", 0, False)
+        )
+        found.append(
+            Item(
+                video.path,
+                video.bytes,
+                drive_of(video.path),
+                kind,
+                sum(steps.values()),
+                guess,
+                video.after,
+                video.measured,
+            )
+        )
+    return found
+
+
+class Reader:
+    """The background reader, on a thread of its own: walks what's asked, reads what's new, then
+    measures for the plan (`sample`, from tatami/planning.py) while nothing else waits."""
+
+    def __init__(
+        self,
+        paths: DataPaths,
+        programs: Callable[[], Programs | None],
+        *,
+        now: Callable[[], datetime],
+        sample: Callable[[Callable[[], bool]], bool] = lambda _stop: False,
+    ) -> None:
+        self._paths = paths
+        self._programs = programs
+        self._now = now
+        self._sample = sample
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._stopping = threading.Event()
+        self._idle = threading.Event()
+        self._idle.set()
+        self._asked: set[str] = set()
+        self._all = False
+        self._read_at = 0.0
+        self._busy: set[str] = set()  # folders being walked or read
+        self._reading = False
+        self._changed_at: float | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._loop, name="reader", daemon=True)
+        self._thread.start()
+        self.ask()
+
+    def stop(self) -> None:
+        self._stopping.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+
+    def ask(self, folder: str | None = None) -> None:
+        """Reads a folder again, or every source."""
+        with self._lock:
+            if folder is None:
+                self._all = True
+            else:
+                self._asked.add(folder)
+            self._idle.clear()
+            self._reading = True
+        self._wake.set()
+
+    def stale(self) -> None:
+        """Reads every source again when the last reading is a minute old."""
+        if time.monotonic() - self._read_at > STALE:
+            self.ask()
+
+    def changed(self) -> None:
+        """The ticks or choices changed: the plan's measuring starts again in a moment."""
+        with self._lock:
+            self._changed_at = time.monotonic()
+            self._idle.clear()
+        self._wake.set()
+
+    def reading(self, path: str | None = None) -> bool:
+        with self._lock:
+            if path is None:
+                return self._reading
+            return self._reading and (
+                self._all
+                or any(rules.at_or_inside(path, each) for each in self._busy)
+                or any(rules.at_or_inside(each, path) for each in self._busy)
+            )
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Till nothing's left to read or measure now (tests)."""
+        return self._idle.wait(timeout)
+
+    def _loop(self) -> None:
+        while not self._stopping.is_set():
+            try:
+                worked = self._next()
+            except Exception:  # the reader must outlive any one problem
+                log.exception("Reading the sources hit a problem")
+                worked = False
+            if not worked:
+                with self._lock:
+                    waiting = self._all or bool(self._asked)
+                    if not waiting:
+                        self._reading = False
+                        self._busy.clear()
+                        self._idle.set()
+                self._wake.wait(_REST)
+                self._wake.clear()
+
+    def _next(self) -> bool:
+        with self._lock:
+            everything, asked = self._all, set(self._asked)
+            self._all, self._asked = False, set()
+        with closing(db.connect(self._paths.database)) as conn:
+            folders = roots(conn) if everything else sorted(asked)
+            if folders:
+                with self._lock:
+                    self._busy.update(folders)
+                for folder in folders:
+                    index(conn, folder, self._now())
+                if everything:
+                    self._read_at = time.monotonic()
+            programs = self._programs()
+            if programs is not None and read_one(conn, programs, self._now()):
+                with self._lock:
+                    self._reading = True
+                return True
+            with self._lock:
+                self._reading = False
+                self._busy.clear()
+                changed = self._changed_at
+            if folders:
+                return True
+        if changed is not None and time.monotonic() - changed < _DEBOUNCE:
+            self._wake.wait(_DEBOUNCE)
+            return True
+        return self._sample(self._stopping.is_set)

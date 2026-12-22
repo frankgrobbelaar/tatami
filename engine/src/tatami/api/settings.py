@@ -3,7 +3,7 @@ of the settings table under its snake_case name, its value as JSON; tatami/prefe
 them for the engine."""
 
 import json
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter
 from pydantic import Field, StringConstraints, ValidationError
@@ -31,6 +31,8 @@ class Settings(ApiModel):
     format: Format = "hevc"  # the default format
     # Settings > General
     notifications: bool = True
+    # Settings > Your data: the jobs' records forgotten after so many days; None keeps them
+    history_days: Literal[7, 30, 90] | None = None
 
 
 @router.get("/settings")

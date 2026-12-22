@@ -24,6 +24,7 @@ DEFAULTS = {
     "quality": "same",
     "format": "hevc",
     "notifications": True,
+    "historyDays": None,
 }
 
 

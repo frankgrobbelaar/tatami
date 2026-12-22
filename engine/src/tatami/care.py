@@ -10,7 +10,7 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import date, datetime, timedelta
 
-from tatami import backups, db, quarantine
+from tatami import backups, db, jobs, quarantine
 from tatami.backups import BackupError
 from tatami.config import DataPaths
 
@@ -57,10 +57,12 @@ class Care:
                 self._resting_until = now + _REST
 
     def _clear_out(self, now: datetime) -> None:
-        """Deletes the originals whose days are up, once a day."""
+        """Deletes the originals whose days are up, and forgets the jobs' records older than
+        Settings keeps, once a day."""
         try:
             with closing(db.connect(self._paths.database)) as conn:
                 quarantine.clear_out(conn, now)
+                jobs.forget_old(conn, now)
         except Exception:  # the backup still runs
             log.exception("The clear-out hit a problem")
         self._cleared_on = now.date()

@@ -47,6 +47,7 @@ from tatami.core.fields import Json
 from tatami.core.manifest import Manifest, Source
 from tatami.core.media import Media
 from tatami.core.pieces import Piece
+from tatami.core.plan import ROOM_SHARE, ROOM_SPARE
 from tatami.core.progress import Progress, Step, Tick
 from tatami.ffmpeg import FfmpegError, Programs, Stopped, run_checked, run_decoding
 from tatami.places import Places
@@ -59,8 +60,6 @@ log = logging.getLogger(__name__)
 
 MANIFEST = "manifest.json"
 JOINED = "pieces.txt"
-ROOM_SHARE = 2.1  # free space wanted over the predicted copy: its pieces and the copy at once
-ROOM_SPARE = 200_000_000  # and this much more, bytes
 _PART = ".part"
 
 
@@ -116,12 +115,14 @@ def shrink(
     now: Callable[[], datetime],
     report: Callable[[Progress], None] = lambda _: None,
     stop: Callable[[], bool] = lambda: False,
+    rest: Callable[[], bool] = lambda: False,
     every: float = cut.PIECE_SECONDS,
 ) -> Outcome:
     """Shrinks the video at `path` as `choice` says, with `encoder` (the PC check's for the
     format: `keeps_hdr10` says whether it keeps HDR10's details), in pieces of about `every`
-    seconds. Raises Stopped when asked to stop (the work so far is kept), ShrinkError when
-    something isn't the video's fault."""
+    seconds. Raises Stopped when asked to stop (`stop`: at once, losing the piece being made;
+    `rest`: once that piece is made, as at the night's end; the work so far is kept),
+    ShrinkError when something isn't the video's fault."""
     if not path.exists():
         if not Path(path.anchor).exists():
             return Outcome(path, offline(), 0)
@@ -155,8 +156,8 @@ def shrink(
             return Outcome(path, found.left_alone, before)
         return _make(
             conn, programs, path, media, choice, encoder, found,
-            places=places, now=now, report=report, stop=stop, seconds=seconds, before=before,
-            every=every, accessed=accessed,
+            places=places, now=now, report=report, stop=stop, rest=rest, seconds=seconds,
+            before=before, every=every, accessed=accessed,
         )  # fmt: skip
     except FfmpegError as error:
         raise ShrinkError(str(error), error.said) from error
@@ -208,6 +209,7 @@ def _make(
     now: Callable[[], datetime],
     report: Callable[[Progress], None],
     stop: Callable[[], bool],
+    rest: Callable[[], bool],
     seconds: dict[Step, float],
     before: int,
     every: float,
@@ -249,7 +251,11 @@ def _make(
         if not plan.checked:
             began = time.monotonic()
             done_before = plan.frames_done()
-            plan = _pieces(programs, path, media, encoder, plan, work, report=report, stop=stop)
+            plan = _pieces(
+                programs, path, media, encoder, plan, work, report=report, stop=stop, rest=rest
+            )
+            if rest():
+                raise Stopped  # the pieces are kept: the join and the check come next time
             _join(programs, path, media, encoder, plan, work, copy, found, now(), stop=stop)
             took = time.monotonic() - began
             seconds["shrinking"] = seconds.get("shrinking", 0) + took
@@ -286,12 +292,10 @@ def _make(
                 after = copy.stat().st_size
                 _clear(work)
                 return Outcome(path, no_smaller(1 - after / before, choice.least), before, after)
-            plan = replace(plan, checked=True)
+            plan = replace(plan, checked=True, mean=verdict.mean, worst=verdict.worst)
             _write(work, plan)
-            mean, worst = verdict.mean, verdict.worst
-        else:
-            mean, worst = None, None
         break
+    mean, worst = plan.mean, plan.worst
     began = time.monotonic()
     report(Progress("swapping", 0, 1))
     after = copy.stat().st_size
@@ -329,13 +333,17 @@ def _pieces(
     *,
     report: Callable[[Progress], None],
     stop: Callable[[], bool],
+    rest: Callable[[], bool] = lambda: False,
 ) -> Manifest:
-    """Makes every piece not yet made, each to a .part file renamed once it's whole."""
+    """Makes every piece not yet made, each to a .part file renamed once it's whole; asked to
+    `rest`, it stops before the next."""
     video = media.video
     assert video is not None  # noqa: S101 - left alone otherwise
     picture = picture_options(encoder, plan.setting)
     count, total = len(plan.pieces), plan.frames
     for piece in plan.todo():
+        if rest():
+            raise Stopped
         done = plan.frames_done()
 
         def told(

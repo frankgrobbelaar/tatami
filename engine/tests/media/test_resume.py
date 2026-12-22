@@ -6,9 +6,11 @@ import json
 import random
 import sqlite3
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
+from tatami import swap
 from tatami.core.encode import Encoder
 from tatami.core.manifest import Manifest, from_json
 from tatami.core.progress import Progress
@@ -123,3 +125,34 @@ def test_a_stop_during_the_check_keeps_the_pieces_and_checks_again(
     assert shrinking == []  # no piece made twice: they were all kept
     assert outcome.swap.quarantine is not None
     same_frames(programs, outcome.swap.quarantine, video)
+
+
+def test_a_shrink_resumed_after_its_check_passed_still_says_how_it_looks(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    encoder: Encoder,
+    clips: Clips,
+    drive: Path,
+    places: Places,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    video = on_drive(clips.phone(), drive)
+
+    class CrashError(Exception):
+        """Tatami stopping between the check and the swap."""
+
+    real = swap.replace
+
+    def crash(*_args: object, **_kwargs: object) -> NoReturn:
+        raise CrashError
+
+    monkeypatch.setattr(swap, "replace", crash)
+    with pytest.raises(CrashError):
+        shrunk(conn, programs, video, encoder, places)
+    monkeypatch.setattr(swap, "replace", real)
+
+    outcome = shrunk(conn, programs, video, encoder, places)
+
+    assert outcome.done, outcome.left_alone
+    assert outcome.mean is not None  # kept in the manifest when the check passed
+    assert outcome.worst is not None

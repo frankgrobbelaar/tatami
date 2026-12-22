@@ -38,6 +38,8 @@ class Manifest:
     retried: bool = False  # made again one notch better, after the check's look failed
     checked: bool = False  # the copy passed every check and waits to be put in place
     accessed: int | None = None  # the original's last access before Tatami read it (Windows')
+    mean: float | None = None  # VMAF's on the check's fresh windows, once it passed
+    worst: float | None = None
 
     def todo(self) -> list[Piece]:
         return [piece for piece in self.pieces if piece.number not in self.done]
@@ -83,6 +85,8 @@ def to_json(manifest: Manifest) -> dict[str, object]:
         "retried": manifest.retried,
         "checked": manifest.checked,
         "accessed": manifest.accessed,
+        "mean": manifest.mean,
+        "worst": manifest.worst,
     }
 
 
@@ -132,6 +136,8 @@ def from_json(data: Json) -> Manifest | None:
         data.get("retried") is True,
         data.get("checked") is True,
         fields.whole(data, "accessed"),
+        fields.decimal(data, "mean"),
+        fields.decimal(data, "worst"),
     )
 
 
