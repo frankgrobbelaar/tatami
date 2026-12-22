@@ -547,6 +547,71 @@ describe("SettingsPage", () => {
       );
     });
 
+    it("keeps finished jobs till they're cleared, or as long as the owner picks", async () => {
+      const fetch = keepingEngine({ "/data": DATA, "/backups": { backups: [], restored: null } });
+      renderSettings("data");
+
+      const keep = await screen.findByRole("combobox", { name: "Finished jobs" });
+      await waitFor(() => expect(keep).toHaveValue("forever"));
+      expect(keep).toHaveAccessibleDescription(
+        "Kept till you clear them. Your videos never change, and a job whose originals are still kept stays, so they can be put back.",
+      );
+      fireEvent.change(keep, { target: { value: "30" } });
+
+      await waitFor(() => expect(sent(fetch, "PUT", "/settings")).toHaveLength(1));
+      expect(body(fetch, "PUT", "/settings")).toEqual({ ...SETTINGS, historyDays: 30 });
+      await waitFor(() =>
+        expect(keep).toHaveAccessibleDescription(
+          "Each day, jobs that ended more than 30 days ago are forgotten. Your videos never change, and a job whose originals are still kept stays, so they can be put back.",
+        ),
+      );
+    });
+
+    it("clears finished jobs once asked, keeping the latest if the owner likes", async () => {
+      const fetch = fakeEngine({
+        "/data": DATA,
+        "/backups": { backups: [], restored: null },
+        "POST /jobs/clear": { forgotten: 3 },
+      });
+      renderSettings("data");
+
+      (await screen.findByRole("button", { name: "Clear…" })).click();
+      const card = await screen.findByRole("dialog", { name: "Clear finished jobs?" });
+      const kept = within(card).getByRole("radiogroup", { name: "Keep" });
+      expect(within(kept).getByRole("radio", { name: "7 days" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      expect(within(card).getByRole("button", { name: "Clear the rest" })).toBeInTheDocument();
+      within(kept).getByRole("radio", { name: "None" }).click();
+      (await within(card).findByRole("button", { name: "Clear them all" })).click();
+
+      expect(
+        await screen.findByText("3 jobs forgotten. Your videos stay as they are."),
+      ).toBeInTheDocument();
+      expect(body(fetch, "POST", "/jobs/clear")).toEqual({ keep: "none" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("says when there was nothing to clear", async () => {
+      fakeEngine({
+        "/data": DATA,
+        "/backups": { backups: [], restored: null },
+        "POST /jobs/clear": { forgotten: 0 },
+      });
+      renderSettings("data");
+
+      (await screen.findByRole("button", { name: "Clear…" })).click();
+      const card = await screen.findByRole("dialog", { name: "Clear finished jobs?" });
+      within(card).getByRole("button", { name: "Clear the rest" }).click();
+
+      expect(
+        await screen.findByText(
+          "There was nothing to clear: what's left is newer, or its originals are still kept.",
+        ),
+      ).toBeInTheDocument();
+    });
+
     it("says how many backups are kept and when the newest was made", async () => {
       fakeEngine({ "/data": DATA, "/backups": { backups: [TONIGHT, LAST_NIGHT], restored: null } });
       renderSettings("data");

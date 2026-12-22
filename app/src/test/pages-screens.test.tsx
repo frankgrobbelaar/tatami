@@ -613,6 +613,20 @@ describe.runIf(SHOTS)("Every page and its states", () => {
     );
   });
 
+  it("settings-data-clear", async () => {
+    shellAnswers();
+    engine();
+    await shot(
+      "settings-data-clear",
+      "Finished jobs",
+      () => draw("/settings/:section", "/settings/data", <SettingsPage />),
+      async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "Clear…" }));
+        await screen.findByRole("dialog", { name: "Clear finished jobs?" });
+      },
+    );
+  });
+
   it("damaged-records", async () => {
     shellAnswers();
     const damage: Damage = {

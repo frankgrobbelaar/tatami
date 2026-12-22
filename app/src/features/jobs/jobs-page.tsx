@@ -96,9 +96,10 @@ export function JobsPage() {
               working={data.now.state === "running" && !data.now.waitingFor}
             />
           )}
+          {/* Next and Done side by side, the same width (the owner, 2026-12-22). */}
           <div className="flex flex-col gap-3.5 standard:flex-row">
             <NextPanel jobs={data} open={open} className="standard:flex-1" />
-            <DonePanel jobs={data} open={open} className="standard:flex-[1.45]" />
+            <DonePanel jobs={data} open={open} className="standard:flex-1" />
           </div>
         </div>
       )}

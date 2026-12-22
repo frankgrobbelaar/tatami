@@ -17,12 +17,14 @@ import {
 } from "@/lib/engine";
 import { openFolder, showInFolder, useExplorer } from "@/lib/explorer";
 import { day, madeAt, size } from "@/lib/format";
+import { JobsKeptRow } from "./jobs-kept";
 import { Row, Rows, Section } from "./panel";
 import { type Asked, RestoreCard } from "./restore-card";
 
 /**
- * Settings › Your data: where Tatami's records live (and opening the folder), the nightly backups
- * (and putting one back, or an export), and an export of everything.
+ * Settings › Your data: where Tatami's records live (and opening the folder), how long finished
+ * jobs are kept (and clearing them), the nightly backups (and putting one back, or an export),
+ * and an export of everything.
  */
 export function DataSection() {
   const sizes = useDataSizes();
@@ -37,6 +39,7 @@ export function DataSection() {
       ) : (
         <Rows>
           <RecordsRow sizes={sizes.data} />
+          <JobsKeptRow />
           <BackupsRow />
           <ExportRow />
         </Rows>

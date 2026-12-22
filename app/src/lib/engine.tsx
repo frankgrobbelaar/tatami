@@ -260,6 +260,9 @@ export interface Settings {
   format: "hevc" | "av1";
   /** Told when a job ends, or stops and needs the owner. */
   notifications: boolean;
+  /** Finished jobs' records are forgotten each day once they're this many days old; null keeps
+   * them till they're cleared. */
+  historyDays: 7 | 30 | 90 | null;
 }
 
 export const useSettings = () => useEngineQuery<Settings>("/settings");
@@ -700,6 +703,9 @@ export const useJobs = () =>
 export const useStartJob = () => useEngineAction<JobSummary>(["/jobs", "/sources", "/plan"]);
 /** Pauses, resumes, cancels or runs a job again: `act.mutate({ path: "/jobs/7/pause" })`. */
 export const useJobAction = () => useEngineAction<JobSummary>(["/jobs", "/sources", "/plan"]);
+/** Forgets finished jobs' records, keeping the last day's, week's or month's, or none:
+ * `clear.mutate({ path: "/jobs/clear", body: { keep: "week" } })`. Videos never change. */
+export const useClearJobs = () => useEngineAction<{ forgotten: number }>(["/jobs"]);
 
 /** A video of a job's, as its list shows it. */
 export interface FileRow {

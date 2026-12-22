@@ -123,8 +123,10 @@ A finished video's card (`GET /jobs/{id}/files/{fid}`) reads the job's row and i
 was and became, the look, the copy's tracks (ffprobe, kept), when its kept original goes, and
 whether it can be put back (`swap.put_back`, journaled). Its frames are made with ffmpeg at most
 1280 wide and kept in the cache. Clearing the jobs' records (`POST /jobs/clear`, and Settings ›
-Your data's `historyDays`, forgotten daily by `care.py`) forgets records only: videos never
-change, and a job with an original still kept stays, so it can be put back.
+Your data's "Finished jobs", `historyDays`, forgotten daily by `care.py`) forgets records only:
+videos never change, and a job with an original still kept stays, so it can be put back. What a
+forgotten job saved is added to a settings row (`saved_by_forgotten_jobs`), so Jobs' "Saved so
+far" (`jobs.saved_so_far`) never drops when records are cleared.
 
 `tatami jobs` prints the jobs waiting and running, with their work left and when each will be
 done.

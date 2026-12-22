@@ -775,10 +775,27 @@ def put_back(conn: sqlite3.Connection, file_id: int, now: datetime) -> None:
         conn.execute("UPDATE job_files SET state = 'put_back' WHERE id = ?", (file_id,))
 
 
+_SAVED = "saved_by_forgotten_jobs"  # the settings row: what forgotten jobs saved, in bytes
+_SAVING = (
+    "SELECT COALESCE(SUM(bytes_before - bytes_after), 0) FROM job_files "
+    "WHERE state = 'done' AND bytes_after IS NOT NULL"
+)
+
+
+def saved_so_far(conn: sqlite3.Connection) -> int:
+    """The bytes every shrunk video saved, those of jobs since forgotten too."""
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (_SAVED,)).fetchone()
+    forgotten = json.loads(row["value"]) if row is not None else 0
+    if not isinstance(forgotten, int) or isinstance(forgotten, bool):
+        forgotten = 0
+    return int(conn.execute(_SAVING).fetchone()[0]) + forgotten
+
+
 def forget(conn: sqlite3.Connection, before: datetime | None) -> int:
     """Forgets the records of jobs that ended before `before` (every job over, with None).
     Videos never change, and a job with an original still kept stays, so it can be put back.
-    Returns how many jobs were forgotten."""
+    What a forgotten job saved still counts in what's saved so far. Returns how many jobs were
+    forgotten."""
     forgotten = 0
     for row in conn.execute(
         "SELECT id, ended_at FROM jobs WHERE state IN ('done', 'cancelled')"
@@ -795,7 +812,15 @@ def forget(conn: sqlite3.Connection, before: datetime | None) -> int:
         if kept is not None:
             continue
         with conn:
+            total = saved_so_far(conn)
             conn.execute("DELETE FROM jobs WHERE id = ?", (row["id"],))
+            # What's no longer in the records: the forgotten jobs' savings, this one's now too.
+            unrecorded = total - int(conn.execute(_SAVING).fetchone()[0])
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (_SAVED, json.dumps(unrecorded)),
+            )
         forgotten += 1
     return forgotten
 

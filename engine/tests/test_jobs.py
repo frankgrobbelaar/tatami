@@ -156,6 +156,22 @@ def test_a_job_shrinks_every_ticked_video_and_says_so(
     assert (row["quality"], row["worst"]) == (96.0, 93.0)
 
 
+def test_forgetting_finished_jobs_keeps_what_they_saved(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    del videos
+    found, _clock, _told = worker
+    found.add(conn, "now")
+    found.start()
+    assert found.wait(10)
+    saved = jobs.saved_so_far(conn)
+    assert saved == 14 * MB - (8 * MB // 4 + 4 * MB // 4 + 2 * MB // 4)
+
+    assert jobs.forget(conn, None) == 1
+    assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
+    assert jobs.saved_so_far(conn) == saved  # the records go, what was saved stays counted
+
+
 def test_pausing_stops_at_once_and_resuming_carries_on(
     conn: sqlite3.Connection,
     videos: Path,

@@ -21,6 +21,7 @@ export const SETTINGS: Settings = {
   quality: "same",
   format: "hevc",
   notifications: true,
+  historyDays: null,
 };
 
 /** One of the encoders the engine knows, as tried on this PC: it works, and has been timed. */

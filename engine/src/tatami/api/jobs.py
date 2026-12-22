@@ -206,12 +206,8 @@ def get_jobs(conn: Database, worker: Working) -> JobsNow:
     for row in sorted(over, key=lambda row: (row["ended_at"] or "", row["id"]), reverse=True):
         ended = jobs.moment(row["ended_at"]) or jobs.moment(row["created_at"])
         days[ended.date().isoformat() if ended else ""].append(view.summary(row["id"]))
-    saved = conn.execute(
-        "SELECT COALESCE(SUM(bytes_before - bytes_after), 0) FROM job_files "
-        "WHERE state = 'done' AND bytes_after IS NOT NULL"
-    ).fetchone()[0]
     return JobsNow(
-        saved_so_far=int(saved),
+        saved_so_far=jobs.saved_so_far(conn),
         now=view.now(unfinished[0]["id"]) if unfinished else None,
         next=[view.summary(row["id"]) for row in unfinished[1:]],
         done=[Day(day=day, jobs=found) for day, found in days.items()],
