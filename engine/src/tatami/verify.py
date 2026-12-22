@@ -31,6 +31,7 @@ class Verdict:
     worst: float | None
     look_kept: bool  # False: the worst moment fell more than a point under the target
     smaller: bool  # it saves at least the least saving
+    worst_at: float | None = None  # where the worst second is, in seconds after the start
 
     @property
     def passed(self) -> bool:
@@ -104,7 +105,10 @@ def verify(
         size,
         before,
     )
-    return Verdict((), score.mean, score.worst, look, smaller)
+    worst_at = None
+    if score.worst_frame is not None:
+        worst_at = search.seconds_at(score.worst_frame, chosen, video.rate)
+    return Verdict((), score.mean, score.worst, look, smaller, worst_at)
 
 
 def _decoded(

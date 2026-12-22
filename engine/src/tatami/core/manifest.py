@@ -40,6 +40,7 @@ class Manifest:
     accessed: int | None = None  # the original's last access before Tatami read it (Windows')
     mean: float | None = None  # VMAF's on the check's fresh windows, once it passed
     worst: float | None = None
+    worst_at: float | None = None  # where that worst second is, in seconds after the start
 
     def todo(self) -> list[Piece]:
         return [piece for piece in self.pieces if piece.number not in self.done]
@@ -87,6 +88,7 @@ def to_json(manifest: Manifest) -> dict[str, object]:
         "accessed": manifest.accessed,
         "mean": manifest.mean,
         "worst": manifest.worst,
+        "worstAt": manifest.worst_at,
     }
 
 
@@ -138,6 +140,7 @@ def from_json(data: Json) -> Manifest | None:
         fields.whole(data, "accessed"),
         fields.decimal(data, "mean"),
         fields.decimal(data, "worst"),
+        fields.decimal(data, "worstAt"),
     )
 
 

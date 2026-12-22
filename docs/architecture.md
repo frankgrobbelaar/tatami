@@ -114,8 +114,8 @@ ticks, `planning.py` measures for the plan, `jobs.py` is the worker; the pure pa
 | `sources` | Shrink's From: each folder or file added, in the order added |
 | `ticks` | The paths ticked, none under another: a video is ticked when it or a folder above it is |
 | `files` | Each video found under the sources: path, folder, size, modified time, its `videos` row, what the tree needs of it (`core/facts.py`) or why it couldn't be read |
-| `jobs` | Each job: its title, now or tonight, its choices and the ticks it was made from, its state and place in line, what it waits for, and when |
-| `job_files` | Each job's videos: state, reason, sizes, codecs, the look, length, each step's estimate and what it took, tries, a video held open's times, each stretch of work, its swap |
+| `jobs` | Each job: its title, now or tonight, its choices and the ticks it was made from, its state and place in line, what it waits for (and last waited for), how long it was paused, and when |
+| `job_files` | Each job's videos: state, reason, sizes, codecs, the look and where the check found its worst second, length, each step's estimate and what it took, tries, a video held open's times, each stretch of work, its swap |
 
 The settings table holds the owner's choices (`/settings`), and the engine's own: `pc` (what this
 PC has and what checking it found) and `speeds` (this PC's measured speeds). Each drive a video is

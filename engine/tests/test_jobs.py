@@ -13,15 +13,16 @@ import pytest
 
 from tatami import hardware, jobs, library
 from tatami.config import DataPaths
-from tatami.core.decide import in_use, no_room
+from tatami.core import timeline
+from tatami.core.decide import in_use, look_lost, no_room
 from tatami.core.encode import Encoder
 from tatami.core.facts import Facts, facts_to_json
 from tatami.core.hardware import GIB, Card, Checked, Tried
-from tatami.core.progress import Progress
+from tatami.core.progress import Progress, Step
 from tatami.ffmpeg import Programs, Stopped
 from tatami.hardware import Facts as PcFacts
 from tatami.places import Places
-from tatami.shrink import Choice, Outcome
+from tatami.shrink import Choice, Outcome, ShrinkError
 
 NVIDIA = Card("NVIDIA GeForce GTX 1660 SUPER", "nvidia", 6 * GIB, False, "617.42")
 DAY = datetime(2026, 12, 22, 14, 0).astimezone()
@@ -44,8 +45,9 @@ class Clock:
 
 class Stand:
     """Stands in for shrink.shrink: reports its steps, stops when asked, and does as `plan`
-    says for each video (by name): "done", "hold" (open elsewhere), "room" or "wait" (till
-    stopped)."""
+    says for each video (by name): "done", "hold" (open elsewhere), "room", "wait" (till
+    stopped), "lost" (left alone after its check, as its look fell short), "fail" (an error
+    while shrinking) or "retry" (made again after its check, then waiting till stopped)."""
 
     def __init__(self) -> None:
         self.plan: dict[str, list[str]] = {}
@@ -80,10 +82,21 @@ class Stand:
         if action == "room":
             return Outcome(path, no_room("D:", 5 * MB), before)
         report(Progress("shrinking", 50, 100, 9.1, 1, 2))
+        if action == "fail":
+            raise ShrinkError("ffmpeg stopped halfway.")
         report(Progress("checking", 100, 100))
+        if action == "lost":
+            took: dict[Step, float] = {"measuring": 1.0, "shrinking": 8.0, "checking": 2.0}
+            return Outcome(path, look_lost(), before, worst=88.0, seconds=took)
+        if action == "retry":
+            report(Progress("shrinking", 10, 100, 9.1, 1, 2))  # one notch better
+            self.started.set()
+            while not stop():
+                threading.Event().wait(0.01)
+            raise Stopped
         return Outcome(
             path, None, before, before // 4, 26.0, 96.0, 93.0, None,
-            {"measuring": 1.0, "shrinking": 4.0, "checking": 1.0},
+            {"measuring": 1.0, "shrinking": 4.0, "checking": 1.0}, 12.5,
         )  # fmt: skip
 
 
@@ -151,9 +164,123 @@ def test_a_job_shrinks_every_ticked_video_and_says_so(
     assert states(conn) == {"Concert 2018.mkv": "done", "Garden.mp4": "done", "Beach.mkv": "done"}
     assert job_state(conn, job_id) == "done"
     assert told == ["Shrinking is done: 3 videos shrunk · 10 MB back"]
-    row = conn.execute("SELECT steps, quality, worst FROM job_files LIMIT 1").fetchone()
+    row = conn.execute("SELECT steps, quality, worst, worst_at FROM job_files LIMIT 1").fetchone()
     assert json.loads(row["steps"])["shrinking"]["took"] == 4.0  # keeping score
-    assert (row["quality"], row["worst"]) == (96.0, 93.0)
+    assert (row["quality"], row["worst"], row["worst_at"]) == (96.0, 93.0, 12.5)
+
+
+def test_a_video_left_alone_after_its_check_keeps_what_its_steps_took(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    del videos
+    found, _clock, _told = worker
+    stand.plan["Garden.mp4"] = ["lost"]
+    found.add(conn, "now")
+    found.start()
+    assert found.wait(10)
+
+    row = conn.execute(
+        "SELECT state, steps FROM job_files WHERE path LIKE '%Garden.mp4'"
+    ).fetchone()
+    steps = json.loads(row["steps"])
+    assert row["state"] == "left"
+    took = {step: steps[step].get("took") for step in ("measuring", "shrinking", "checking")}
+    assert took == {"measuring": 1.0, "shrinking": 8.0, "checking": 2.0}  # the time counts
+
+
+def test_a_video_that_failed_keeps_what_its_steps_took_so_far(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    del videos
+    found, _clock, _told = worker
+    stand.plan["Garden.mp4"] = ["fail"]
+    found.add(conn, "now")
+    found.start()
+    assert found.wait(10)
+
+    row = conn.execute(
+        "SELECT state, steps FROM job_files WHERE path LIKE '%Garden.mp4'"
+    ).fetchone()
+    steps = json.loads(row["steps"])
+    assert row["state"] == "failed"
+    assert steps["measuring"]["took"] is not None
+    assert steps["shrinking"]["took"] is not None  # the step it failed in, up to then
+    assert steps["checking"].get("took") is None
+
+
+def test_a_video_made_again_after_its_check_has_those_steps_to_do_again(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    del videos
+    found, _clock, _told = worker
+    stand.plan["Concert 2018.mkv"] = ["retry", "done"]
+    job_id = found.add(conn, "now")
+    found.start()
+    assert stand.started.wait(10)
+
+    row = conn.execute("SELECT * FROM job_files WHERE position = 0").fetchone()
+    work = jobs.file_work(row, found.live())
+    took = {each.step: each.took for each in work.steps}
+    assert work.step == "shrinking"
+    assert took["measuring"] is not None
+    assert (took["shrinking"], took["checking"]) == (None, None)  # its time left isn't nought
+    assert timeline.file_left(work, 1.0) > 0
+
+    found.pause(conn, job_id)
+    assert found.wait(10)
+
+
+def test_a_pause_counts_how_long_it_lasted(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    del videos
+    found, clock, _told = worker
+    job_id = found.add(conn, "now")
+    found.pause(conn, job_id)
+    clock.moment = DAY + timedelta(minutes=20)
+    found.resume(conn, job_id)
+
+    row = conn.execute("SELECT paused_at, paused_for FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    assert (row["paused_at"], row["paused_for"]) == (None, 1200.0)
+
+
+def test_a_pause_of_a_job_for_tonight_counts_only_its_night_hours(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    del videos
+    found, clock, _told = worker
+    job_id = found.add(conn, "tonight")
+    found.pause(conn, job_id)  # at 14:00
+    clock.moment = DAY.replace(hour=16)
+    found.resume(conn, job_id)
+    found.pause(conn, job_id)
+    clock.moment = DAY.replace(hour=23, minute=30)
+    found.resume(conn, job_id)
+
+    row = conn.execute("SELECT paused_for FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    assert row["paused_for"] == 1800.0  # 23:00 to 23:30, not the afternoon
+
+
+def test_what_a_job_last_waited_for_is_kept_but_not_the_night(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    del videos
+    found, _clock, _told = worker
+    job_id = found.add(conn, "tonight")
+    jobs.wait_for(conn, job_id, "room on D:")
+    jobs.wait_for(conn, job_id, "the night (23:00)")
+
+    row = conn.execute("SELECT waiting_for, waited_on FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    assert (row["waiting_for"], row["waited_on"]) == ("the night (23:00)", "room on D:")
 
 
 def test_forgetting_finished_jobs_keeps_what_they_saved(

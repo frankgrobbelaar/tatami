@@ -83,6 +83,7 @@ def test_a_job_shrinks_a_folder_for_real_and_puts_a_video_back(
     assert row["bytes_after"] < row["bytes_before"]
     assert row["quality"] is not None
     assert row["worst"] is not None
+    assert 0 <= row["worst_at"] <= row["duration"]  # where the check found its worst second
     if sys.platform == "win32":
         assert file_times(video).modified == MODIFIED  # the name and times kept
     assert probe.read(programs, video).tatami is not None
@@ -96,6 +97,7 @@ def test_a_job_shrinks_a_folder_for_real_and_puts_a_video_back(
     assert card.can_put_back
     assert card.kept_until is not None
     assert card.tracks.sound >= 1
+    assert card.moment == pytest.approx(row["worst_at"])  # the compare opens there
     for which in ("before", "after"):
         picture = frame_of(conn, programs, paths.cache / "frames", job_id, row["id"], 1.0, which)
         assert picture[:2] == b"\xff\xd8"  # a JPEG

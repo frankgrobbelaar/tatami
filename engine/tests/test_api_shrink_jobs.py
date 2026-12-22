@@ -4,12 +4,14 @@ forgetting records. The worker isn't running here (tests/test_jobs.py runs it)."
 
 import json
 import sqlite3
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from tatami import hardware, library
+from tatami.core import timeline
 from tatami.core.facts import Facts, facts_to_json
 from tatami.hardware import Facts as PcFacts
 from tests.test_jobs import CHECKED, DAY, MB, NVIDIA
@@ -30,6 +32,65 @@ def read(conn: sqlite3.Connection, folder: Path) -> None:
                 "UPDATE files SET facts = ? WHERE id = ?",
                 (json.dumps(facts_to_json(facts)), row["id"]),
             )
+
+
+def a_job(client: TestClient, conn: sqlite3.Connection, folder: Path, when: str) -> int:
+    """A job made from four made-up videos, read and ticked."""
+    (folder / "Holidays").mkdir(parents=True)
+    for name in ("Concert 2018.mkv", "Holidays/Beach.mkv", "Part 10.mkv", "Part 2.mkv"):
+        (folder / name).write_bytes(b"\0" * 2 * MB)
+    hardware.keep(conn, PcFacts((NVIDIA,), "Intel Core i5-9600K", 6, 24 * 2**30), CHECKED)
+    client.post("/sources", json={"paths": [str(folder)]})
+    read(conn, folder)
+    client.post("/ticks/all")
+    return int(client.post("/jobs", json={"when": when}).json()["id"])
+
+
+def test_the_job_now_says_why_its_finish_moved(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    job_id = a_job(client, conn, tmp_path / "Videos", "now")
+    assert client.get("/jobs").json()["now"]["why"] is None  # nothing has moved it yet
+
+    began = datetime.now().astimezone() - timedelta(minutes=30)
+    with conn:
+        conn.execute(
+            "UPDATE jobs SET state = 'running', started_at = ?, paused_for = 1200 WHERE id = ?",
+            (began.isoformat(), job_id),
+        )
+    now = client.get("/jobs").json()["now"]
+    assert now["why"] == "Paused for 20 min"
+    assert now["lastNight"] is None  # a job for now has no nights
+
+
+def test_a_job_for_tonight_says_how_last_nights_estimate_went(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    job_id = a_job(client, conn, tmp_path / "Videos", "tonight")
+    moment = datetime.now().astimezone()
+    hours = timeline.Hours(time(23, 0), time(7, 0))
+    night = timeline.night_begin(moment, hours)
+    if timeline.at_night(moment, hours):
+        night -= timedelta(days=1)
+    steps = {
+        "measuring": {"estimate": 10.0, "took": 12.0},
+        "shrinking": {"estimate": 100.0, "took": 150.0},
+        "checking": {"estimate": 20.0, "took": 30.0},
+        "swapping": {"estimate": 0.0, "took": 0.0},
+    }
+    with conn:
+        conn.execute(
+            "UPDATE jobs SET state = 'running', started_at = ? WHERE id = ?",
+            (night.isoformat(), job_id),
+        )
+        conn.execute(
+            "UPDATE job_files SET state = 'done', steps = ?, ended_at = ? WHERE id = "
+            "(SELECT MIN(id) FROM job_files WHERE job_id = ?)",
+            (json.dumps(steps), (night + timedelta(hours=2)).isoformat(), job_id),
+        )
+
+    last = client.get("/jobs").json()["now"]["lastNight"]
+    assert last == {"said": pytest.approx(130.0), "took": pytest.approx(192.0)}
 
 
 def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path: Path):

@@ -58,6 +58,7 @@ class Score:
     mean: float  # every scored frame's VMAF, averaged
     worst: float  # the lowest 1-second moving mean
     scored: int  # frames scored
+    worst_frame: float | None = None  # the middle of that second, among the windows' frames
 
 
 @dataclass(frozen=True)
@@ -143,10 +144,26 @@ def score(
     ordered = sorted(scores)
     mean = sum(value for _, value in ordered) / len(ordered)
     second = max(round(rate), 1)
-    worst = math.inf
+    worst, middle = math.inf, None
     for part in _parts(ordered, sizes):
-        worst = min(worst, _worst_second(part, second))
-    return Score(mean, worst if worst != math.inf else mean, len(ordered))
+        found, where = _worst_second(part, second)
+        if found < worst:
+            worst, middle = found, where
+    if worst == math.inf:
+        return Score(mean, mean, len(ordered))
+    return Score(mean, worst, len(ordered), middle)
+
+
+def seconds_at(frame: float, chosen: Sequence[Window], rate: Fraction) -> float:
+    """Where a frame of the windows joined (as VMAF numbers them) is in the video, in seconds
+    after its start: past the last window, that window's end."""
+    passed = 0
+    for window in chosen:
+        if window.frames is None or frame < passed + window.frames:
+            return float(window.start + Fraction(max(frame - passed, 0)) / rate)
+        passed += window.frames
+    last = chosen[-1]
+    return float(last.start + Fraction(last.frames or 0) / rate)
 
 
 def _parts(
@@ -168,14 +185,14 @@ def _parts(
     return [part for part in parts if part]
 
 
-def _worst_second(part: Sequence[tuple[int, float]], second: int) -> float:
-    """The lowest mean of the scores in any `second` frames running, within one window; a window
-    shorter than that is one mean."""
+def _worst_second(part: Sequence[tuple[int, float]], second: int) -> tuple[float, float]:
+    """The lowest mean of the scores in any `second` frames running, within one window, and the
+    frame in the middle of them; a window shorter than that is one mean, about its middle."""
     numbers = [number for number, _ in part]
     values = [value for _, value in part]
     if numbers[-1] - numbers[0] < second - 1 or len(part) == 1:
-        return sum(values) / len(values)
-    worst = math.inf
+        return sum(values) / len(values), (numbers[0] + numbers[-1]) / 2
+    worst, middle = math.inf, (numbers[0] + numbers[-1]) / 2
     total = 0.0
     low = 0
     for high, number in enumerate(numbers):
@@ -184,8 +201,10 @@ def _worst_second(part: Sequence[tuple[int, float]], second: int) -> float:
             total -= values[low]
             low += 1
         if number - numbers[0] >= second - 1:
-            worst = min(worst, total / (high - low + 1))
-    return worst
+            mean = total / (high - low + 1)
+            if mean < worst:
+                worst, middle = mean, (numbers[low] + number) / 2
+    return worst, middle
 
 
 def found(probes: Iterable[Probe], target: float) -> Probe | None:

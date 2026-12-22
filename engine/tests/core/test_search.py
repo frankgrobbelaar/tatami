@@ -20,6 +20,7 @@ from tatami.core.search import (
     probes_to_json,
     score,
     scores_from,
+    seconds_at,
     subsample,
     vmaf_command,
     window_seconds,
@@ -100,6 +101,27 @@ def test_the_worst_moment_is_the_lowest_one_second_mean_within_a_window():
     assert found_score.worst == pytest.approx(80.0)
     assert found_score.mean == pytest.approx(92.0)
     assert found_score.scored == 96
+
+
+def test_the_worst_moment_is_found_where_it_is():
+    # the dip is the second window's first second: frames 48 to 71, its middle at frame 59.5
+    scores = [(n, 96.0) for n in range(48)] + [
+        (48 + n, 80.0 if n < 24 else 96.0) for n in range(48)
+    ]
+
+    found_score = score(scores, Fraction(24), [48, 48])
+
+    assert found_score.worst_frame == pytest.approx(59.5)
+
+
+def test_where_a_scored_frame_is_in_the_video():
+    chosen = (Window(Fraction(100), 48), Window(Fraction(700), 48))
+    rate = Fraction(24)
+
+    assert seconds_at(12, chosen, rate) == pytest.approx(100.5)  # in the first window
+    assert seconds_at(59.5, chosen, rate) == pytest.approx(700 + 11.5 / 24)  # in the second
+    assert seconds_at(200, chosen, rate) == pytest.approx(702.0)  # past the last: its end
+    assert seconds_at(30, (Window(Fraction(0), None),), rate) == pytest.approx(1.25)  # whole
 
 
 def test_a_second_never_spans_two_windows():

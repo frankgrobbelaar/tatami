@@ -153,6 +153,17 @@ def test_a_manifest_from_before_the_last_access_was_kept_still_carries_on():
     assert again.accessed is None
 
 
+def test_a_checked_manifest_keeps_where_its_worst_second_is():
+    plan = _manifest(checked=True, mean=95.0, worst=92.5, worst_at=611.25)
+
+    assert from_json(to_json(plan)) == plan
+    written = to_json(plan)
+    del written["worstAt"]  # written before Tatami kept it
+    again = from_json(written)
+    assert again is not None
+    assert (again.worst, again.worst_at) == (92.5, None)
+
+
 def test_a_manifest_from_another_version_or_damaged_isnt_used():
     written = to_json(_manifest())
 

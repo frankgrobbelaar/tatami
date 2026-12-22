@@ -117,8 +117,29 @@ for the bar.
   ends, split across nights where they run over. Notes: "96 videos done", "01:34 · 32 done", "84
   planned", "ends Fri 04:10".
 
-Not yet: "why the finish moved" and last night's "said 8 h 00, took 7 h 52" come back as null; the
-card's worst moment is the middle of the video till the check notes where its worst second was.
+What each step took is kept for a video left alone or failed after some of its work too, as for a
+done one, so the time it spent counts in the correction (one left alone before any work, from what
+it holds, leaves all of its work undone); a video made again one notch better after its check has
+those steps to do again, so its time left never reads nought while it's being made again.
+
+`core/moved.py`, pure, says why the finish moved and how last night went:
+
+- **The finish moved** (`why`): the biggest of what moved it since the job began, in seconds of
+  the hours it may work in (straight through, or the night's): paused by the owner (`jobs`'
+  `paused_for`, counted as it resumes); stopped otherwise, the time it could have worked but
+  didn't, less the pauses ("Waited 35 min for room on D:" when it last waited for something but
+  the night, `waited_on`, else "Stopped for 35 min"); its videos taking longer or shorter than
+  measured (finished steps' time over their estimates, and the rest moved by the correction); and
+  the work videos left alone won't need. It's said only when that's at least 10 minutes, or 5% of
+  the job's work, whichever is more.
+- **Last night** (`lastNight`, a job for tonight): the videos finished in the night that ended
+  last (one whose last piece ran past the night's end counts in it), what their finished steps were
+  estimated at times the correction from what was finished before that night began, and what they
+  took.
+
+A finished video's card opens its before and after at the check's worst second (`job_files`'
+`worst_at`: the middle of that second, from VMAF's frame numbers through the check's windows), or
+at the middle of a video shrunk before Tatami kept it.
 
 ## Records
 

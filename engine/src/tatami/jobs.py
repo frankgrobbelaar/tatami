@@ -34,7 +34,7 @@ from typing import Any, Literal, cast
 
 from tatami import db, library, preferences, speeds, swap
 from tatami.config import DataPaths
-from tatami.core import timeline
+from tatami.core import moved, timeline
 from tatami.core.choices import DAYS_KEPT, Quality
 from tatami.core.decide import in_use
 from tatami.core.progress import STEPS, Progress, Step
@@ -84,7 +84,25 @@ class Live:
     pieces: int | None = None
     pace: Pace = field(default_factory=Pace)
     step_began: float = field(default_factory=time.monotonic)
-    took: dict[str, float] = field(default_factory=dict[str, float])
+    took: dict[str, float] = field(default_factory=dict[str, float])  # the steps done, so far
+    spent: dict[str, float] = field(default_factory=dict[str, float])  # each step's, all told
+
+    def moved_to(self, step: Step, moment: float) -> None:
+        """The work went on to `step`: the step before is done, with all the time it took. A
+        step made again (the copy's look fell short of its check) is to do again, with the
+        steps after it, though the time they took still counts."""
+        self.spent[self.step] = self.spent.get(self.step, 0.0) + (moment - self.step_began)
+        self.took[self.step] = self.spent[self.step]
+        if STEPS.index(step) <= STEPS.index(self.step):
+            for again in STEPS[STEPS.index(step) :]:
+                self.took.pop(again, None)
+        self.step, self.step_began = step, moment
+
+    def so_far(self, moment: float) -> dict[Step, float]:
+        """What each step has taken so far, the one running till `moment` too."""
+        spent: dict[Step, float] = {step: self.spent[step] for step in STEPS if step in self.spent}
+        spent[self.step] = spent.get(self.step, 0.0) + (moment - self.step_began)
+        return spent
 
 
 class Jobs:
@@ -205,8 +223,9 @@ class Jobs:
         """The piece being made stops at once; nothing more of the job starts till it resumes."""
         with conn:
             conn.execute(
-                "UPDATE jobs SET state = 'paused' WHERE id = ? AND state IN ('waiting', 'running')",
-                (job_id,),
+                "UPDATE jobs SET state = 'paused', paused_at = ? "
+                "WHERE id = ? AND state IN ('waiting', 'running')",
+                (self._stamp(), job_id),
             )
         with self._lock:
             if self._live is not None and self._live.job_id == job_id:
@@ -214,11 +233,21 @@ class Jobs:
         self.wake()
 
     def resume(self, conn: sqlite3.Connection, job_id: int) -> None:
+        """Carries on, counting how long it was paused in the hours it may work in."""
+        row = conn.execute(
+            "SELECT starts, paused_at FROM jobs WHERE id = ? AND state = 'paused'", (job_id,)
+        ).fetchone()
+        since = moment(row["paused_at"]) if row is not None else None
+        paused = 0.0
+        if row is not None and since is not None:
+            starts: Starts = "tonight" if row["starts"] == "tonight" else "now"
+            paused = moved.job_seconds(since, self._now(), starts, night_hours(conn))
         with conn:
             conn.execute(
                 "UPDATE jobs SET state = CASE WHEN started_at IS NULL THEN 'waiting' "
-                "ELSE 'running' END WHERE id = ? AND state = 'paused'",
-                (job_id,),
+                "ELSE 'running' END, paused_for = paused_for + ?, paused_at = NULL "
+                "WHERE id = ? AND state = 'paused'",
+                (paused, job_id),
             )
         with self._lock:
             self._pausing.discard(job_id)
@@ -264,14 +293,14 @@ class Jobs:
             now = self._now()
             hours = night_hours(conn)
             if job["starts"] == "tonight" and not timeline.at_night(now, hours):
-                _waiting(conn, job["id"], f"the night ({hours.start:%H:%M})")
+                wait_for(conn, job["id"], f"the night ({hours.start:%H:%M})")
                 _stay_awake(preferences_keep_awake(conn))  # so the night's work starts
                 return False
             programs = self._programs()
             kept = cast("dict[str, Any]", json.loads(job["choices"]))
             machine = library.machine(conn, kept.get("format", "hevc"))
             if programs is None or machine.encoder is None:
-                _waiting(
+                wait_for(
                     conn,
                     job["id"],
                     "ffmpeg to be fetched" if programs is None else "an encoder that works here",
@@ -279,7 +308,7 @@ class Jobs:
                 return False
             chosen = self._choose(conn, job["id"], now)
             if isinstance(chosen, str):
-                _waiting(conn, job["id"], chosen)
+                wait_for(conn, job["id"], chosen)
                 return False
             if chosen is None:
                 self._finished(conn, job["id"])
@@ -357,8 +386,7 @@ class Jobs:
             moment = time.monotonic()
             with self._lock:
                 if progress.step != live.step:
-                    live.took[live.step] = moment - live.step_began
-                    live.step, live.step_began = progress.step, moment
+                    live.moved_to(progress.step, moment)
                     live.pace = Pace()
                     _set_step(conn, file_id, progress.step)
                 live.done, live.total = progress.done, progress.total
@@ -389,10 +417,14 @@ class Jobs:
             self._stopped(conn, job_id, file_id, began, path, choice)
         except ShrinkError as error:
             log.warning("Shrinking %s failed: %s %s", path, error, error.said[-5:])
-            self._over(conn, file_id, began, "failed", reason=str(error))
+            self._over(
+                conn, file_id, began, "failed", reason=str(error), seconds=self._so_far(live)
+            )
         except Exception:
             log.exception("Shrinking %s hit a problem", path)
-            self._over(conn, file_id, began, "failed", reason=_WENT_WRONG)
+            self._over(
+                conn, file_id, began, "failed", reason=_WENT_WRONG, seconds=self._so_far(live)
+            )
         else:
             self._outcome(conn, job_id, file_id, began, outcome, encoder.format)
         finally:
@@ -438,12 +470,15 @@ class Jobs:
         if reason is None:
             self._over(
                 conn, file_id, began, "done", after=outcome.after, quality=outcome.mean,
-                worst=outcome.worst, swap_id=outcome.swap.id if outcome.swap else None,
+                worst=outcome.worst, worst_at=outcome.worst_at,
+                swap_id=outcome.swap.id if outcome.swap else None,
                 seconds=dict(outcome.seconds), made=made,
             )  # fmt: skip
             return
-        if reason.final:
-            self._over(conn, file_id, began, "left", reason=reason.words)
+        if reason.final:  # the time it took counts in the job's correction, as a done one's
+            self._over(
+                conn, file_id, began, "left", reason=reason.words, seconds=dict(outcome.seconds)
+            )
             return
         now = self._now()
         if reason.why == "offline":
@@ -498,6 +533,7 @@ class Jobs:
         after: int | None = None,
         quality: float | None = None,
         worst: float | None = None,
+        worst_at: float | None = None,
         swap_id: int | None = None,
         seconds: dict[Step, float] | None = None,
         made: str | None = None,
@@ -511,14 +547,15 @@ class Jobs:
         with conn:
             conn.execute(
                 "UPDATE job_files SET state = ?, reason = ?, bytes_after = COALESCE(?, "
-                "bytes_after), quality = ?, worst = ?, swap_id = ?, steps = ?, made = ?, "
-                "ended_at = ?, held_since = NULL, held_until = NULL WHERE id = ?",
+                "bytes_after), quality = ?, worst = ?, worst_at = ?, swap_id = ?, steps = ?, "
+                "made = ?, ended_at = ?, held_since = NULL, held_until = NULL WHERE id = ?",
                 (
                     state,
                     reason,
                     after,
                     quality,
                     worst,
+                    worst_at,
                     swap_id,
                     json.dumps(steps),
                     made,
@@ -562,6 +599,10 @@ class Jobs:
 
     def _stamp(self) -> str:
         return self._now().isoformat()
+
+    def _so_far(self, live: Live) -> dict[Step, float]:
+        with self._lock:
+            return live.so_far(time.monotonic())
 
 
 def preferences_keep_awake(conn: sqlite3.Connection) -> bool:
@@ -715,9 +756,16 @@ def _head(conn: sqlite3.Connection) -> sqlite3.Row | None:
     return row
 
 
-def _waiting(conn: sqlite3.Connection, job_id: int, why: str) -> None:
+def wait_for(conn: sqlite3.Connection, job_id: int, why: str) -> None:
+    """A job waiting for `why`: "the night (23:00)", "room on D:". What it waited for last,
+    but for the night, is kept to say why its finish moved."""
     with conn:
-        conn.execute("UPDATE jobs SET waiting_for = ? WHERE id = ?", (why, job_id))
+        if why.startswith("the night"):
+            conn.execute("UPDATE jobs SET waiting_for = ? WHERE id = ?", (why, job_id))
+        else:
+            conn.execute(
+                "UPDATE jobs SET waiting_for = ?, waited_on = ? WHERE id = ?", (why, why, job_id)
+            )
 
 
 def _set_step(conn: sqlite3.Connection, file_id: int, step: Step) -> None:

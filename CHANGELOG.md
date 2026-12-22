@@ -9,12 +9,19 @@ Tatami shows these notes when it offers the update.
 ## Unreleased
 
 ### Added
+- Jobs says why the finish moved, when it moved by much: a pause, a wait for room or a drive,
+  videos taking longer or shorter than measured, or videos left alone. A job for tonight also says
+  how last night went: what its videos were estimated at, and what they took.
 - Settings › Your data keeps finished jobs forever, or for 90, 30 or 7 days, and clears them when
   you ask, keeping the last day's, week's or month's if you like. Only records are forgotten: your
   videos never change, a job whose originals are still kept stays so they can be put back, and
   what every job saved still counts in Saved so far.
 
 ### Changed
+- A finished video's before and after open at its worst moment, where the check scored it lowest,
+  rather than its middle.
+- The time left counts the time spent on videos that were left alone or failed, and no longer
+  reads nought while a video is made again after its check.
 - Times are reckoned closer to the truth. A video smaller than 1080p was guessed to go as much
   faster as it has fewer pixels, so a 480p episode was given about a third of the time it takes;
   and a job's time left now learns from its first few videos rather than holding on to the guess.

@@ -96,7 +96,8 @@ class Outcome:
     mean: float | None = None  # VMAF on the check's fresh windows
     worst: float | None = None
     swap: Swap | None = None
-    seconds: dict[Step, float] = field(default_factory=dict[Step, float])
+    seconds: dict[Step, float] = field(default_factory=dict[Step, float])  # each step's, as it went
+    worst_at: float | None = None  # where the check's worst second is, in seconds after the start
 
     @property
     def done(self) -> bool:
@@ -135,7 +136,7 @@ def shrink(
         video_id, media = probe.remembered(conn, programs, path, now())
         work = places.work_folder(path, _target(path, choice))
         reason = _left_alone(conn, programs, path, media, choice, video_id, keeps_hdr10, work)
-        if reason is not None:
+        if reason is not None:  # before any of the work: all of it is left undone
             _tidy(work)
             return Outcome(path, reason, before)
         found = search.remembered(
@@ -153,7 +154,7 @@ def shrink(
         seconds["measuring"] = time.monotonic() - began
         if found.left_alone is not None or found.setting is None or found.predicted is None:
             _tidy(work)
-            return Outcome(path, found.left_alone, before)
+            return Outcome(path, found.left_alone, before, seconds=seconds)
         return _make(
             conn, programs, path, media, choice, encoder, found,
             places=places, now=now, report=report, stop=stop, rest=rest, seconds=seconds,
@@ -276,12 +277,15 @@ def _make(
                 )
             if verdict.problems:
                 _clear(work)
-                return Outcome(path, copy_differs(verdict.problems[0]), before)
+                return Outcome(path, copy_differs(verdict.problems[0]), before, seconds=seconds)
             if not verdict.look_kept:
                 better = on_grid(encoder, plan.setting - encoder.notch)
                 if plan.retried or better >= plan.setting:
                     _clear(work)
-                    return Outcome(path, look_lost(), before, worst=verdict.worst)
+                    return Outcome(
+                        path, look_lost(), before, worst=verdict.worst, seconds=seconds,
+                        worst_at=verdict.worst_at,
+                    )  # fmt: skip
                 log.info(
                     "%s's copy fell short on fresh windows (worst %.1f): making it at %s %s",
                     path.name, verdict.worst or 0, encoder.knob, setting_words(better),
@@ -291,8 +295,14 @@ def _make(
             if not verdict.smaller:
                 after = copy.stat().st_size
                 _clear(work)
-                return Outcome(path, no_smaller(1 - after / before, choice.least), before, after)
-            plan = replace(plan, checked=True, mean=verdict.mean, worst=verdict.worst)
+                saving = 1 - after / before
+                return Outcome(
+                    path, no_smaller(saving, choice.least), before, after, seconds=seconds
+                )
+            plan = replace(
+                plan, checked=True, mean=verdict.mean, worst=verdict.worst,
+                worst_at=verdict.worst_at,
+            )  # fmt: skip
             _write(work, plan)
         break
     mean, worst = plan.mean, plan.worst
@@ -312,7 +322,9 @@ def _make(
     report(Progress("swapping", 1, 1))
     seconds["swapping"] = time.monotonic() - began
     _clear(work)
-    return Outcome(path, None, before, after, plan.setting, mean, worst, done, seconds)
+    return Outcome(
+        path, None, before, after, plan.setting, mean, worst, done, seconds, plan.worst_at
+    )
 
 
 def _last_opened(path: Path) -> int | None:

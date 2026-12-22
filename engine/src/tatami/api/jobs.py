@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from tatami import jobs, library, probe
 from tatami.api.common import ApiModel, Database, Paths, Toolbox, Working
-from tatami.core import timeline
+from tatami.core import moved, timeline
 from tatami.core.facts import label
 from tatami.core.progress import STEPS, Step
 from tatami.ffmpeg import FfmpegError, Programs, run_checked
@@ -463,16 +463,62 @@ class _View:
         summary = self.summary(job_id)
         works = self.works(job_id)
         progress = self.worker.floor(job_id, timeline.progress(works))
+        last = self._last_night(job_id, works) if row["starts"] == "tonight" else None
         return JobNow(
             **summary.model_dump(),
             progress=progress,
             guess=self.guess(job_id),
-            why=None,
-            last_night=None,
+            why=self._why(job_id, works),
+            last_night=Said(said=last[0], took=last[1]) if last is not None else None,
             waiting_for=row["waiting_for"],
             file=self._file_now(job_id, works),
             nights=self._nights(job_id, works) if row["starts"] == "tonight" else [],
         )
+
+    def _why(self, job_id: int, works: list[timeline.FileWork]) -> str | None:
+        """Why the job's finish moved since it began (core/moved.py), while it's going."""
+        row = self.row(job_id)
+        if row["state"] == "paused":
+            return None
+        starts: timeline.Starts = "tonight" if row["starts"] == "tonight" else "now"
+        rows = self.files[job_id]
+        paused = float(row["paused_for"] or 0.0)
+        stopped = 0.0
+        began = jobs.moment(row["started_at"])
+        if began is not None:
+            worked = 0.0
+            for each in rows:
+                for start, end in cast("list[list[str]]", json.loads(each["runs"])):
+                    begun, over = jobs.moment(start), jobs.moment(end)
+                    if begun is not None and over is not None:
+                        worked += moved.job_seconds(begun, over, starts, self.hours)
+            live = self.live
+            if live is not None and live.job_id == job_id:
+                worked += moved.job_seconds(live.began, self.now_at, starts, self.hours)
+            available = moved.job_seconds(began, self.now_at, starts, self.hours)
+            stopped = max(available - worked - paused, 0.0)
+        left = [work for work, each in zip(works, rows, strict=True) if each["state"] == "left"]
+        return moved.why(
+            moved.Moved(
+                paused=paused,
+                stopped=stopped,
+                waited_on=row["waited_on"],
+                slower=moved.slower(works, timeline.correction(works)),
+                skipped=moved.skipped(left),
+                left_alone=len(left),
+                work=sum(work.work for work in works),
+            )
+        )
+
+    def _last_night(
+        self, job_id: int, works: list[timeline.FileWork]
+    ) -> tuple[float, float] | None:
+        """How last night's estimate went, for a job for tonight (core/moved.py)."""
+        finished = [
+            (work, jobs.moment(each["ended_at"]) if each["state"] in jobs.OVER else None)
+            for work, each in zip(works, self.files[job_id], strict=True)
+        ]
+        return moved.last_night(finished, self.now_at, self.hours)
 
     def _file_now(self, job_id: int, works: list[timeline.FileWork]) -> FileNow | None:
         live = self.live
@@ -670,11 +716,21 @@ def card_of(
         duration=float(row["duration"] or 0.0),
         tracks=tracks,
         checks=Checks(length=True, tracks=True, plays_to_end=True, name_and_dates=True),
-        moment=float(row["duration"] or 0.0) / 2,
+        moment=_opens_at(row),
         can_compare=original is not None and original.exists() and target.exists(),
         kept_until=jobs.kept_until(kept["done_at"]) if put_back_ok else None,
         can_put_back=put_back_ok,
     )
+
+
+def _opens_at(row: sqlite3.Row) -> float:
+    """Where a finished video's before and after open: its check's worst second, else (a video
+    shrunk before Tatami kept that) its middle."""
+    duration = float(row["duration"] or 0.0)
+    worst_at = row["worst_at"]
+    if not isinstance(worst_at, float | int) or worst_at < 0:
+        return duration / 2
+    return min(float(worst_at), duration) if duration > 0 else float(worst_at)
 
 
 def _tracks(conn: sqlite3.Connection, programs: Programs | None, path: Path) -> Tracks:

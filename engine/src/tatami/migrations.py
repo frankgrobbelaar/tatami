@@ -143,4 +143,13 @@ MIGRATIONS: Final[tuple[str, ...]] = (
 
     CREATE INDEX job_files_by_job ON job_files (job_id, position);
     """,
+    # 4. What moved a job's finish, for the Jobs screen's "The finish moved": how long the owner
+    # paused it, and what it last waited for; and where a finished video's check found its worst
+    # second, where its card's before and after open.
+    """
+    ALTER TABLE jobs ADD COLUMN paused_at TEXT;  -- paused since, while it is
+    ALTER TABLE jobs ADD COLUMN paused_for REAL NOT NULL DEFAULT 0;  -- seconds, in its hours
+    ALTER TABLE jobs ADD COLUMN waited_on TEXT;  -- "room on D:", "F: to be connected"…
+    ALTER TABLE job_files ADD COLUMN worst_at REAL;  -- seconds after the start
+    """,
 )
