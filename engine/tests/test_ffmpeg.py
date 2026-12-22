@@ -1,9 +1,11 @@
 """Running ffmpeg: its progress read as it goes, a stop that kills it at once, below-normal
 priority, and what it says when it fails. A small Python program stands in for ffmpeg."""
 
+import ctypes
 import sys
 import time
 from collections.abc import Sequence
+from ctypes import wintypes
 from pathlib import Path
 
 import pytest
@@ -141,6 +143,28 @@ def test_ffmpeg_runs_below_normal_priority_unless_turned_off(
     ran = run(programs, [*programs.ffmpeg, "priority"])
 
     assert f"class={wanted}" in ran.out  # BELOW_NORMAL_PRIORITY_CLASS, or NORMAL
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' priority classes")
+def test_turned_off_ffmpeg_runs_at_normal_priority_even_when_tatami_runs_lower(fake: Programs):
+    # Windows gives a child its parent's class when that's below normal, unless it's asked for
+    # another: so it was on CI, whose runner starts everything below normal.
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # its own, typed here
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.GetPriorityClass.argtypes = (wintypes.HANDLE,)
+    kernel32.GetPriorityClass.restype = wintypes.DWORD
+    kernel32.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel32.SetPriorityClass.restype = wintypes.BOOL
+    process = kernel32.GetCurrentProcess()
+    before = kernel32.GetPriorityClass(process)
+    assert kernel32.SetPriorityClass(process, 0x4000)
+    try:
+        assert kernel32.GetPriorityClass(process) == 0x4000
+        ran = run(Programs(fake.ffmpeg, fake.ffprobe, False), [*fake.ffmpeg, "priority"])
+    finally:
+        kernel32.SetPriorityClass(process, before)
+
+    assert "class=32" in ran.out
 
 
 def test_a_pace_counts_from_the_first_frames_made():

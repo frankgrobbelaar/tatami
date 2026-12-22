@@ -22,6 +22,9 @@ log = logging.getLogger(__name__)
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 BELOW_NORMAL = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+# Asked for by name when low priority is off: Windows would otherwise give ffmpeg Tatami's
+# own class whenever that is below normal.
+NORMAL = getattr(subprocess, "NORMAL_PRIORITY_CLASS", 0)
 _SAID_LINES = 200  # of what a program writes to its error output, the last kept
 _POLL = 0.2  # seconds between looks at whether to stop
 
@@ -62,7 +65,7 @@ class Programs:
 
     @property
     def flags(self) -> int:
-        return NO_WINDOW | (BELOW_NORMAL if self.low else 0)
+        return NO_WINDOW | (BELOW_NORMAL if self.low else NORMAL)
 
 
 @dataclass(frozen=True)
