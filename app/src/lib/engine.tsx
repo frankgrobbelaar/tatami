@@ -1,7 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { createContext, type ReactNode, use, useCallback, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 /** The engine as Tatami's shell reports it. Mirrors `EngineStatus` in src-tauri/src/engine.rs. */
 export type EngineStatus =
@@ -89,12 +97,14 @@ function engineKey(engine: EngineStatus, path: string) {
 /**
  * A query for one engine endpoint. It waits until the engine is ready (and `enabled`). `poll`
  * asks again every that many milliseconds while it returns a number for the latest answer (a
- * download in progress).
+ * download in progress). `inBackground` keeps it asking while the window is minimised or in the
+ * tray, for what's shown outside the window too (a job's progress on the taskbar button).
  */
 export function useEngineQuery<T>(
   path: string,
   poll?: (data: T | undefined) => number | false,
   enabled = true,
+  inBackground = false,
 ) {
   const engine = useEngine();
   return useQuery({
@@ -105,6 +115,7 @@ export function useEngineQuery<T>(
     },
     enabled: engine.state === "ready" && enabled,
     refetchInterval: poll ? (query) => poll(query.state.data) : false,
+    refetchIntervalInBackground: inBackground,
   });
 }
 
@@ -418,3 +429,414 @@ export const useRestoreBackup = () => useEngineAction<void>([]);
  * is restored: `importing.mutate({ path: "/backups/import", body: { path } })`.
  */
 export const useImportExport = () => useEngineAction<void>([]);
+
+// ─── Shrinking and jobs ──────────────────────────────────────────────────────────────────────
+// Shrink's choices, its tree of what was added, the plan and Jobs, mirroring the engine's jobs
+// API (docs/architecture.md, "The engine's API"). Kept together here, apart from the rest.
+
+/** Shrink's choices for the next job: they start from Settings › Shrinking's, and the engine keeps
+ * them between sessions. */
+export interface Choices {
+  to: "replace" | "folder";
+  /** With "replace": kept 7 days, or deleted once its copy is checked. */
+  originals: "keep" | "delete";
+  /** With "folder": where the copies go. */
+  folder: string | null;
+  quality: "same" | "closer" | "smaller";
+  /** The processor (Settings › worker) always makes AV1. */
+  format: "hevc" | "av1";
+}
+
+export const useChoices = () => useEngineQuery<Choices>("/choices");
+/** Keeps Shrink's choices: `save.mutate({ path: "/choices", body: choices })`. */
+export const useSaveChoices = () => useEngineAction<Choices>(["/choices", "/plan"], "PUT");
+
+/** A folder under Shrink's From: a root (its name its whole path, "D:\Videos") or one inside. */
+export interface FolderNode {
+  kind: "folder";
+  path: string;
+  name: string;
+  /** Every video under it, and their size. */
+  videos: number;
+  bytes: number;
+  ticked: number;
+  tickedBytes: number;
+  tick: "all" | "some" | "none";
+  /** False while its drive isn't there. */
+  connected: boolean;
+  reading: boolean;
+}
+
+/** A video under Shrink's From. */
+export interface VideoNode {
+  kind: "video";
+  path: string;
+  name: string;
+  bytes: number;
+  /** "H.264 · 1080p", null until it's been read. */
+  label: string | null;
+  state: "worth" | "small" | "left" | "shrunk" | "unknown";
+  /** With small, left or shrunk: "Already small: it's HEVC". */
+  reason: string | null;
+  ticked: boolean;
+}
+
+export type SourceNode = FolderNode | VideoNode;
+
+/** The folders and videos added to Shrink, and what's ticked of them. */
+export interface Sources {
+  /** Each root as a node, in the order added. */
+  roots: SourceNode[];
+  /** Every video under the roots. */
+  videos: number;
+  ticked: number;
+  tickedBytes: number;
+  /** Videos not worth it: "24 already small, left alone". */
+  leftAlone: number;
+  /** Still walking or reading the videos in the background. */
+  reading: boolean;
+}
+
+/** What's in a folder: folders first, then videos, each by name. */
+export interface Tree {
+  path: string;
+  children: SourceNode[];
+}
+
+/** What Shrink's From changes: its counts, its open folders and the plan. */
+const SOURCES_CHANGE = ["/sources", "/tree", "/plan"];
+
+/** What's been added, asked again every second while the engine reads it. */
+export const useSources = () =>
+  useEngineQuery<Sources>("/sources", (sources) => (sources?.reading ? 1000 : false));
+/** What's in a folder, asked once it's opened, and every second while the engine reads it. */
+export const useTree = (path: string, reading: boolean) =>
+  useEngineQuery<Tree>(`/tree?path=${encodeURIComponent(path)}`, () => (reading ? 1000 : false));
+/**
+ * Adds, ticks or unticks: `change.mutate({ path: "/sources", body: { paths } })`,
+ * `{ path: "/ticks", body: { path, ticked } }`, or `/ticks/all`, `/ticks/none`, `/ticks/worth`.
+ */
+export const useSourcesChange = () => useEngineAction<Sources>(SOURCES_CHANGE);
+/** Takes a root off the list, its ticks with it: `remove.mutate({ path: "/sources?path=…" })`. */
+export const useRemoveSource = () => useEngineAction<Sources>(SOURCES_CHANGE, "DELETE");
+
+/**
+ * Once the engine has read what was added through, the open folders and the plan are asked again:
+ * the last of them may have been answered while it was still reading.
+ */
+export function useAfterReading(reading: boolean | undefined) {
+  const refresh = useRefresh();
+  const was = useRef(reading);
+  useEffect(() => {
+    if (was.current && reading === false) void refresh(["/tree", "/plan"]);
+    was.current = reading;
+  }, [reading, refresh]);
+}
+
+/** A drive a job touches, and the room it needs there. */
+export interface Drive {
+  /** "D:" */
+  drive: string;
+  size: number;
+  free: number;
+  /** What shrinking gives back on it. */
+  comesBack: number;
+  /** Replacing: the most it needs free at a time. Saving to a folder: what the copies take there. */
+  needs: number;
+  fits: boolean;
+}
+
+/** The numbers under Shrink: what the ticks and choices come to, as measured so far. */
+export interface Plan {
+  /** The ticked videos and their size now. */
+  videos: number;
+  bytes: number;
+  /** The size after, predicted: null till anything is measured. */
+  after: number | null;
+  saves: number | null;
+  savesPercent: number | null;
+  /** Seconds of work on this PC, every step of every video. */
+  work: number | null;
+  /** Videos measured from short samples. */
+  measured: number;
+  /** The background search is still going. */
+  measuring: boolean;
+  /** The speeds are still the PC check's: no video has been timed yet. */
+  guess: boolean;
+  encoder: { name: string; label: string; place: "card" | "processor" } | null;
+  drives: Drive[];
+  /** When Start tonight would be done (nights only), and Start now. */
+  finishTonight: string | null;
+  finishNow: string | null;
+  /** Seconds either way. */
+  giveOrTake: number | null;
+  fits: boolean;
+  /** In plain words, when it doesn't fit or can't start. */
+  problem: string | null;
+}
+
+/** The plan, asked every second while the engine measures, and every few otherwise: it's cheap,
+ * and its finishes move with the clock. */
+export const usePlan = () =>
+  useEngineQuery<Plan>("/plan", (plan) => (plan?.measuring ? 1000 : 4000));
+
+/** A job, as Jobs lists it. */
+export interface JobSummary {
+  id: number;
+  /** Its roots: "D:\Videos, F:\Phone". */
+  title: string;
+  to: "replace" | "folder";
+  originals: "keep" | "delete";
+  folder: string | null;
+  when: "now" | "tonight";
+  state: "waiting" | "running" | "paused" | "done" | "cancelled";
+  videos: number;
+  done: number;
+  leftAlone: number;
+  failed: number;
+  bytesBefore: number;
+  /** Done: what it came to. Waiting or running: predicted. */
+  bytesAfter: number | null;
+  /** Seconds, every step. */
+  work: number;
+  workLeft: number;
+  /** When it'll be done, on the clock. */
+  finish: string | null;
+  giveOrTake: number | null;
+  createdAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export type FileStep = "measuring" | "shrinking" | "checking" | "swapping";
+
+/** The video a job is working on. */
+export interface FileNow {
+  id: number;
+  path: string;
+  name: string;
+  bytes: number;
+  /** Predicted. */
+  after: number | null;
+  step: FileStep;
+  /** The four, in order: took, or will take. */
+  steps: { step: FileStep; state: "done" | "now" | "next"; seconds: number | null }[];
+  /** 0 to 1 within the step: frames done of its frames, as ffmpeg reports them. */
+  progress: number;
+  /** Times real time: "9.1× real time". */
+  speed: number | null;
+  /** "piece 31 of 52" */
+  piece: number;
+  pieces: number;
+  /** Seconds left for this video. */
+  left: number | null;
+}
+
+/** One video along a night: where it starts and how long it takes, in seconds after the night's
+ * start (Settings' night hours). */
+export interface Block {
+  start: number;
+  /** Done: as it took. Planned: as estimated. */
+  length: number;
+  kind: "done" | "now" | "planned";
+  /** With now: 0 to 1. */
+  done: number | null;
+  fileId: number | null;
+}
+
+/** A night of a job's, past or planned. */
+export interface Night {
+  /** The evening it starts: "2026-12-21". */
+  date: string;
+  /** "Mon night" */
+  label: string;
+  /** "96 videos done", "01:34 · 32 done", "84 planned", "ends Fri 04:10" */
+  note: string;
+  now: boolean;
+  /** In time order along the night. */
+  blocks: Block[];
+}
+
+/** The job running (or paused, or waiting for its night). */
+export interface JobNow extends JobSummary {
+  /** 0 to 1, by work, never by videos. */
+  progress: number;
+  /** The time left is still a guess. */
+  guess: boolean;
+  /** Why the finish moved: "Paused for 20 min". */
+  why: string | null;
+  /** "said 8 h 00, took 7 h 52", in seconds. */
+  lastNight: { said: number; took: number } | null;
+  /** "the night (23:00)", "room on D:", "F: to be connected" */
+  waitingFor: string | null;
+  file: FileNow | null;
+  /** A tonight job's nights, past and planned; none for "now". */
+  nights: Night[];
+}
+
+/** What's running, what's next and what's done. */
+export interface Jobs {
+  /** Bytes saved by every job, done and running. */
+  savedSoFar: number;
+  now: JobNow | null;
+  /** Waiting, in the order they'll run. */
+  next: JobSummary[];
+  /** Newest day first; day "2026-12-20". */
+  done: { day: string; jobs: JobSummary[] }[];
+}
+
+/**
+ * The jobs, asked every second while one runs and every 10 seconds otherwise, minimised or in the
+ * tray too: the rail's badge, the taskbar button and the tray follow them.
+ */
+export const useJobs = () =>
+  useEngineQuery<Jobs>(
+    "/jobs",
+    (jobs) => (jobs?.now?.state === "running" && !jobs.now.waitingFor ? 1000 : 10_000),
+    true,
+    true,
+  );
+/** Starts a job from the ticks and choices: `start.mutate({ path: "/jobs", body: { when } })`. */
+export const useStartJob = () => useEngineAction<JobSummary>(["/jobs", "/sources", "/plan"]);
+/** Pauses, resumes, cancels or runs a job again: `act.mutate({ path: "/jobs/7/pause" })`. */
+export const useJobAction = () => useEngineAction<JobSummary>(["/jobs", "/sources", "/plan"]);
+
+/** A video of a job's, as its list shows it. */
+export interface FileRow {
+  id: number;
+  path: string;
+  name: string;
+  state:
+    | "waiting"
+    | "measuring"
+    | "shrinking"
+    | "checking"
+    | "swapping"
+    | "done"
+    | "left"
+    | "failed"
+    | "putBack";
+  /** Left alone or failed, in a sentence. */
+  reason: string | null;
+  bytesBefore: number;
+  bytesAfter: number | null;
+  /** How it scored (out of 100), and its worst second. */
+  quality: number | null;
+  worst: number | null;
+  /** Seconds: what was said, and what it took. */
+  estimate: number | null;
+  took: number | null;
+}
+
+export interface JobDetail extends JobSummary {
+  files: FileRow[];
+}
+
+/** A job and its videos, asked again every couple of seconds while it runs. */
+export const useJob = (id: number | null) =>
+  useEngineQuery<JobDetail>(
+    `/jobs/${id}`,
+    (job) => (job?.state === "running" ? 2000 : false),
+    id !== null,
+  );
+
+/** A finished video's card. */
+export interface FileCard {
+  id: number;
+  jobId: number;
+  path: string;
+  /** "Concert 2015.mkv", "G:\Recordings" */
+  name: string;
+  folder: string;
+  shrunkAt: string;
+  /** "H.264", "HEVC" */
+  before: { codec: string; bytes: number };
+  after: { codec: string; bytes: number };
+  /** Out of 100: how it scored, and its worst moment. */
+  quality: number;
+  worst: number;
+  target: "same" | "closer" | "smaller";
+  saved: number;
+  savedPercent: number;
+  /** Seconds. */
+  duration: number;
+  tracks: { sound: number; subtitles: number; chapters: boolean; attachments: number };
+  checks: { length: boolean; tracks: boolean; playsToEnd: boolean; nameAndDates: boolean };
+  /** Seconds: the worst moment, where the compare opens. */
+  moment: number;
+  /** The original is still there to show. */
+  canCompare: boolean;
+  /** The day the kept original goes: null once it's deleted, or when the copy went to a folder. */
+  keptUntil: string | null;
+  canPutBack: boolean;
+}
+
+export const useFileCard = (jobId: number, fileId: number) =>
+  useEngineQuery<FileCard>(`/jobs/${jobId}/files/${fileId}`);
+/** Puts the original back: `putBack.mutate({ path: "/jobs/7/files/12/put-back" })`. */
+export const usePutBack = () => useEngineAction<FileCard>(["/jobs", "/sources", "/plan"]);
+
+/** The night's hours, from Settings › Shrinking: when a tonight job may run ("23:00", "07:00"). */
+export interface NightHours {
+  nightStart: string;
+  nightEnd: string;
+}
+
+/** The night's hours, as Settings keeps them; Settings' own until it says (23:00 to 07:00). */
+export function useNightHours(): NightHours {
+  const settings = useEngineQuery<Partial<NightHours>>("/settings").data;
+  return {
+    nightStart: settings?.nightStart ?? "23:00",
+    nightEnd: settings?.nightEnd ?? "07:00",
+  };
+}
+
+/**
+ * A picture the engine serves (a frame for a video's card), as an address the page can show (an
+ * object URL), or why it can't: fetched with this launch's token, since the engine answers nothing
+ * without it, and let go once it's no longer shown. A null `path` asks for nothing.
+ */
+export function useEngineImage(path: string | null): {
+  address: string | null;
+  problem: string | null;
+} {
+  const engine = useEngine();
+  const [shown, setShown] = useState<{
+    path: string;
+    address: string | null;
+    problem: string | null;
+  } | null>(null);
+  useEffect(() => {
+    if (path === null || engine.state !== "ready") return;
+    let address: string | null = null;
+    let cancelled = false;
+    const stop = new AbortController();
+    fetch(new URL(path, engine.url), {
+      headers: { Authorization: `Bearer ${engine.token}` },
+      signal: stop.signal,
+    })
+      .then(async (response) => {
+        if (cancelled) return;
+        if (!response.ok) {
+          const problem = (await problemIn(response)) ?? "Tatami couldn't make this frame.";
+          if (!cancelled) setShown({ path, address: null, problem });
+          return;
+        }
+        const blob = await response.blob();
+        if (cancelled) return;
+        address = URL.createObjectURL(blob);
+        setShown({ path, address, problem: null });
+      })
+      .catch(() => {
+        if (!cancelled)
+          setShown({ path, address: null, problem: "Tatami's engine didn't answer." });
+      });
+    return () => {
+      cancelled = true;
+      stop.abort();
+      if (address) URL.revokeObjectURL(address);
+    };
+  }, [engine, path]);
+  if (shown === null || shown.path !== path) return { address: null, problem: null };
+  return { address: shown.address, problem: shown.problem };
+}

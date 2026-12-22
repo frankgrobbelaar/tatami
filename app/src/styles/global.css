@@ -88,7 +88,8 @@
 
 /*
  * The themes' textures, for the shared parts that wear them (components/progress-bar.tsx,
- * components/shell/nav-rail.tsx). A screen uses the part, never these.
+ * components/room-bar.tsx, components/nights.tsx, components/shell/nav-rail.tsx). A screen uses
+ * the part, never these.
  */
 
 /* A bar's track: the theme's track colour, woven in Igusa. */

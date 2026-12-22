@@ -5,31 +5,26 @@
  *
  *   node scripts/readme-pictures.mjs --screens app/src/test/pages-screens.test.tsx --out <folder>
  *
- * Home, while it loads and when the engine couldn't answer or isn't running; Setup's Tools step
- * downloading, to download and failed, and its last step, This PC, testing, done and on a PC with
- * no graphics card; each of Settings' sections: Shrinking with the processor doing the work, on a
- * PC with no card and with a time it can't read; This PC testing, not tested, with an encoder
- * that didn't start and with no card; Restore's card with a backup chosen; the damaged records'
- * way back; a card over the page; an update ready; and the notes at the window's foot. Skipped
- * unless TATAMI_SHOTS names a folder. Every name is made up.
+ * Shrink with nothing added, reading, measuring, measured and not fitting, while it loads and when
+ * the engine couldn't answer or isn't running; Jobs running, waiting for the night, paused and with
+ * nothing running, a job's videos and a finished video's card over it, and Cancel's question;
+ * Setup's Tools step downloading, to download, ready and failed, and its last step, This PC,
+ * testing, done and on a PC with no graphics card; each of Settings' sections: Shrinking with the
+ * processor doing the work, on a PC with no card and with a time it can't read; This PC testing,
+ * not tested, with an encoder that didn't start and with no card; Restore's card with a backup
+ * chosen; the damaged records' way back; an update ready; and the notes at the window's foot.
+ * Skipped unless TATAMI_SHOTS names a folder. Every name is made up.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, it, vi } from "vitest";
 import { AppShell } from "@/components/shell/app-shell";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-} from "@/components/ui/dialog";
-import { HomePage } from "@/features/home/home-page";
+import { JobsPage } from "@/features/jobs/jobs-page";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { SetupPage } from "@/features/setup/setup-page";
+import { ShrinkPage } from "@/features/shrink/shrink-page";
 import {
   type Backup,
   type Damage,
@@ -41,6 +36,26 @@ import {
 } from "@/lib/engine";
 import { DATA, fakeEngine, PC, PC_NO_CARD, PC_UNTESTED, READY, SETTINGS } from "./engine";
 import { dump, measuredBoxes, SHOTS } from "./shots";
+import {
+  CARD,
+  CHOICES,
+  JOBS,
+  JOBS_NOW,
+  MEASURING,
+  NO_SOURCES,
+  NOT_FITTING,
+  NOTHING_RUNNING,
+  PAUSED,
+  PHONE,
+  PLAN,
+  RECORDINGS_VIDEOS,
+  SHRINK_NOW,
+  SOURCES,
+  STAGE,
+  TREES,
+  VIDEOS,
+  WAITING,
+} from "./shrinking";
 
 const shell = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: shell.invoke }));
@@ -54,7 +69,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => ({ minimize() {}, toggleMaximize() {}, close() {} }),
+  getCurrentWindow: () => ({
+    minimize() {},
+    toggleMaximize() {},
+    close() {},
+    setProgressBar: async () => {},
+  }),
 }));
 
 const HEALTH: Health = {
@@ -101,16 +121,40 @@ const BACKUPS = {
   restored: null,
 };
 
-/** What every screen is told, unless a test says otherwise. */
+/** What every screen is told, unless a test says otherwise: Shrink as the boards draw it, with
+ * its first folder open, and the job running two nights in. */
 const EVERYWHERE: Record<string, unknown> = {
-  "/settings": SETTINGS,
+  "/settings": { ...SETTINGS, nightStart: "23:00", nightEnd: "07:00" },
   "/records": null,
   "/health": HEALTH,
   "/tools": [FFMPEG],
   "/data": DATA,
   "/backups": BACKUPS,
   "/pc": PC,
+  "/sources": SOURCES,
+  "/tree": (_init: RequestInit | undefined, url: URL) =>
+    TREES[url.searchParams.get("path") ?? ""] ?? { path: "", children: [] },
+  "/choices": CHOICES,
+  "/plan": PLAN,
+  "/jobs": JOBS,
+  "/jobs/6": RECORDINGS_VIDEOS,
+  "/jobs/6/files/41": CARD,
+  "/jobs/6/files/41/frame": () => new Response(new Blob([STAGE], { type: "image/svg+xml" })),
 };
+
+/** A frame as the page would show it: the made-up stage, written into the page so the shot has
+ * it (a blob's address means nothing once the page is written out). */
+function framesShown() {
+  vi.spyOn(URL, "createObjectURL").mockReturnValue(
+    `data:image/svg+xml,${encodeURIComponent(STAGE)}`,
+  );
+  vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+}
+
+/** Opens a menu as a pointer does (Radix opens on the press, not the click). */
+function press(button: HTMLElement) {
+  fireEvent.pointerDown(button, { button: 0, ctrlKey: false });
+}
 
 /** This PC with one encoder changed. */
 function pcWith(name: string, changed: Partial<Pc["encoders"][number]>): Pc {
@@ -198,39 +242,9 @@ async function shot(
   await dump(name);
 }
 
-/** A card over Home, as the boards draw a video's: its name, where it is, and what's next. */
-function Card() {
-  return (
-    <Dialog open>
-      <DialogContent>
-        <DialogHeader
-          title="Concert 2018.mkv"
-          description="D:\Videos\Holidays · shrunk on Sunday"
-        />
-        <DialogBody>
-          <p className="text-14 text-soft">
-            From 4.2 GB to 1.1 GB, and it looks the same: every track, the chapters and its dates
-            came across.
-          </p>
-        </DialogBody>
-        <DialogFooter>
-          <span className="text-13 text-muted">
-            The original is kept until Sunday 27 December, then deleted.
-          </span>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost">
-              Show in folder
-            </Button>
-            <Button size="sm">Put back the original</Button>
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 describe.runIf(SHOTS)("Every page and its states", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -238,32 +252,108 @@ describe.runIf(SHOTS)("Every page and its states", () => {
     told.events = {};
   });
 
-  it("home", async () => {
+  it("shrink", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: SHRINK_NOW });
     shellAnswers();
     engine();
-    await shot("home", "Tatami is being built", () => draw("/", "/", <HomePage />));
-  });
-
-  it("home-loading", async () => {
-    shellAnswers();
-    engine({ "/settings": PENDING });
     await shot(
-      "home-loading",
-      "Your videos, folded small.",
-      () => draw("/", "/", <HomePage />),
+      "shrink",
+      /Saves about/,
+      () => draw("/", "/", <ShrinkPage />),
       async () => {
-        await screen.findByRole("status", { name: "Loading Home" });
+        (await screen.findByRole("button", { name: "Open Concerts" })).click();
+        await screen.findByText("Concert 2018.mkv");
       },
     );
   });
 
-  it("home-problem", async () => {
+  it("shrink-empty", async () => {
+    shellAnswers();
+    engine({ "/sources": NO_SOURCES, "/plan": { ...PLAN, videos: 0, bytes: 0, drives: [] } });
+    await shot("shrink-empty", "Add the videos to shrink", () => draw("/", "/", <ShrinkPage />));
+  });
+
+  it("shrink-reading", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: SHRINK_NOW });
     shellAnswers();
     engine({
-      "/settings": () =>
+      "/sources": {
+        ...SOURCES,
+        reading: true,
+        // F:\Phone was just added: 9 of its videos read so far, each ticked as it comes.
+        roots: [
+          VIDEOS,
+          { ...PHONE, reading: true, videos: 9, bytes: 81e9, ticked: 9, tickedBytes: 81e9 },
+        ],
+        videos: 321,
+        ticked: 297,
+        tickedBytes: 2.28e12,
+        leftAlone: 0,
+      },
+      "/plan": MEASURING,
+    });
+    await shot("shrink-reading", "Reading the videos", () => draw("/", "/", <ShrinkPage />));
+  });
+
+  it("shrink-measuring", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: SHRINK_NOW });
+    shellAnswers();
+    engine({ "/plan": MEASURING });
+    await shot("shrink-measuring", /Trying short samples/, () => draw("/", "/", <ShrinkPage />));
+  });
+
+  it("shrink-not-fitting", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: SHRINK_NOW });
+    shellAnswers();
+    engine({
+      "/plan": NOT_FITTING,
+      "/sources": {
+        ...SOURCES,
+        roots: [VIDEOS, { ...PHONE, connected: false }],
+      },
+    });
+    await shot("shrink-not-fitting", /Not enough room on D:/, () => draw("/", "/", <ShrinkPage />));
+  });
+
+  it("shrink-folder", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: SHRINK_NOW });
+    shellAnswers();
+    engine({
+      "/choices": { ...CHOICES, to: "folder", folder: "E:\\Smaller" },
+      "/plan": {
+        ...PLAN,
+        drives: [
+          { ...PLAN.drives[0], comesBack: 0, needs: 0 },
+          { ...PLAN.drives[1], comesBack: 0, needs: 0 },
+          { drive: "E:", size: 4e12, free: 2.9e12, comesBack: 0, needs: 0.92e12, fits: true },
+        ],
+      },
+    });
+    await shot("shrink-folder", "E:\\Smaller", () => draw("/", "/", <ShrinkPage />));
+  });
+
+  it("shrink-loading", async () => {
+    shellAnswers();
+    engine({ "/sources": PENDING });
+    await shot(
+      "shrink-loading",
+      "Smaller videos that look and sound the same.",
+      () => draw("/", "/", <ShrinkPage />),
+      async () => {
+        await screen.findByRole("status", { name: "Loading Shrink" });
+      },
+    );
+  });
+
+  it("shrink-problem", async () => {
+    shellAnswers();
+    engine({
+      "/sources": () =>
         Response.json({ detail: "The records are busy with the nightly backup." }, { status: 503 }),
     });
-    await shot("home-problem", /busy with the nightly backup/, () => draw("/", "/", <HomePage />));
+    await shot("shrink-problem", /busy with the nightly backup/, () =>
+      draw("/", "/", <ShrinkPage />),
+    );
   });
 
   it("engine-failed", async () => {
@@ -275,7 +365,120 @@ describe.runIf(SHOTS)("Every page and its states", () => {
     });
     engine();
     await shot("engine-failed", "Tatami's engine isn't running.", () =>
-      draw("/", "/", <HomePage />),
+      draw("/", "/", <ShrinkPage />),
+    );
+  });
+
+  it("jobs", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: JOBS_NOW });
+    shellAnswers();
+    engine();
+    await shot("jobs", "Saved so far", () => draw("/jobs", "/jobs", <JobsPage />));
+  });
+
+  it("jobs-waiting", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(SHRINK_NOW.getTime() + 10 * 60_000) });
+    shellAnswers();
+    engine({ "/jobs": { ...JOBS, now: WAITING } });
+    await shot("jobs-waiting", /Waiting for the night/, () => draw("/jobs", "/jobs", <JobsPage />));
+  });
+
+  it("jobs-paused", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: JOBS_NOW });
+    shellAnswers();
+    engine({ "/jobs": { ...JOBS, now: PAUSED } });
+    await shot("jobs-paused", "Resume", () => draw("/jobs", "/jobs", <JobsPage />));
+  });
+
+  it("jobs-nothing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: JOBS_NOW });
+    shellAnswers();
+    engine({ "/jobs": NOTHING_RUNNING });
+    await shot("jobs-nothing", "Nothing running", () => draw("/jobs", "/jobs", <JobsPage />));
+  });
+
+  it("jobs-loading", async () => {
+    shellAnswers();
+    engine({ "/jobs": PENDING });
+    await shot(
+      "jobs-loading",
+      "What's running, what's next and what's done.",
+      () => draw("/jobs", "/jobs", <JobsPage />),
+      async () => {
+        await screen.findByRole("status", { name: "Loading Jobs" });
+      },
+    );
+  });
+
+  it("jobs-videos", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: JOBS_NOW });
+    shellAnswers();
+    engine();
+    await shot(
+      "jobs-videos",
+      "Saved so far",
+      () => draw("/jobs", "/jobs", <JobsPage />),
+      async () => {
+        within(await screen.findByRole("region", { name: "Done" }))
+          .getAllByRole("button")[0]
+          ?.click();
+        await screen.findByRole("list", { name: "Its videos" });
+      },
+    );
+  });
+
+  it("jobs-card", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: JOBS_NOW });
+    framesShown();
+    shellAnswers();
+    engine();
+    await shot(
+      "jobs-card",
+      "Saved so far",
+      () => draw("/jobs", "/jobs", <JobsPage />),
+      async () => {
+        within(await screen.findByRole("region", { name: "Done" }))
+          .getAllByRole("button")[0]
+          ?.click();
+        (await screen.findByRole("button", { name: /^Concert 2015\.mkv/ })).click();
+        await screen.findByRole("img", { name: "The after frame" });
+      },
+    );
+  });
+
+  it("jobs-put-back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: JOBS_NOW });
+    framesShown();
+    shellAnswers();
+    engine();
+    await shot(
+      "jobs-put-back",
+      "Saved so far",
+      () => draw("/jobs", "/jobs", <JobsPage />),
+      async () => {
+        within(await screen.findByRole("region", { name: "Done" }))
+          .getAllByRole("button")[0]
+          ?.click();
+        (await screen.findByRole("button", { name: /^Concert 2015\.mkv/ })).click();
+        (await screen.findByRole("button", { name: "Put back the original" })).click();
+        await screen.findByRole("dialog", { name: "Put back the original?" });
+      },
+    );
+  });
+
+  it("jobs-cancel", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: JOBS_NOW });
+    shellAnswers();
+    engine();
+    await shot(
+      "jobs-cancel",
+      "Saved so far",
+      () => draw("/jobs", "/jobs", <JobsPage />),
+      async () => {
+        press(await screen.findByRole("button", { name: "More for this job" }));
+        (await screen.findByRole("menuitem", { name: "Cancel…" })).click();
+        await screen.findByRole("dialog", { name: "Cancel this job?" });
+      },
     );
   });
 
@@ -411,22 +614,7 @@ describe.runIf(SHOTS)("Every page and its states", () => {
     };
     engine({ "/records": damage });
     await shot("damaged-records", "Tatami's records are damaged", () =>
-      draw("/", "/", <HomePage />),
-    );
-  });
-
-  it("card", async () => {
-    shellAnswers();
-    engine();
-    await shot("card", "Concert 2018.mkv", () =>
-      draw(
-        "/",
-        "/",
-        <>
-          <HomePage />
-          <Card />
-        </>,
-      ),
+      draw("/", "/", <ShrinkPage />),
     );
   });
 
@@ -438,7 +626,7 @@ describe.runIf(SHOTS)("Every page and its states", () => {
         "### Added\n\n- Three themes: Sumi, Igusa and Heri, each light and dark.\n- Settings › General has Theme.\n\n### Fixed\n\n- The download bar glides to each figure.",
     });
     engine();
-    await shot("update-ready", "Tatami 0.2.0 is ready", () => draw("/", "/", <HomePage />));
+    await shot("update-ready", "Tatami 0.2.0 is ready", () => draw("/", "/", <ShrinkPage />));
   });
 
   it("notes", async () => {
@@ -452,6 +640,6 @@ describe.runIf(SHOTS)("Every page and its states", () => {
     };
     shellAnswers();
     engine();
-    await shot("notes", "Backed up", () => draw("/", "/", <HomePage />));
+    await shot("notes", "Backed up", () => draw("/", "/", <ShrinkPage />));
   });
 });

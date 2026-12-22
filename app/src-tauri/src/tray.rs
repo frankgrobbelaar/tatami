@@ -3,7 +3,8 @@
 //! the window closes" on, closing the window keeps it there, so the nightly backup
 //! carries on; off, closing the window quits Tatami. What the engine tells of (a backup that
 //! failed, say) comes as a Windows notification while the window is away, and as a note in the
-//! window (the `notice` event) while it's open.
+//! window (the `notice` event) while it's open. While a job runs, the icon's tooltip says how far
+//! it has got, as the window tells it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -19,6 +20,9 @@ use crate::choices;
 
 /// What Windows starts Tatami with at sign-in: wait in the tray, the window hidden.
 pub const IN_TRAY: &str = "--in-tray";
+
+/// The tray icon's name, to find it again for its tooltip.
+const ID: &str = "tatami";
 
 /// Whether closing the window keeps Tatami in the tray: the owner's choice in Settings > General.
 #[derive(Default)]
@@ -45,8 +49,8 @@ pub fn set_up(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Tatami", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Tatami", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
-    let mut tray = TrayIconBuilder::with_id("tatami")
-        .tooltip("Tatami")
+    let mut tray = TrayIconBuilder::with_id(ID)
+        .tooltip(tooltip(None))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -121,6 +125,43 @@ pub fn started_in_tray(args: impl IntoIterator<Item = String>) -> bool {
     args.into_iter().any(|arg| arg == IN_TRAY)
 }
 
+/// The tray's tooltip says how the running job is getting on (the window tells it, as the job's
+/// figures change): "Tatami · 36% · done Fri about 04:10", or "Tatami" with nothing running.
+#[tauri::command]
+pub fn set_tray_tooltip(app: AppHandle, words: Option<String>) -> Result<(), String> {
+    if let Some(tray) = app.tray_by_id(ID) {
+        tray.set_tooltip(Some(tooltip(words.as_deref())))
+            .map_err(|error| format!("Windows didn't take the tray's words ({error})."))?;
+    }
+    Ok(())
+}
+
+/// The most a tray icon's tooltip holds on Windows: 128 UTF-16 units with the closing nought.
+const TOOLTIP_UNITS: usize = 127;
+
+/// "Tatami", then the job's words after a dot, cut to fit the tray with an ellipsis if need be.
+fn tooltip(words: Option<&str>) -> String {
+    let words = words.map(str::trim).filter(|words| !words.is_empty());
+    let Some(words) = words else {
+        return "Tatami".to_string();
+    };
+    let full = format!("Tatami · {words}");
+    if full.encode_utf16().count() <= TOOLTIP_UNITS {
+        return full;
+    }
+    let mut cut = String::new();
+    let mut units = 0;
+    for character in full.chars() {
+        // Room is kept for the ellipsis, one unit.
+        if units + character.len_utf16() > TOOLTIP_UNITS - 1 {
+            break;
+        }
+        units += character.len_utf16();
+        cut.push(character);
+    }
+    format!("{}…", cut.trim_end())
+}
+
 /// Whether Tatami starts with Windows, in the tray.
 #[tauri::command]
 pub fn start_with_windows(app: AppHandle) -> Result<bool, String> {
@@ -181,6 +222,29 @@ mod tests {
     fn tatami_waits_in_the_tray_only_when_windows_started_it() {
         assert!(started_in_tray(["tatami.exe".into(), IN_TRAY.into()]));
         assert!(!started_in_tray(["tatami.exe".into()]));
+    }
+
+    #[test]
+    fn the_tooltip_says_how_the_running_job_is_getting_on() {
+        assert_eq!(tooltip(None), "Tatami");
+        assert_eq!(tooltip(Some("  ")), "Tatami");
+        assert_eq!(
+            tooltip(Some("36% · done Fri about 04:10")),
+            "Tatami · 36% · done Fri about 04:10"
+        );
+        assert_eq!(tooltip(Some("paused at 36%")), "Tatami · paused at 36%");
+    }
+
+    #[test]
+    fn a_long_tooltip_is_cut_to_what_the_tray_holds() {
+        let long = format!(
+            "36% · waiting for {}",
+            "F:\\Recordings\\Holidays ".repeat(10)
+        );
+        let tip = tooltip(Some(&long));
+        assert!(tip.encode_utf16().count() <= TOOLTIP_UNITS);
+        assert!(tip.starts_with("Tatami · 36% · waiting for F:\\Recordings"));
+        assert!(tip.ends_with('…'));
     }
 
     #[test]

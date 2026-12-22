@@ -3,9 +3,10 @@ import { HashRouter, Route, Routes } from "react-router";
 import { ScreenError } from "@/components/screen-error";
 import { AppShell } from "@/components/shell/app-shell";
 import { UpdateCard } from "@/components/shell/update-card";
-import { HomePage } from "@/features/home/home-page";
+import { JobsPage } from "@/features/jobs/jobs-page";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { SetupPage } from "@/features/setup/setup-page";
+import { ShrinkPage } from "@/features/shrink/shrink-page";
 import { EngineProvider } from "@/lib/engine";
 
 const queryClient = new QueryClient();
@@ -25,7 +26,8 @@ export function App() {
               }
             />
             <Route element={<AppShell />}>
-              <Route index element={<HomePage />} />
+              <Route index element={<ShrinkPage />} />
+              <Route path="/jobs" element={<JobsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/settings/:section" element={<SettingsPage />} />
             </Route>

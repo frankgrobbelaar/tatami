@@ -9,6 +9,23 @@ Tatami shows these notes when it offers the update.
 ## Unreleased
 
 ### Added
+- Shrink, Tatami's first page. Add folders from any drive, or single videos, and tick what to
+  shrink: all, none, or only what's worth it. A video that's already small is left alone and says
+  why. Then choose where the smaller copies go: in place of the originals (kept 7 days, or deleted
+  once checked) or in a new folder. Quality, format, and sound and subtitles are a click away.
+- Before anything starts, Shrink says what it comes to, measured on this PC: the size now and after,
+  the hours of work, the room on each drive, and when Start tonight or Start now would be done.
+  While it's still measuring it says so, and shows no figure it hasn't measured. A drive without
+  the room says so.
+- Jobs shows the job running now, when it'll be done and how sure that is, and how far it has got
+  by work, never by videos. It shows the video it's on, step by step, with Pause, Resume and
+  Cancel, which asks first. A job for tonight shows its nights, a block for each video. What's
+  next and what's done are listed with what's been saved so far, and any job opens its videos.
+- A finished video's card shows the same moment before and after, with a line to drag or move with
+  the arrow keys. It also has what the copy scored, the sizes, the checks it passed, Show in folder,
+  and Put back the original, which asks first.
+- The running job's progress shows on Jobs in the rail, on Tatami's taskbar button and in the
+  tray's tooltip.
 - Shrinking, the heart of Tatami: a video made smaller on your graphics card, or the processor,
   without losing anything you'd see. Tatami measures the smallest copy that still looks the same at
   the video's worst moment, makes it a few minutes at a time, and checks it before it takes the

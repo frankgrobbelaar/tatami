@@ -177,13 +177,19 @@ Built so far, in `app/src/components/`:
 | --- | --- |
 | `ui/button.tsx` | Every button, a pill. Variants `primary` (the accent), `secondary` (a field), `ghost` (words alone); sizes `md` (44 px) and `sm` (34 px); `asChild` to style a link |
 | `ui/dialog.tsx` | A card over the page, below the title bar, the page dimming behind it under the scrim; `DialogHeader` (its name, a line under it, its round cross), `DialogBody`, `DialogFooter` (below a rule) |
-| `ui/menu.tsx` | A row's "More" menu (⋮): what it can do, listed beside it in a card |
+| `ui/menu.tsx` | A row's "More" menu (⋮): what it can do, listed beside it in a card. `Menu` opens the same card from any button (Add's Folders… and Videos…); `MenuChoices` and `MenuChoice` make it one choice from a few, each with what it does under its name and a tick by the one chosen (Shrink's Quality, Format, and Sound and subtitles) |
 | `ui/segmented.tsx` | One choice from a few, side by side in a well, the chosen one raised (Same as Windows, Light or Dark). A choice this PC can't have is `disabled`, and the row's note, its `describedBy`, says why |
 | `ui/native-select.tsx` | One choice from a list, a pill in the field colour with its chevron ("10%", "Looks the same"): Windows' own select, so its keyboard and list are the usual ones. `className` is the pill's (its type); the rest, options too, the select's |
 | `ui/switch.tsx`, `toggle.tsx` | On or off: the switch (40 × 22), and a row with its name, what it does and its switch at the end (`disabled` till what it shows has come) |
 | `ui/input.tsx` | A text field |
 | `panel.tsx` | **Every panel**: `Panel`, a `<section>` (its props) in the theme's panel colour, edge, corners and shadow, which in Heri is the band along its top. Settings' and Setup's panels are built on it |
-| `progress-bar.tsx` | **Every bar of progress**: `ProgressBar` with `value` (0 to 100), `label` (what's getting on, for screen readers) and `className` (6 px tall; a job's is `h-2.5`, 10 px). Its fill slides inside its track and glides to each figure, never ahead; in Igusa it's woven rush. Setup's download bar is one |
+| `progress-bar.tsx` | **Every bar of progress**: `ProgressBar` with `value` (0 to 100), `label` (what's getting on, for screen readers), `className` (6 px tall; a job's is `h-2.5`, 10 px) and `working` (a sliver at the fill's leading edge breathes while the work goes on there). Its fill slides inside its track and glides to each figure, never ahead, and tells screen readers the figure in whole percents, rounded down; in Igusa it's woven rush. Setup's download bar, the running job's and its video's are each one |
+| `room-bar.tsx` | **A drive's room**: `RoomBar` with the drive's `size`, `free`, what a job gives back (`comesBack`, the fill at half strength) and `needs` (hatched past what's used); `RoomLegend` names the two. Its parts glide on transform alone. Shrink's Room on each drive |
+| `nights.tsx` | **A tonight job's nights**: `Nights` with the job's `nights` and the night's hours. One row a night, each video a block as long as it takes (done solid, the one now with its own fill, the rest dotted), the hours along the top, a line where it is now and the accent's line where it ends |
+| `compare.tsx` | **Before and after**: `Compare` with the two pictures, their names (`beforeLabel`, `afterLabel`) and a `caption`. A line between them, dragged with the pointer, or moved from the keyboard on its handle (a slider: arrows by 5, Shift by 10, Page Up and Down by 20, Home and End) |
+| `tick-box.tsx` | A tick's look: `TickBox` with `tick` (`all`, `some` or `none`). What it ticks is the row around it, a button with `role="checkbox"` and `aria-checked` (`mixed` for some) |
+| `tag.tsx` | A word on a row in a dashed pill: why a video is left alone, a drive not connected |
+| `arrow.tsx` | The arrow between two things ("2.4 TB → 0.9 TB", "D:\\Videos → replace the originals"), drawn as an icon as the themes' fonts have none, read as "to" |
 | `status-mark.tsx` | **A status by its shape**: `StatusMark` with `status` (`done`, the stamped square, Sumi's seal; `working`, pulsing; `planned`, dotted; `problem`, hatched) and `className`. Hidden from screen readers: the words beside it say what it is |
 | `theme-picker.tsx` | The three themes as cards with their swatches, `value` and `onChange` (Settings › General). The one part that shows a theme other than the one worn |
 | `this-pc.tsx` | **This PC**, for Setup's last step and Settings › This PC alike: `PcRows`, a row for each way this PC can shrink a video (works, works slowly, not on this card, didn't start with what it said, not tested yet), with an hour of 1080p's time here and what it's measured on, then the makers looked for; `PcTesting`, a test under way on the shared bar; `cardWork`, whether a card here makes HEVC 10-bit and AV1, for the rows that follow it (Settings › Shrinking) |
@@ -191,7 +197,7 @@ Built so far, in `app/src/components/`:
 | `skeleton.tsx` | Shapes standing in for what's loading, the size and place of what comes |
 | `problem.tsx` | **Every problem said**: `Problem`, a paragraph (its props: `role="alert"` where it appears after something was asked) after a problem's hatched mark, beside its first line, its words in the text's own colour |
 | `engine-problem.tsx`, `screen-error.tsx` | A screen whose data didn't come, and one that failed to draw: a panel with the problem, what happened and a way on |
-| `shell/` | The title bar and the rail in the theme's chrome (the rail ribbed in Igusa, Heri's band down it, Settings at its foot), the update card and the notes at the window's foot (offline, what the engine tells of) around every screen |
+| `shell/` | The title bar and the rail in the theme's chrome (the rail ribbed in Igusa, Heri's band down it, Shrink and Jobs, Settings at its foot, the running job's percentage on Jobs' tile), the update card and the notes at the window's foot (offline, what the engine tells of) around every screen; and the running job outside the window, its bar on the taskbar button (paused when it is) and its words in the tray's tooltip (`progress-outside.tsx`) |
 | `tatami-logo.tsx` | The mark: a four-and-a-half-mat room seen from above, its half mat stamped in the theme's accent like a seal |
 
 New primitives start from shadcn/ui (accessible, built on Radix) and are restyled to the tokens;
@@ -207,8 +213,18 @@ see [stack/tailwind.md](stack/tailwind.md).
 - **Before it starts**: Shrink shows what will happen (the size now and after, the time on this
   PC, the room on each drive) with one primary action, Start tonight or Start now. A choice that
   doesn't fit says so before it starts, and offers what fits.
-- **More about one thing** (a video in a job): a card over the page, closed by Escape, its cross or
-  a click beside it (see [app/AGENTS.md](../app/AGENTS.md)).
+- **A tree to tick** (Shrink's From): a row a folder or video, the whole row its tick (all, some or
+  none), a folder's chevron opening it as it's asked for (`GET /tree`), a root's ⋮ to take it off.
+  Its counts sit at the row's end: a folder's videos and size when it's ticked whole or not at
+  all, "249 of 272" and the ticked size when part. A video left alone is faint, can't be ticked,
+  and says why in a tag. The list scrolls in its place, and All, None and Worth it head it.
+- **The nights** (a tonight job, `nights.tsx`): the plan as the work it is, a block a video, so
+  the owner sees where the job is, what's left and when it ends, and a block grows or a night
+  fills as the times measured come in.
+- **More about one thing** (a job's videos, a video in a job): a card over the page, closed by
+  Escape, its cross or a click beside it (see [app/AGENTS.md](../app/AGENTS.md)). A finished
+  video's card shows the same moment before and after (`compare.tsx`), what it scored, the sizes
+  and the checks, with Put back the original, which asks first.
 - **The small things**: a drive unplugged, not enough space, a video open in another program, a
   crash, a failed job, a name already taken, offline, a video left alone. Each message names the
   problem, says what Tatami already did, and offers the next step.

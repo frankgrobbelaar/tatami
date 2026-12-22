@@ -4,7 +4,7 @@ import { useHealth, usePc, useSettings, useTools } from "@/lib/engine";
 import { PcStep } from "./pc-step";
 import { ToolsStep, useToolsReady } from "./tools-step";
 
-/** First run: the tools Tatami needs, fetched once; then this PC, tested; and then Home. */
+/** First run: the tools Tatami needs, fetched once; then this PC, tested; and then Shrink. */
 export function SetupPage() {
   // Everything the steps show, so one place can say when the engine couldn't give it.
   const queries = [useHealth(), useSettings(), useTools(), usePc()];

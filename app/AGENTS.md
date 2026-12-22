@@ -6,11 +6,13 @@ and [../CLAUDE.md](../CLAUDE.md).
 
 ## Where it stands
 
-The UI is the window's frame and its infrastructure, ready for Tatami's screens: the title bar and
-the nav rail (Home and Settings), Setup's Tools step and its last, This PC, tested there, Home
-saying honestly that Tatami is being built, Settings (General, Shrinking, This PC, Your data and
-About, with the updates), the update card, the notes at the window's foot, and the way back from
-damaged records. Tatami's own screens come from its design canvas.
+The window's frame and Tatami's screens: the title bar and the nav rail (Shrink, Jobs with the
+running job's percentage, Settings), Shrink (what to shrink, where the copies go, the choices,
+and what it comes to before it starts), Jobs (the job now, its nights, what's next and done, a
+job's videos and a finished video's card), Setup's Tools step and its last, This PC, tested
+there, Settings (General, Shrinking, This PC, Your data and About, with the updates), the update
+card, the notes at the window's foot, the running job on the taskbar button and in the tray's
+tooltip, and the way back from damaged records.
 
 ## Build to the design
 
@@ -66,7 +68,7 @@ damaged records. Tatami's own screens come from its design canvas.
   `features/settings/panel.tsx` (`Section`, `Rows`, `Row`).
 - While Tatami's records are damaged, the way back (`features/records/`) stands in for every page
   (`components/shell/app-shell.tsx`): the engine answers nothing else.
-- Until setup is done, Home leads to it (`features/setup/`); its Tools step fetches what the
+- Until setup is done, Shrink leads to it (`features/setup/`); its Tools step fetches what the
   engine's downloads list marks `setup`, then its last step tests this PC (POST /pc/test) and
   shows what it found as Settings › This PC does (`components/this-pc.tsx`), and Finish saves
   `setUp`.
@@ -79,7 +81,7 @@ damaged records. Tatami's own screens come from its design canvas.
 
 | What | Where |
 | --- | --- |
-| A screen and its parts | `src/features/<area>/` (`home/`, `settings/`, `setup/`, …) |
+| A screen and its parts | `src/features/<area>/` (`shrink/`, `jobs/`, `settings/`, `setup/`, …) |
 | Shared primitives (buttons, switches, dialogs…) | `src/components/ui/` |
 | The window frame (title bar, nav rail, update card, the notes at its foot) | `src/components/shell/` |
 | Talking to the engine and the shell | `src/lib/engine.tsx`, `src/lib/updates.ts` |

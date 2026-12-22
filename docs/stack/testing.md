@@ -56,7 +56,7 @@ The family's patterns, from Kura's and Mado's tests:
   `findByText(...)` for what appears later. Avoid test IDs and implementation details.
 - Mock Tauri at the module edge: `vi.mock("@tauri-apps/api/core", ...)` and
   `vi.mock("@tauri-apps/api/event", ...)`; stub `fetch` with `vi.stubGlobal` for engine answers.
-  `home-page.test.tsx` shows both.
+  `shrink-page.test.tsx` shows both, with made-up data from `src/test/shrinking.ts`.
 - Render with a fresh `QueryClient` (retries off) per test.
 - `utils.test.ts` reads `tokens.css` to check `cn()` knows every size and radius; Vitest is told
   to load that one CSS file (`test.css.include`).

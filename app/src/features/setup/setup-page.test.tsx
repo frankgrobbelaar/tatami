@@ -72,7 +72,7 @@ function renderSetup(engine: EngineStatus = READY) {
         <MemoryRouter initialEntries={["/setup"]}>
           <Routes>
             <Route path="/setup" element={<SetupPage />} />
-            <Route path="/" element={<p>Home</p>} />
+            <Route path="/" element={<p>Shrink</p>} />
           </Routes>
         </MemoryRouter>
       </EngineProvider>
@@ -177,7 +177,7 @@ describe("SetupPage", () => {
     await waitFor(() => expect(finish).toBeEnabled());
     finish.click();
 
-    expect(await screen.findByText("Home")).toBeInTheDocument();
+    expect(await screen.findByText("Shrink")).toBeInTheDocument();
     const [[, put]] = sent(fetch, "PUT", "/settings") as [[unknown, RequestInit]];
     expect(JSON.parse(String(put.body))).toEqual({ ...SETTINGS, setUp: true });
     expect(sent(fetch, "POST", "/pc/test")).toHaveLength(0); // already timed
