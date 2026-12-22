@@ -1,12 +1,26 @@
 # Tatami's screens
 
-Snapshots of Tatami's design canvases, as plain pages, made by
-[scripts/design-snapshot.mjs](../../scripts/design-snapshot.mjs). The canvases are the source of
-truth (they are the owner's, and private; these snapshots are the shared copy).
+These are snapshots of Tatami's design canvases, saved as plain pages by
+[scripts/design-snapshot.mjs](../../scripts/design-snapshot.mjs). The canvases themselves are the
+source of truth. They're the owner's and private; these snapshots are the shared copy.
 
-The first canvas, three looks for Tatami for the owner to choose from, is being drawn; its pages
-arrive here with it.
+[Tatami Looks](https://claude.ai/artifact/7fs9VCPKfinLowoh4nPenq) shows three looks for Tatami:
+Sumi, Igusa and Heri. The owner chose to have all three as themes, with Sumi as the default
+(2026-12-22). Each look is drawn on these screens:
+- Shrink;
+- Jobs;
+- a video's card (a finished video, before and after);
+- Settings (its General section has the theme choice);
+- Shrink again, in light.
 
-To refresh a canvas's pages, read it with Claude's Artifact tool (which saves it as a folder
+The canvas has two pages. On the first, the Main board ([looks.html](looks.html)) sets the three
+looks side by side with their colours and type, and the record of the choice. Under it, each look
+has its own row of boards ([looks/](looks/), such as `Sumi-Shrink.html`). The second page, "Shared
+screens", has each screen once (`Shrink.html`, `Jobs.html`, `FileCard.html`, `Settings.html`),
+drawn in Sumi; on the canvas, Tweaks switch it to any look, in light or dark.
+
+Every name on the boards is made up. The only real name is the graphics card in Settings › This PC.
+
+To refresh a canvas's pages, read the canvas with Claude's Artifact tool (it saves it as a folder
 holding `project/canvas.json`), then run `node scripts/design-snapshot.mjs --<canvas> <folder>`.
 Never edit the pages by hand.

@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 // Tatami's canvases by name, each added here as it's drawn.
-const CANVASES = {};
+const CANVASES = {
+  looks: "https://claude.ai/artifact/7fs9VCPKfinLowoh4nPenq",
+};
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "docs", "design");
 const today = new Date().toISOString().slice(0, 10);
 

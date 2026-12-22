@@ -221,7 +221,9 @@ Everything decided so far. Don't ask again; change only with the owner.
   - **Heri** 縁, the border: ink ground #0e0e12, panels #15151b with a #3d3170 band along their top
     and down the rail, a wisteria accent #b9a3ff; light, ground #f2f1f6, panels #ffffff with a
     #cfc4f4 band, wisteria #5a3ec8. Red Hat Display, Text and Mono; panels 10 px, crisp.
-  - The other values are on the canvas. Until the themes are built, Kura's Cinema tokens stand in.
+  - The other values are on the canvas, and its snapshot is in
+    [docs/design/looks.html](docs/design/looks.html). Until the themes are built, Kura's Cinema
+    tokens stand in.
 - **Smooth, clean motion.** The owner, 2026-12-22: "Remember nice clean smooth motions is
   important as well". Motion explains what happened and never makes you wait:
   - 120 ms for hover and press, 200 ms for toggles, 320 ms for panels and cards, 600 to 900 ms for
@@ -321,8 +323,9 @@ Everything decided so far. Don't ask again; change only with the owner.
 ## What's next
 
 1. The themes: Sumi, Igusa and Heri as tokens, Sumi the default, with the Theme choice in
-   Settings › General; the Tatami Looks canvas's snapshot in `docs/design/`; then every screen drawn
-   in them.
+   Settings › General; then every screen built to the canvas in them. (The mark, the downloads page
+   in Sumi, the README's tour of the designed screens and the canvas's snapshot in `docs/design/`
+   are done.)
 2. Tatami 1.0: Setup's PC check (each encoder tested and timed on the PC); Shrink (the tree, To,
    the choices and the numbers, Start now or tonight); the VMAF search, the shrink in pieces and
    every check; replacing, or saving to a new folder, with quarantine and Put back; Jobs with the
