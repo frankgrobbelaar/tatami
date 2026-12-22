@@ -340,12 +340,14 @@ Everything decided so far. Don't ask again; change only with the owner.
 2. Tatami 0.1.0: done (Setup's PC check, Shrink, the VMAF search, the shrink in pieces and every
    check, replacing or saving to a new folder with quarantine and Put back, Jobs with the
    timeline, and Settings for what's PC-wide), released 2026-12-22.
-3. Next, as the owner orders them: the README's pictures taken from the app's own screens
-   (`scripts/readme-pictures.mjs` has them waiting on `readme-screens.test.tsx`); the jobs
-   history in Settings › Your data (`historyDays` and Clear, which the engine has); ffmpeg listed
-   in the third-party notices as downloaded, never shipped, with its licence kept beside it (as
-   Mado's); why the finish moved and last night's score (`why`, `lastNight`, null for now); and
-   the time left checked against a long real job.
+3. Tatami 0.2.0 (the owner, 2026-12-22: "it does not have to be 1.0.0 but a minor release"):
+   Settings › Your data's Finished jobs (kept forever, 90, 30 or 7 days, and Clear), with what
+   forgotten jobs saved still in Saved so far; ffmpeg in the third-party notices as downloaded,
+   its licence (LGPL 3.0 or later: BtbN builds with version 3) kept beside it; the README's
+   pictures from the app's own screens; Jobs' Next and Done at the same width; times reckoned
+   from the owner's first real job (480p episodes: smaller pictures gain only the square root of
+   their pixels on the card, and the time left trusts a job's first few videos); why the finish
+   moved and last night's score; a finished video's card opening at its worst moment.
 4. Later, if the owner wants them: keeping only chosen languages (Whisper naming unlabelled
    tracks), and Dolby Vision and HDR10+.
 

@@ -30,9 +30,9 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 
-/** The job as the README tells of it. Why its finish moved and how last night's time came out
- * are left out (null) till the engine tells them. */
-const README_JOBS: Jobs = { ...JOBS, now: { ...NOW, why: null, lastNight: null } };
+/** The job as the README tells of it, with how last night's time came out ("said 8 h 00, took
+ * 7 h 52"); its finish hasn't moved, so there's no word on why. */
+const README_JOBS: Jobs = { ...JOBS, now: { ...NOW, why: null } };
 
 describe.runIf(SHOTS)("The README's screens", () => {
   afterEach(() => {
