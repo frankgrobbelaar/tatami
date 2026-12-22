@@ -22,9 +22,11 @@ copy, and what "done" means.
 
 ## The rules that matter most
 
-1. **One branch.** Work on `main`; commit and push once every check passes. No branches, worktrees
-   or PRs unless the owner asks. Tagging a release is the owner's call, except while Tatami 1.0 is
-   built: then Claude releases each tested piece as a minor version (CLAUDE.md, Delivery).
+1. **One branch.** Work on `main`; commit and push once every check passes. No PRs, and no branch
+   ever pushed: a piece built beside another may use a worktree on a local branch, landing on
+   `main` by rebase and `git push origin HEAD:main` (CLAUDE.md, Ground rules). Tagging a release
+   is the owner's call, except while Tatami 1.0 is built: then Claude releases each tested piece
+   as a minor version (CLAUDE.md, Delivery).
 2. **The look is the owner's.** Build screens to their boards in `docs/design/` with the tokens in
    `app/src/styles/tokens.css`: three themes, Sumi the default, each in dark and light, so every
    screen is checked in all six. Never add or change a colour, size or font unasked.

@@ -16,10 +16,15 @@ themes, Sumi the default (under Design). Next: [What's next](#whats-next).
 
 ## Ground rules
 
-- **One branch.** Work on `main` in `C:\GitHub\tatami`, the repo's only branch (the owner,
-  2026-12-22: "Make sure to only have the main branch for the repo"). No feature branches,
-  worktrees or PRs unless the owner asks. Commit and push to `main` once every check passes. If
-  another session is working at the same time, stage only your own files (never `git add -A`).
+- **One branch.** Work on `main` in `C:\GitHub\tatami`, the repo's only branch on GitHub (the
+  owner, 2026-12-22: "Make sure to only have the main branch for the repo"). No PRs, and no branch
+  ever pushed. Commit and push to `main` once every check passes. If another session is working at
+  the same time, stage only your own files (never `git add -A`).
+- **Worktrees to share the work** (the owner, 2026-12-22: "If you want use another worktree to help
+  with the workload"), as Mado does: a piece built beside another gets a worktree next to the repo
+  (`C:\GitHub\tatami-<piece>`) on a local branch, rebases onto `origin/main` and lands with
+  `git push origin HEAD:main`, never pushing its branch. Remove the worktree and its branch once
+  it has landed.
 - **Never change the look unasked.** Tatami's three themes (Sumi, Igusa and Heri, under Design)
   come from its design canvas: their colours, type, shapes and motion live in
   [app/src/styles/tokens.css](app/src/styles/tokens.css) and change only with the owner.
