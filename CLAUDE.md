@@ -24,6 +24,11 @@ themes, Sumi the default (under Design). Next: [What's next](#whats-next).
   come from its design canvas: their colours, type, shapes and motion live in
   [app/src/styles/tokens.css](app/src/styles/tokens.css) and change only with the owner. Until
   they're built there, the app wears Kura's Cinema tokens as a stand-in.
+- **The family's guidelines.** Tatami follows the development and design guidelines that Kura,
+  Maku and Mado follow. The owner, 2026-12-22: "follow the development and design guidelines from
+  the other projects in here as well". They're in [AGENTS.md](AGENTS.md), each area's AGENTS.md,
+  [docs/development.md](docs/development.md), [docs/conventions.md](docs/conventions.md) and
+  [docs/design.md](docs/design.md), kept up with what the siblings learn.
 - **Nothing changes unasked.** Tatami shrinks only the videos the owner ticked, to the place they
   chose. A copy replaces its original only after it has passed every check; the original then
   goes to quarantine for 7 days (or is deleted, if the owner chose that), and Jobs puts it back
@@ -217,11 +222,18 @@ Everything decided so far. Don't ask again; change only with the owner.
     and down the rail, a wisteria accent #b9a3ff; light, ground #f2f1f6, panels #ffffff with a
     #cfc4f4 band, wisteria #5a3ec8. Red Hat Display, Text and Mono; panels 10 px, crisp.
   - The other values are on the canvas. Until the themes are built, Kura's Cinema tokens stand in.
-- Kura's rules carry over: motion that explains (120 ms hover and press, 200 ms toggles, 320 ms
-  panels, one curve `cubic-bezier(.2,.8,.2,1)`, none when Windows' animation effects are off),
-  status by shape first, light and dark designed together (as Windows is, or chosen in Settings ›
-  General), everything reachable from the keyboard, only the page scrolls, and the app's words name
-  no product ("media server apps").
+- **Smooth, clean motion.** The owner, 2026-12-22: "Remember nice clean smooth motions is
+  important as well". Motion explains what happened and never makes you wait:
+  - 120 ms for hover and press, 200 ms for toggles, 320 ms for panels and cards, 600 to 900 ms for
+    charts and bars.
+  - One curve throughout: `cubic-bezier(.2,.8,.2,1)`.
+  - Only transform and opacity animate, so nothing stutters.
+  - Progress glides to each new figure ffmpeg reports, never ahead of it. A changed theme fades in
+    as one.
+  - No motion at all when Windows' animation effects are off.
+- Kura's other rules carry over: status by shape first, light and dark designed together (as
+  Windows is, or chosen in Settings › General), everything reachable from the keyboard, only the
+  page scrolls, and the app's words name no product ("media server apps").
 
 **Architecture**
 - Kura's: a Tauri 2 shell, React + Tailwind + shadcn/ui (restyled to the tokens) UI, and a Python
@@ -272,6 +284,11 @@ Everything decided so far. Don't ask again; change only with the owner.
   act on. `scripts/release.mjs` picks the version, moves CHANGELOG.md's "Unreleased" entries under
   it, commits and tags; it and the release workflow refuse a version that isn't newer than the
   last.
+- Releasing while the owner is away (2026-12-22). The owner said: "I will be AFK so you will
+  follow the development & designs, develop, review & test to make sure everything works. You can
+  commit & push, release as you like to main."
+  - While building Tatami 1.0, Claude releases each tested piece as a minor version.
+  - Otherwise the owner releases.
 - The owner releases from GitHub's site (Actions › Release › Run workflow), as for Kura, Maku and
   Mado: on `main` it checks CI passed, runs `release.mjs`, builds and checks the installer, then
   pushes the release commit and tag together and publishes the release with its notes,

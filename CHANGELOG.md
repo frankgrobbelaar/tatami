@@ -14,3 +14,6 @@ Tatami shows these notes when it offers the update.
   with Windows, keeping Tatami running when its window closes, updates, nightly backups you can
   restore, and an export of your data; and records damaged past use are offered the newest backup
   that opens.
+- Tatami's own mark: a four-and-a-half-mat room seen from above, with its half mat stamped in
+  vermilion like a seal. It's Tatami's icon, it's in the window, and it's on the downloads page,
+  which now wears Sumi, Tatami's default look: warm ink with a vermilion seal.

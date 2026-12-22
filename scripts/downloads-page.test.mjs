@@ -55,6 +55,7 @@ describe("downloads page", () => {
 
     assert.match(page, /What your PC needs<\/h2>/);
     assert.match(page, /<th scope="row">Tatami<\/th><td>Windows 10 or 11, 64-bit, and 8 GB of memory<\/td>/);
+    assert.match(page, /<th scope="row">Shrinking<\/th><td>Any PC: without a graphics card that can, the processor does it, more slowly<\/td>/);
     assert.match(page, /the installer lists everything Tatami downloads/);
   });
 

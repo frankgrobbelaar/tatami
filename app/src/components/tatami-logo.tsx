@@ -1,14 +1,15 @@
-/** Tatami's mark for now: the mats of a four-and-a-half-mat room, four turning round a half mat.
- * Its own mark comes with Tatami's look, from the design canvas. */
-export function TatamiLogo({ size = 22 }: { size?: number }) {
+/** Tatami's mark: a four-and-a-half-mat room seen from above, four mats turning round the half mat
+ * at its centre, stamped in the theme's accent like a seal. In the window it takes the theme's
+ * colours, as the design canvas draws it; the app's icon (app/src-tauri/icons/tatami.svg) is Sumi's,
+ * the default theme's, on a tile of its own. */
+export function TatamiLogo({ size = 18 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="1" y="1" width="22" height="22" rx="7" className="fill-accent" />
-      <rect x="5.4" y="5.4" width="8.53" height="3.87" rx="0.9" className="fill-on-accent" />
-      <rect x="14.73" y="5.4" width="3.87" height="8.53" rx="0.9" className="fill-on-accent" />
-      <rect x="10.07" y="14.73" width="8.53" height="3.87" rx="0.9" className="fill-on-accent" />
-      <rect x="5.4" y="10.07" width="3.87" height="8.53" rx="0.9" className="fill-on-accent" />
-      <rect x="10.07" y="10.07" width="3.87" height="3.87" rx="0.9" className="fill-on-accent" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <g className="stroke-fg" strokeWidth="1.7">
+        <rect x="2" y="2" width="20" height="20" rx="3" />
+        <path d="M2 8.67H15.33M15.33 2V15.33M8.67 15.33H22M8.67 8.67V22" />
+      </g>
+      <rect x="8.67" y="8.67" width="6.66" height="6.66" className="fill-accent" />
     </svg>
   );
 }
