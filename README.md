@@ -19,14 +19,14 @@ the night so your PC is yours by day. Nothing is uploaded, and nothing changes u
   <br>
   <sub>Free and open source · No account · Windows 10 and 11</sub>
   <br>
-  <sub><b>Coming soon.</b> Tatami is being built, and its first version is on its way.</sub>
+  <sub><b>Early days.</b> Tatami shrinks videos on your graphics card or processor, checks every copy before it takes its original's place, and can work through the night.</sub>
   <br>
   <br>
 </p>
 
 ![Shrink: the folders and videos to shrink on the left, where they go on the right, and what it saves and takes underneath](docs/readme/shrink.png)
 
-<p align="center"><sub>Tatami's screens as designed, in Sumi, its default theme. The app is being built to them.</sub></p>
+<p align="center"><sub>Tatami's screens as designed, in Sumi, its default theme, with made-up videos.</sub></p>
 
 ## Space back, nothing lost
 

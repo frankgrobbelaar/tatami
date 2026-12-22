@@ -7,12 +7,17 @@ never commercial, no sign-in. The code is shared under the MIT licence: anyone m
 the repo takes no contributions. It's the sibling of Kura (an anime library), Maku (TV series and
 films) and Mado (pictures), and stands on their foundations.
 
-**Where it stands (2026-12-22):** scoped with the owner, named, and the repo set up from Mado's
-first commit: CI, the installer, the updater, the release workflow and the downloads page; the
-window with its engine and token, Setup fetching ffmpeg, Settings (light or dark, Start with
-Windows, updates, nightly backups and restoring one, the export), and records damaged past use.
-Nothing of the shrinking yet. The look is chosen: all three drawn on the Tatami Looks canvas, as
-themes, Sumi the default (under Design). Next: [What's next](#whats-next).
+**Where it stands (2026-12-22):** Tatami 0.1.0, the first release, went out on 2026-12-22,
+built in a day from Mado's first commit, with Mado's worker and Kura's queue ported. It has Setup
+fetching ffmpeg and testing this PC; Shrink (sources ticked at any depth, where the copies go, the
+choices, and the plan measured on this PC in the background); shrinking (the VMAF quality search,
+the copy made in pieces, every check, and the journaled swap with quarantine and Put back); Jobs
+(now or tonight, pause, resume, cancel, Run again, the bar by work, the time left and the finish,
+the nights' timeline, and waits for drives, room and files held open, with recovery); a finished
+video's card with before and after; Settings (General with the three themes, Shrinking, This PC,
+Your data, About); and the tray, the taskbar's progress and notifications. It was tested end to
+end in the real app on made-up videos. CHANGELOG.md has every release since. Next:
+[What's next](#whats-next).
 
 ## Ground rules
 
@@ -331,12 +336,16 @@ Everything decided so far. Don't ask again; change only with the owner.
    the default, the Theme choice in Settings › General, the window opening in it; the mark, the
    downloads page in Sumi, the README's tour of the designed screens and the canvas's snapshot in
    `docs/design/`). Every screen from here is built to the canvas in them.
-2. Tatami 1.0: Setup's PC check (each encoder tested and timed on the PC); Shrink (the tree, To,
-   the choices and the numbers, Start now or tonight); the VMAF search, the shrink in pieces and
-   every check; replacing, or saving to a new folder, with quarantine and Put back; Jobs with the
-   timeline and its kept score; Settings for what's PC-wide (the graphics card or the processor,
-   the night's hours, low priority, the least saving worth it, how long originals are kept).
-3. Later, if the owner wants them: keeping only chosen languages (Whisper naming unlabelled
+2. Tatami 0.1.0: done (Setup's PC check, Shrink, the VMAF search, the shrink in pieces and every
+   check, replacing or saving to a new folder with quarantine and Put back, Jobs with the
+   timeline, and Settings for what's PC-wide), released 2026-12-22.
+3. Next, as the owner orders them: the README's pictures taken from the app's own screens
+   (`scripts/readme-pictures.mjs` has them waiting on `readme-screens.test.tsx`); the jobs
+   history in Settings › Your data (`historyDays` and Clear, which the engine has); ffmpeg listed
+   in the third-party notices as downloaded, never shipped, with its licence kept beside it (as
+   Mado's); why the finish moved and last night's score (`why`, `lastNight`, null for now); and
+   the time left checked against a long real job.
+4. Later, if the owner wants them: keeping only chosen languages (Whisper naming unlabelled
    tracks), and Dolby Vision and HDR10+.
 
 Build each screen to its board in [docs/design/](docs/design/), with its empty, error and recovery
