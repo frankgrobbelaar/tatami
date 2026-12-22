@@ -8,6 +8,8 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-22
+
 ### Added
 - Shrink, Tatami's first page. Add folders from any drive, or single videos, and tick what to
   shrink: all, none, or only what's worth it. A video that's already small is left alone and says
