@@ -1,0 +1,105 @@
+# Checks every push to main: the engine (Python), the app (TypeScript and Rust), and the engine as
+# the installer bundles it, with the licence check a release makes.
+# The same commands run locally; see docs/development.md and docs/stack/github-actions.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: Engine
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: engine/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff format --check
+      - run: uv run ruff check
+      - run: uv run pyright
+      - run: uv run pytest
+
+  app:
+    name: App
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+          cache: true
+          cache_dependency_path: app/pnpm-lock.yaml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: node --test "scripts/*.test.mjs" # the release and downloads-page scripts
+        working-directory: .
+      - run: pnpm build # the shell embeds the built UI, so Rust needs it
+
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt; rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app/src-tauri
+      - run: cargo fmt --check
+        working-directory: app/src-tauri
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: app/src-tauri
+      - run: cargo test --locked
+        working-directory: app/src-tauri
+
+  bundle:
+    name: Bundle
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: engine/uv.lock
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+          cache: true
+          cache_dependency_path: app/pnpm-lock.yaml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal; rustup default stable
+      - run: uv sync --locked --directory ../engine
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:engine # the engine as the installer bundles it
+      - run: pnpm build # the UI, for Vite's licence report
+      - run: pnpm build:notices # every bundled part's licence, checked as a release checks it
+      - name: Start the bundled engine
+        working-directory: engine
+        env:
+          TATAMI_ENGINE_EXE: dist/tatami-engine/tatami-engine.exe
+        run: uv run pytest tests/test_cli.py -k announces

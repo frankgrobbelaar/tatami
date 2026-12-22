@@ -1,0 +1,306 @@
+# Tatami
+
+Tatami (畳) is a personal Windows app that makes one person's videos smaller without changing what
+they see and hear, to save space on their drives. It's named after the mats Japanese rooms are
+measured in; 畳む (tatamu) means to fold away neatly. It is the owner's own tool: one user, one PC,
+never commercial, no sign-in. The code is shared under the MIT licence: anyone may fork it, but
+the repo takes no contributions. It's the sibling of Kura (an anime library), Maku (TV series and
+films) and Mado (pictures), and stands on their foundations.
+
+**Where it stands (2026-12-22):** scoped with the owner, named, and the repo set up from Mado's
+first commit: CI, the installer, the updater, the release workflow and the downloads page; the
+window with its engine and token, Setup fetching ffmpeg, Settings (light or dark, Start with
+Windows, updates, nightly backups and restoring one, the export), and records damaged past use.
+Nothing of the shrinking yet. Next: the look, three of them drawn on the Tatami Looks canvas for
+the owner to pick, then [What's next](#whats-next).
+
+## Ground rules
+
+- **One branch.** Work on `main` in `C:\GitHub\tatami`, the repo's only branch (the owner,
+  2026-12-22: "Make sure to only have the main branch for the repo"). No feature branches,
+  worktrees or PRs unless the owner asks. Commit and push to `main` once every check passes. If
+  another session is working at the same time, stage only your own files (never `git add -A`).
+- **Never change the look unasked.** Once the owner picks Tatami's look on its design canvas, its
+  colours, type, shapes and motion live in [app/src/styles/tokens.css](app/src/styles/tokens.css)
+  and change only with the owner. Until then the app wears Kura's Cinema tokens as a stand-in.
+- **Nothing changes unasked.** Tatami shrinks only the videos the owner ticked, to the place they
+  chose. A copy replaces its original only after it has passed every check; the original then
+  goes to quarantine for 7 days (or is deleted, if the owner chose that), and Jobs puts it back
+  while it's kept. Every change is logged. Videos are never touched by uninstalling.
+- **Tatami is personal.** No email address, no company name (no employer, no organisation behind
+  Tatami) and no personal details beyond the owner's name (LICENSE, commit author), anywhere in the
+  project: files, test data, commit messages, publisher, accounts, signing. The publisher name is
+  "Tatami". Commits carry only the owner's GitHub no-reply address (the clone's `user.email`), and
+  Claude's co-author line has no address.
+- **Only ship what Tatami may share.** Tatami is MIT. A dependency's or model's licence must be on
+  the allowed list in [engine/tools/third_party_notices.py](engine/tools/third_party_notices.py)
+  (the installer build stops otherwise); code adapted from elsewhere keeps its notice (shadcn/ui:
+  `app/src/components/ui/LICENSE-shadcn.txt`). No films, recordings, artwork or other media in the
+  repo or the installer: test videos are made by code (ffmpeg's test sources). Pictures of Tatami
+  that go public (the README's, the design boards and their snapshots in `docs/design/`) show
+  made-up names only, never a real film, series or person.
+- **Every change you'd notice goes in CHANGELOG.md**, in the same commit, under "Unreleased"
+  (see [docs/releasing.md](docs/releasing.md)). Versions are semantic, and every release must be
+  newer than the last so installed copies see it as an update.
+- **Latest versions.** Use the newest stable release of every package, tool and model, and keep
+  them current wherever possible (see "Updating dependencies" in
+  [docs/development.md](docs/development.md)). A downloaded tool moves up once the newer one
+  measures at least as good and fast enough on the owner's PC, and never raises what a PC needs.
+- **Fix what you find.** A real fault found while working is fixed in the same piece of work, test
+  first. Ask only about what is genuinely the owner's call: scope, money, anything irreversible or
+  public.
+- **Scoping means talking.** When the owner asks "is it possible…" or is scoping, answer in the
+  conversation: no code, scripts or long checks.
+- **Simple beats clever.** The bar is Revolut or Linear: few elements, one clear primary action,
+  plain language, motion that explains. Code follows the same bar: small modules, obvious names.
+
+## Layout
+
+```
+AGENTS.md       the guide for coding agents; each area below has its own AGENTS.md
+CHANGELOG.md    every change you'd notice, by version
+LICENSE         MIT
+app/            the desktop app
+  src/            React UI (TypeScript): components/, features/, lib/, styles/
+  src-tauri/      Tauri shell (Rust): window, engine process, updates, installer config
+engine/         the engine (Python): src/tatami/, tests/, tools/ (build tools), tatami-engine.spec,
+                openapi.json
+docs/           how it all works; docs/design/ holds the screens
+scripts/        release.mjs (versions, notes, the downloads page), design-snapshot.mjs
+.github/        CI and release workflows
+```
+
+## Commands
+
+Run the app (Vite, the Rust shell, and the engine from source):
+
+```powershell
+cd app; pnpm tauri dev
+```
+
+Check everything CI checks (each line from the repo root):
+
+```powershell
+cd engine; uv run ruff format --check; uv run ruff check; uv run pyright; uv run pytest
+cd app; pnpm check; pnpm build
+cd app/src-tauri; cargo fmt --check; cargo clippy --all-targets -- -D warnings; cargo test
+node --test "scripts/*.test.mjs"
+cd app; pnpm build:engine; pnpm build:notices
+```
+
+Fix formatting: `uv run ruff format` (engine), `pnpm fix` (app), `cargo fmt` (shell).
+Build the installer locally: `cd app; pnpm build:installer` (needs the signing key, see
+[docs/releasing.md](docs/releasing.md)). Release: on GitHub, Actions › Release › Run workflow on
+`main` (patch, minor, major or an exact version); from a PC,
+`node scripts/release.mjs patch|minor|major` (commits and tags), then
+`git push --atomic origin main v1.2.3`. A release reaches every installed copy, so releasing is
+the owner's call.
+
+## How it fits together
+
+- **Shell** (`app/src-tauri`, Tauri 2, Rust): the window with its own title bar, one instance only.
+  It starts the engine with a fresh token, tells the UI where it is, stops it on exit, and installs
+  updates. Keep it thin.
+- **UI** (`app/src`, React 19, Tailwind 4): talks to the engine over HTTP on 127.0.0.1 with the
+  token. Server data goes through TanStack Query; screens live in `features/`.
+- **Engine** (`engine/`, Python 3.14): everything else. A FastAPI app (`tatami serve`) and a CLI
+  (`tatami export`, …), bundled by PyInstaller as a folder with its own Python. Video logic (plans,
+  estimates, quality targets, checks) goes in `tatami/core` as pure functions with no I/O; the code
+  around it does files, ffmpeg, network and database.
+- **Data**: one SQLite file, `%LOCALAPPDATA%\Tatami\tatami.db`, upgraded by append-only migrations
+  in `tatami/migrations.py`. Development uses `engine/.dev-data` instead, never the real folder.
+- **Contracts**: the engine's API is snapshotted in `engine/openapi.json` (a test fails when it
+  drifts); the UI's types in `app/src/lib/engine.tsx` mirror it by hand. Change both together.
+
+Details: [docs/architecture.md](docs/architecture.md).
+
+## Decisions
+
+Everything decided so far. Don't ask again; change only with the owner.
+
+**The product** (scoped with the owner on 2026-12-22)
+- The ask: "be able to compress the size of video files, without losing quality of video, audio,
+  subtitles etc." for "a bunch of video files I want to save some HDD space on"; "a simple app",
+  like Kura, Maku and Mado "in terms of the repo setup, technologies used, UI design etc", with
+  "any local AI models to assist with this", and "a few critical things for apps like this, like
+  using the GPU if its available".
+- What "without losing quality" means, as scoped: everything but the picture is copied as it is
+  (every audio track, subtitle, chapter, font and tag; the resolution, frame rate, bit depth and
+  HDR10). Uncompressed audio (PCM, common in Blu-ray rips) becomes FLAC, which loses nothing; lossy
+  audio is never re-encoded. The picture is re-encoded at the smallest setting that VMAF scores as
+  looking identical to the original, judged on its worst moments, not its average.
+- A video that wouldn't save enough (about 10%; a setting) is left alone, with the reason; so are,
+  at first, Dolby Vision and HDR10+ videos (a re-encode would lose their extra layer) and a file
+  another program has open. A copy that comes out no smaller never replaces anything.
+- The format: HEVC 10-bit on the graphics card by default (NVIDIA's NVENC, AMD's AMF or Intel's
+  Quick Sync, whichever the PC check finds), which TVs and media server apps play and the owner's
+  card decodes. AV1 is the choice for "Smallest": the card's own AV1 encoder where it has one
+  (RTX 40 and 50, Arc, RX 7000), else SVT-AV1 on the processor, which takes hours a film. The
+  processor's route is AV1 because x265 is GPL and isn't in Tatami's ffmpeg.
+- AI on the PC: VMAF (Netflix's machine-learned model of how people see quality, BSD-2-Clause-Patent,
+  inside ffmpeg) picks each video's setting from short samples and checks the finished copy.
+  Optional, later: Whisper (as in Kura) names audio tracks that have no language, for "keep only
+  these languages", off by default. Not wanted: AI "compression" formats nothing plays, and AI
+  denoising, which changes the picture.
+- The layout (the owner's): "a source section on the left, destination on the right", and "the
+  settings, required size, drive size etc, like all that info and settings under it with the start
+  buttons"; then "in another section we have the jobs section (history) to see what has been done,
+  what is being done". So two places, **Shrink** and **Jobs**, with Settings at the foot of the
+  rail.
+- From (the owner: "choose files/folders that are nested as well, or do a select all, or none, etc
+  from the root folder down"): a tree of the folders and files added, ticks running down it (a
+  folder partly ticked shows so), All, None and Worth it (only the videos that would save enough),
+  each folder's count and size, already-small videos greyed and unticked with why. A fully ticked
+  folder takes in videos added later when its job runs again; a part-ticked one keeps exactly what
+  was ticked.
+- To (the owner: "option to keep or replace"): "Replace the originals", with "Keep them 7 days"
+  (the drive needs room for the copies too) or "Delete once checked" (room for one file at a
+  time), or "Save to a new folder" (the same sub-folders and names; the originals stay). Under
+  both: quality, format, sound and subtitles, the graphics card that will do it, the size now and
+  after, the time on this PC, a space bar per drive with what it needs, and Start tonight or Start
+  now. A choice that doesn't fit says so before it starts, and offers what fits.
+- Accurate progress (the owner: "Accurate progression, ETA, timeline etc is really important"):
+  progress counts frames as ffmpeg reports them, never a timer, with each file's steps (measuring,
+  shrinking, checking, putting in place) and the job's bar weighed by work, not files. The time left
+  comes from this PC's own speeds for each kind of video (format, resolution, frame rate, HDR,
+  encoder), corrected live by the file running and smoothed, and says it's a guess until the first
+  file is done. The finish is a time on the clock laid over the hours the job may run ("Done
+  Thursday about 04:10"), and moves, saying why, when paused or slowed. Videos are shrunk a few
+  minutes at a time, so a stop, a crash or the night's end loses one piece at most and the next
+  night carries on mid-film. Progress shows on Jobs, the rail's badge, the taskbar button and the
+  tray, with a notification when a job ends. Every estimate is kept beside what happened ("said
+  3 h 10, took 3 h 02"), and tests check the estimates against recorded runs.
+- Jobs: now (the file, its steps, speed and time left), the night timeline (a row a night: done
+  solid, now pulsing, planned dotted), next and done (before → after, what was left alone and why),
+  with "Saved so far". A job opens to its files: before → after, the quality in plain words, a card
+  with the same frame before and after, Put back while the original is kept. "Run again" takes
+  only new videos.
+- Kura's care carries over: a copy is checked (its length, every stream, a full decode, VMAF)
+  before it takes an original's place; the room on a drive is checked first; a file keeps its name,
+  extension and dates (so media server apps keep their watched marks and nothing shows as new); a
+  tag inside marks it done, so it's never shrunk twice; nights only with the PC kept awake, at low
+  priority, and pause.
+- Everything happens on the PC: nothing is uploaded. Tatami works only on videos already on the PC:
+  it never searches for, downloads or shares video, and it's for videos the owner has the right to
+  keep.
+- The name (the owner, 2026-12-22: "Tatami"), the pick of six (Masu, Tatami, Tsubo, Hako, Tana,
+  Sensu), Japanese household things like its siblings: Kura the storehouse, Maku the curtain, Mado
+  the window, Tansu the chest of drawers.
+- Updates and releases (the owner, 2026-12-22: "we are going to update the app the same way we do
+  for kura, maku & mado", "Please setup github downloads page as well", "the same release setup"):
+  as under Delivery.
+
+**Design**
+- To be chosen: "look of its own in the same family" (the owner, 2026-12-22): three looks drawn on
+  the Tatami Looks canvas for the owner to pick, each with Shrink, Jobs and a video's before and
+  after card, dark first with a light counterpart, made-up names only. Until then Kura's Cinema
+  tokens stand in.
+- Kura's rules carry over: motion that explains (120 ms hover and press, 200 ms toggles, 320 ms
+  panels, one curve `cubic-bezier(.2,.8,.2,1)`, none when Windows' animation effects are off),
+  status by shape first, light and dark designed together (as Windows is, or chosen in Settings ›
+  General), everything reachable from the keyboard, only the page scrolls, and the app's words name
+  no product ("media server apps").
+
+**Architecture**
+- Kura's: a Tauri 2 shell, React + Tailwind + shadcn/ui (restyled to the tokens) UI, and a Python
+  engine sidecar built with PyInstaller as a folder (fast start; ships its own Python). A local API
+  with a per-launch token, plus a CLI. SQLite for data. A pure core behind small interfaces.
+- ffmpeg 9.1 (BtbN's LGPL build, fetched in Setup) does the video work: ffprobe reads, the card's
+  HEVC or AV1 encoder or SVT-AV1 shrinks, libvmaf measures, FLAC packs PCM. Checked on the owner's
+  PC on 2026-12-22: hevc_nvenc, SVT-AV1 4.3 and libvmaf all run in that build
+  ([docs/stack/ffmpeg.md](docs/stack/ffmpeg.md)).
+- Every PC, with a graphics card or without (the owner, 2026-12-22: "It wont just be for my pc
+  with the 1660 super right, it will be ok for other pcs with and without gpus?"), as in Kura on
+  any PC: Setup and Settings › About try each encoder ffmpeg has on that PC (NVIDIA's NVENC, AMD's
+  AMF, Intel's Quick Sync, the processor graphics in most Intel PCs included) and use what works,
+  never a card by name. With none, the processor does it (SVT-AV1): slower, never refused. Times
+  are measured on that PC, never the owner's card's. VMAF judges every copy the same way, so the
+  look is the same on every PC; only the size saved and the time differ with the encoder. The
+  README and the downloads page say what a PC needs once it's measured.
+
+**Data**
+- `%LOCALAPPDATA%\Tatami`: tatami.db, nightly backups (keep 7), logs (30 days), and `tools\`
+  (ffmpeg, downloaded on first run; see docs/stack/ffmpeg.md).
+- Quarantine: on the original's own drive, so putting a copy in place is a move, not a copy.
+- Export: one zip (the database, settings and a manifest), growing with the schema.
+- Records damaged past use: as the engine starts, Tatami says so and offers the newest backup that
+  opens (with none, new records, as on its first day), keeping the damaged file beside them as it
+  is, never deleting it.
+- Uninstall: offer the export first, keep the data folder unless the owner ticks "Delete the
+  application data", never touch videos.
+
+**Tooling** (2026-12-22, all latest stable, as Kura, Maku and Mado have them)
+- Python 3.14 (uv-managed), uv, Ruff, Pyright (strict), pytest, FastAPI, Typer, PyInstaller.
+- Node LTS, pnpm 12, Vite 8, React 19, TypeScript 7, Tailwind 4, Vitest 5 (jsdom held at 31.2.0,
+  as in Kura and Mado: 31.3's Blobs fail under Vitest 5.1), Biome 2 (lint and format; it skips
+  Markdown and the lockfile).
+- Rust stable (edition 2024), Tauri 2.13 with the single-instance, updater, dialog, opener,
+  notification and autostart plugins, and its tray icon.
+- No Dependabot: it opens branches. Dependencies are updated on `main` with the routine in
+  [docs/development.md](docs/development.md).
+
+**Delivery**
+- GitHub repo `frankgrobbelaar/tatami`, created 2026-12-22, public under the MIT licence (the
+  owner: "we dont want contributions, but people can fork from it. Its public."): anyone may fork;
+  issues, projects, wiki and discussions are off; only collaborators can open pull requests;
+  secret scanning with push protection is on; the workflow token is read-only; `main` is the only
+  branch. The app's identifier is `io.github.frankgrobbelaar.tatami`. CI on every push to `main`
+  (Windows runners).
+- Semantic versions and a changelog: patch for fixes, minor for features, major for a change to
+  act on. `scripts/release.mjs` picks the version, moves CHANGELOG.md's "Unreleased" entries under
+  it, commits and tags; it and the release workflow refuse a version that isn't newer than the
+  last.
+- The owner releases from GitHub's site (Actions › Release › Run workflow), as for Kura, Maku and
+  Mado: on `main` it checks CI passed, runs `release.mjs`, builds and checks the installer, then
+  pushes the release commit and tag together and publishes the release with its notes,
+  `latest.json` (which installed copies check daily, no login needed) and
+  `THIRD-PARTY-NOTICES.txt`, and refreshes the downloads page.
+- Downloads page: https://frankgrobbelaar.github.io/tatami/, the repo's website on GitHub Pages,
+  every version newest first with its notes, installer, size and SHA-256; "Tatami is on its way"
+  until the first release.
+- `THIRD-PARTY-NOTICES.txt` lists everything that ships, with its licence, and goes next to Tatami
+  with `LICENSE.txt`; `engine/tools/third_party_notices.py` writes it from what was actually
+  bundled and stops the build on a licence that isn't allowed.
+- **Every download is listed in the installer.** No one installs anything by hand. What isn't
+  inside the installer (WebView2 on a PC without it, ffmpeg) goes in one manifest,
+  `engine/src/tatami/downloads.json`: what it's for, version, size, licence, source and checksum.
+  The installer's first page lists it (`scripts/installer-notes.mjs`), Setup downloads Tatami's
+  part of it (`engine/src/tatami/tools.py`), and Tatami downloads nothing that isn't on it.
+- Per-user install (no admin) into `%LOCALAPPDATA%\Programs\Tatami`, apart from the data.
+- The update-signing key is `%USERPROFILE%\.tauri\tatami-updater.key` (no password, made
+  2026-12-22) and the `TAURI_SIGNING_PRIVATE_KEY` repo secret. Lose it and installed copies can't
+  update.
+- Not code-signed (Windows SmartScreen warns once on first install); fine for a personal tool.
+
+**The owner's PC**
+- GTX 1660 Super 6 GB (Turing: NVENC HEVC 10-bit, no AV1 encode or decode), i5-9600K (6 cores),
+  24 GB RAM, about 1.7 TB free on D: and F:. Graphics driver 621.47 (fine as it is; never install
+  drivers). No ffmpeg installed: Tatami fetches its own. GitHub CLI signed in as frankgrobbelaar.
+- Its Windows SDK registry entry points at the wrong folder, so the user variable `RC` names
+  rc.exe for Rust builds (see docs/development.md, "Troubleshooting").
+
+## What's next
+
+1. The look: three looks on the Tatami Looks canvas, the owner's pick, its snapshots in
+   `docs/design/`, then every screen drawn in it.
+2. Tatami 1.0: Setup's PC check (each encoder tested and timed on the PC); Shrink (the tree, To,
+   the choices and the numbers, Start now or tonight); the VMAF search, the shrink in pieces and
+   every check; replacing, or saving to a new folder, with quarantine and Put back; Jobs with the
+   timeline and its kept score; Settings for what's PC-wide (the graphics card or the processor,
+   the night's hours, low priority, the least saving worth it, how long originals are kept).
+3. Later, if the owner wants them: keeping only chosen languages (Whisper naming unlabelled
+   tracks), and Dolby Vision and HDR10+.
+
+Build each screen to its board in [docs/design/](docs/design/), with its empty, error and recovery
+states.
+
+## Guides and docs
+
+- **Area guides.** [AGENTS.md](AGENTS.md) is the entry for any coding agent, and each area has its
+  own: [engine/AGENTS.md](engine/AGENTS.md), [app/AGENTS.md](app/AGENTS.md) (the UI),
+  [app/src-tauri/AGENTS.md](app/src-tauri/AGENTS.md) (the shell) and [docs/AGENTS.md](docs/AGENTS.md).
+  Read the guide for an area before changing it: it says what belongs there, the patterns to copy,
+  and what "done" means.
+- **Docs.** [docs/README.md](docs/README.md) is the map: architecture, development, conventions,
+  design, releasing, and one page per tool in [docs/stack/](docs/stack/). Read the stack page before
+  changing how a tool is used, and update docs in the same commit as the code they describe.
