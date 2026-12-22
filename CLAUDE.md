@@ -346,8 +346,10 @@ Everything decided so far. Don't ask again; change only with the owner.
    its licence (LGPL 3.0 or later: BtbN builds with version 3) kept beside it; the README's
    pictures from the app's own screens; Jobs' Next and Done at the same width; times reckoned
    from the owner's first real job (480p episodes: smaller pictures gain only the square root of
-   their pixels on the card, and the time left trusts a job's first few videos); why the finish
-   moved and last night's score; a finished video's card opening at its worst moment.
+   their pixels on the card, the time left trusts a job's first few videos, and every stretch of
+   work on a video counts, a pause's or a night's too); why the finish moved and last night's
+   score; a finished video's card opening at its worst moment; Shrink reading a video again once
+   a job shrinks it or puts it back.
 4. Later, if the owner wants them: keeping only chosen languages (Whisper naming unlabelled
    tracks), and Dolby Vision and HDR10+.
 
