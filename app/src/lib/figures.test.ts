@@ -45,6 +45,12 @@ describe("sizes", () => {
     expect(bytesLike(0.1e12, 2e12)).toBe("0.1 TB");
     expect(bytesLike(74e9, 210e9)).toBe("74 GB");
   });
+
+  it("never says nought terabytes: what's too small for one decimal keeps its own unit", () => {
+    expect(bytesLike(130e6, 1.02e12)).toBe("130 MB");
+    expect(bytesLike(42e9, 4e12)).toBe("42 GB");
+    expect(bytesLike(0.06e12, 2e12)).toBe("0.1 TB"); // still rounds to a tenth
+  });
 });
 
 describe("lengths of time", () => {

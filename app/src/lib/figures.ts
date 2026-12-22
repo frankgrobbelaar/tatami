@@ -34,7 +34,8 @@ export function videoBytes(n: number): string {
 
 /** A size beside another, in its unit when that's terabytes: "0.9 TB" beside "2.4 TB". */
 export function bytesLike(n: number, like: number): string {
-  return like >= TB ? `${decimal(n / TB)} TB` : bytes(n);
+  // Under a twentieth of a terabyte, one decimal would say nought: that keeps its own unit.
+  return like >= TB && n >= 0.05 * TB ? `${decimal(n / TB)} TB` : bytes(n);
 }
 
 /** How long something takes, to the minute: "18 h 36 min", "7 min", "2 h 41 min", "40 s". */

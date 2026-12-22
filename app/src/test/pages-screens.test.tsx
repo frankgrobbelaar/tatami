@@ -267,6 +267,15 @@ describe.runIf(SHOTS)("Every page and its states", () => {
     );
   });
 
+  it("shrink-long-path", async () => {
+    // A root added deep in a drive: its whole path is its name, and it must narrow to fit.
+    vi.useFakeTimers({ toFake: ["Date"], now: SHRINK_NOW });
+    shellAnswers();
+    const deep = "D:\\Videos\\Family\\Holidays and trips\\Summer by the sea, 2019 to 2023\\Camera";
+    engine({ "/sources": { ...SOURCES, roots: [{ ...VIDEOS, path: deep, name: deep }, PHONE] } });
+    await shot("shrink-long-path", /Saves about/, () => draw("/", "/", <ShrinkPage />));
+  });
+
   it("shrink-empty", async () => {
     shellAnswers();
     engine({ "/sources": NO_SOURCES, "/plan": { ...PLAN, videos: 0, bytes: 0, drives: [] } });

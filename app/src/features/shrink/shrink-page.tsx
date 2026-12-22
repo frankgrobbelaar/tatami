@@ -70,7 +70,10 @@ function Shrinking(props: { sources: Sources; saved: Choices; plan: Plan | undef
   return (
     <>
       <div className="flex animate-fade-up flex-col gap-4 standard:h-85 standard:flex-row standard:gap-0">
-        <FromPanel sources={props.sources} className="h-85 standard:h-auto standard:flex-[1.25]" />
+        <FromPanel
+          sources={props.sources}
+          className="h-85 min-w-0 standard:h-auto standard:flex-[1.25]"
+        />
         <span
           aria-hidden="true"
           className="hidden w-7 shrink-0 items-center justify-center text-faint standard:flex"

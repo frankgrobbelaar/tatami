@@ -93,7 +93,8 @@ export function DialogDescription({
 export function DialogHeader({ title, description }: { title: ReactNode; description: ReactNode }) {
   return (
     <header className="flex shrink-0 items-center gap-4 pt-4 pr-4 pb-3.5 pl-5.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-px">
+      {/* A long path in either breaks anywhere rather than running under the cross. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-px wrap-anywhere">
         <DialogTitle className="text-18">{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </div>

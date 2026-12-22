@@ -29,7 +29,9 @@ export function Destination({ job, short }: { job: JobSummary; short?: boolean }
 /** "D:\Videos, F:\Phone → replace the originals". */
 export function JobTitle(props: { job: JobSummary; short?: boolean; className?: string }) {
   return (
-    <span className={cn("min-w-0", props.className)}>
+    // Relative, so the arrow's words for screen readers stay inside it when it's cut short:
+    // otherwise they'd sit past its end, unclipped, and the list would scroll sideways.
+    <span className={cn("relative min-w-0", props.className)}>
       <Roots title={props.job.title} /> <Arrow />{" "}
       <Destination job={props.job} short={props.short} />
     </span>
