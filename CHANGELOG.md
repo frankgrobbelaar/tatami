@@ -8,6 +8,8 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-22
+
 ### Added
 - Jobs says why the finish moved, when it moved by much: a pause, a wait for room or a drive,
   videos taking longer or shorter than measured, or videos left alone. A job for tonight also says
