@@ -8,6 +8,8 @@ export function Toggle(props: {
   text: string;
   checked: boolean;
   onChange: (on: boolean) => void;
+  /** Not to be changed yet, as while what it shows hasn't come. */
+  disabled?: boolean;
   className?: string;
 }) {
   const id = useId();
@@ -24,6 +26,7 @@ export function Toggle(props: {
       <Switch
         id={id}
         checked={props.checked}
+        disabled={props.disabled}
         onCheckedChange={props.onChange}
         aria-describedby={`${id}-text`}
       />

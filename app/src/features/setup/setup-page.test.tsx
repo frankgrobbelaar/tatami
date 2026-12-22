@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EngineProvider, type EngineStatus, type Settings, type Tool } from "@/lib/engine";
-import { fakeEngine, READY, SETTINGS } from "@/test/engine";
+import { EngineProvider, type EngineStatus, type Pc, type Settings, type Tool } from "@/lib/engine";
+import { fakeEngine, PC, PC_NO_CARD, PC_UNTESTED, READY, SETTINGS } from "@/test/engine";
 import { SetupPage } from "./setup-page";
 
 const shell = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -37,14 +37,16 @@ const LATER: Tool = {
   problem: null,
 };
 
-/** A first run: setup not done, ffmpeg still to fetch. */
+const READY_FFMPEG: Tool = { ...FFMPEG, state: "ready", done: FFMPEG.size };
+
+/** A first run: setup not done, ffmpeg still to fetch, this PC not tested. */
 function firstRun(overrides: Record<string, unknown> = {}) {
   const saved = { settings: { ...SETTINGS, setUp: false } as Settings };
   return fakeEngine({
     "/health": {
       status: "ok",
       version: "0.1.0",
-      dataDir: "C:\\Users\\you\\AppData\\Local\\Tatami",
+      dataDir: "C:\\Users\\Sam\\AppData\\Local\\Tatami",
       schemaVersion: 1,
     },
     "/settings": () => saved.settings,
@@ -54,6 +56,7 @@ function firstRun(overrides: Record<string, unknown> = {}) {
     },
     "/tools": [FFMPEG],
     "POST /tools/ffmpeg/download": { ...FFMPEG, state: "downloading" },
+    "/pc": PC_UNTESTED,
     ...overrides,
   });
 }
@@ -96,7 +99,10 @@ describe("SetupPage", () => {
     expect(screen.getByRole("heading", { name: "Welcome to Tatami" })).toBeInTheDocument();
     expect(await screen.findByText("ffmpeg")).toBeInTheDocument();
     expect(screen.getByText("83 MB · LGPL-2.1-or-later")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Finish" })).toBeDisabled();
+    expect(screen.getByRole("region", { name: "Next: This PC" })).toHaveTextContent(
+      "Once ffmpeg is here, Tatami tries what this PC can do: a minute or two.",
+    );
+    expect(screen.queryByRole("button", { name: "Finish" })).toBeNull();
     screen.getByRole("button", { name: "Download" }).click();
 
     await waitFor(() => expect(sent(fetch, "POST", "/tools/ffmpeg/download")).toHaveLength(1));
@@ -126,22 +132,81 @@ describe("SetupPage", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("finishes once the tools are ready, and remembers setup is done", async () => {
+  it("tests this PC once ffmpeg is here, showing how far it has got", async () => {
+    let testing = false;
     const fetch = firstRun({
-      "/tools": [{ ...FFMPEG, state: "ready", done: FFMPEG.size }, LATER],
+      "/tools": [READY_FFMPEG, LATER],
+      "/pc": (): Pc =>
+        testing
+          ? {
+              ...PC_UNTESTED,
+              testing: true,
+              timing: true,
+              checking: { step: "encoders", done: 2, total: 7 },
+            }
+          : PC_UNTESTED,
+      "POST /pc/test": () => {
+        testing = true;
+        return { ...PC_UNTESTED, testing: true, timing: true };
+      },
     });
     renderSetup();
 
     expect(await screen.findByText("ffmpeg")).toBeInTheDocument();
     expect(screen.queryByText("A model")).not.toBeInTheDocument(); // fetched when asked for
+    const step = await screen.findByRole("region", { name: "This PC" });
+    const progress = await within(step).findByRole("status", { name: "Testing this PC" });
+    await waitFor(() => expect(progress).toHaveTextContent("Trying what this PC can do · 3 of 7"));
+    expect(within(progress).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "14");
+    expect(within(step).getByRole("button", { name: "Finish" })).toBeDisabled();
+    expect(sent(fetch, "POST", "/pc/test")).toHaveLength(1);
+  });
 
-    const finish = await screen.findByRole("button", { name: "Finish" });
+  it("shows what this PC can do, and finishes, remembering setup is done", async () => {
+    const fetch = firstRun({ "/tools": [READY_FFMPEG], "/pc": PC });
+    renderSetup();
+
+    const step = await screen.findByRole("region", { name: "This PC" });
+    expect(
+      await within(step).findByText("NVIDIA GeForce GTX 1660 Super · NVENC"),
+    ).toBeInTheDocument();
+    expect(within(step).getByRole("list", { name: "What this PC can do" })).toHaveTextContent(
+      "Measured on 128 videos",
+    );
+    const finish = within(step).getByRole("button", { name: "Finish" });
     await waitFor(() => expect(finish).toBeEnabled());
     finish.click();
 
     expect(await screen.findByText("Home")).toBeInTheDocument();
     const [[, put]] = sent(fetch, "PUT", "/settings") as [[unknown, RequestInit]];
-    expect(JSON.parse(String(put.body))).toEqual({ setUp: true });
+    expect(JSON.parse(String(put.body))).toEqual({ ...SETTINGS, setUp: true });
+    expect(sent(fetch, "POST", "/pc/test")).toHaveLength(0); // already timed
+  });
+
+  it("carries on without a graphics card, saying the processor will do the work", async () => {
+    firstRun({ "/tools": [READY_FFMPEG], "/pc": PC_NO_CARD });
+    renderSetup();
+
+    expect(
+      await screen.findByText(/^There's no graphics card here, so the processor will shrink/),
+    ).toHaveTextContent("hours a film");
+    expect(screen.getByRole("button", { name: "Finish" })).toBeEnabled();
+  });
+
+  it("says when the test couldn't start, and still finishes", async () => {
+    firstRun({
+      "/tools": [READY_FFMPEG],
+      "POST /pc/test": new Response(JSON.stringify({ detail: "Tatami has no ffmpeg yet." }), {
+        status: 409,
+      }),
+    });
+    renderSetup();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Tatami couldn't test this PC: Tatami has no ffmpeg yet.",
+    );
+    expect(screen.getByRole("button", { name: "Test this PC" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Finish" })).toBeEnabled();
   });
 
   it("says when the engine isn't running, and offers to try again", async () => {

@@ -225,15 +225,148 @@ export const useTools = () =>
 /** Starts downloading a tool: `download.mutate({ path: "/tools/ffmpeg/download" })`. */
 export const useDownloadTool = () => useEngineAction<Tool>(["/tools"]);
 
-/** Tatami's preferences, chosen during setup and changed later in Settings. */
+/** Tatami's preferences, chosen during setup and changed later in Settings: what holds for the
+ * whole PC, and what every job starts with (Shrink can change those for a job). */
 export interface Settings {
   /** The first-run steps are done. */
   setUp: boolean;
+  /** What does the work: the graphics card, or the processor (which makes AV1, more slowly). */
+  worker: "card" | "processor";
+  /** The hours Start tonight may work in, "23:00" to "07:00". */
+  nightStart: string;
+  nightEnd: string;
+  /** The PC stays awake till the night ends. */
+  keepAwake: boolean;
+  /** Other programs come first. */
+  lowPriority: boolean;
+  /** The least saving worth it, a percent: a video that would save less is left alone. */
+  leastSaving: number;
+  /** What Replace the originals starts with: keep them 7 days, or delete each once checked. */
+  originals: "keep" | "delete";
+  /** How close a copy looks: the same (the default), even closer, or smaller. */
+  quality: "same" | "closer" | "smaller";
+  /** HEVC, or Smallest (AV1). */
+  format: "hevc" | "av1";
+  /** Told when a job ends, or stops and needs the owner. */
+  notifications: boolean;
 }
 
 export const useSettings = () => useEngineQuery<Settings>("/settings");
-/** Saves the preferences: `save.mutate({ path: "/settings", body: settings })`. */
-export const useSaveSettings = () => useEngineAction<Settings>(["/settings"], "PUT");
+
+/**
+ * Changes some of the preferences: `change({ keepAwake: false })`. The change shows at once, and
+ * the engine keeps all of them (PUT /settings takes the whole set), one change after another, so
+ * a quick second change never undoes the first. Should the engine not keep it, what it keeps is
+ * shown again, and `error` says why.
+ */
+export function useChangeSettings() {
+  const engine = useEngine();
+  const queries = useQueryClient();
+  const refresh = useRefresh();
+  const key = engineKey(engine, "/settings");
+  const keep = useMutation({
+    // One at a time, in the order they're made: each carries every change before it.
+    scope: { id: "settings" },
+    mutationFn: (settings: Settings) => {
+      if (engine.state !== "ready") throw new EngineError("The engine isn't ready yet.");
+      return callEngine<Settings>(engine, "/settings", {
+        method: "PUT",
+        body: JSON.stringify(settings),
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+    onSettled: () => {
+      // The last change to end asks for what the engine kept: one between would show a change
+      // still on its way as undone. What does the work changes which encoders this PC uses.
+      if (queries.isMutating({ predicate: (each) => each.options.scope?.id === "settings" }) <= 1)
+        void refresh(["/settings", "/pc"]);
+    },
+  });
+  const change = useCallback(
+    (wanted: Partial<Settings>, options?: { onSuccess?: () => void }) => {
+      const now = queries.getQueryData<Settings>(key);
+      if (!now) return;
+      const next = { ...now, ...wanted };
+      queries.setQueryData(key, next);
+      keep.mutate(next, { onSuccess: options?.onSuccess });
+    },
+    [queries, key, keep],
+  );
+  return { change, isPending: keep.isPending, error: keep.error };
+}
+
+/** A graphics card, or the processor's own graphics. */
+export interface PcCard {
+  /** As Windows names it: "NVIDIA GeForce GTX 1660 SUPER". */
+  name: string;
+  maker: "nvidia" | "amd" | "intel" | "other";
+  /** Bytes of its own; null when Windows doesn't say. */
+  memory: number | null;
+  /** The processor's graphics, sharing the PC's memory. */
+  integrated: boolean;
+  /** Its driver's version, as its maker writes it: "621.47". */
+  driver: string | null;
+}
+
+/** One of the encoders Tatami knows, as tried on this PC. */
+export interface Encoder {
+  /** ffmpeg's name for it: "hevc_nvenc", "libsvtav1". */
+  name: string;
+  /** As people know it: "NVIDIA's encoder (NVENC)". */
+  label: string;
+  format: "hevc" | "av1";
+  place: "card" | "processor";
+  /** It started here; null before this PC is checked. */
+  works: boolean | null;
+  /** What it said when it didn't start. */
+  problem: string | null;
+  /** It keeps HDR10's details; null when that couldn't be tried. */
+  hdr10: boolean | null;
+  /** Frames a second making 1080p; null till it's timed. */
+  fps: number | null;
+  /** Times real time, for 1080p at 24 frames a second. */
+  realtime: number | null;
+  /** Seconds an hour of 1080p takes here; null till it's timed. */
+  hourOf1080p: number | null;
+  /** The videos its time is measured on: 0 while it's still the check's guess. */
+  measuredOn: number;
+}
+
+/** A check of this PC under way: trying each encoder, then timing what works. */
+export interface PcChecking {
+  step: "encoders" | "timing";
+  done: number;
+  total: number;
+}
+
+/** This PC, as Setup's last step and Settings › This PC show it. */
+export interface Pc {
+  card: PcCard | null;
+  processor: string | null;
+  cores: number | null;
+  /** Bytes installed. */
+  memory: number | null;
+  /** When it was last checked, and timed; null before. */
+  checkedAt: string | null;
+  timedAt: string | null;
+  /** A check is under way, and times what works too (a check while a job has the card only
+   * tries). */
+  testing: boolean;
+  timing: boolean;
+  checking: PcChecking | null;
+  /** In the order they're tried: the best card's maker's first, SVT-AV1 on the processor last. */
+  encoders: Encoder[];
+  /** The encoder each format uses here; HEVC's is null without one on a card, or when the
+   * processor was chosen: AV1 is then what's made. */
+  chosen: { hevc: string | null; av1: string | null };
+  decodeFps: number | null;
+  vmafFps: number | null;
+}
+
+/** This PC, asked again every second while a check of it is under way. */
+export const usePc = () => useEngineQuery<Pc>("/pc", (pc) => (pc?.testing ? 1000 : false));
+/** Tests this PC again, in the background: `test.mutate({ path: "/pc/test" })`. */
+export const useTestPc = () => useEngineAction<Pc>(["/pc"]);
 
 /** How big each part of Tatami's data is (Settings > Your data). */
 export interface DataSizes {

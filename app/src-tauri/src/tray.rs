@@ -1,6 +1,6 @@
 //! Tatami in the notification area (the tray): an icon while it runs, to open the window or quit.
-//! With "Start with Windows" on, Tatami starts there when Windows signs in. With "Keep Tatami running
-//! when you close the window" on, closing the window keeps it there, so the nightly backup
+//! With "Start with Windows" on, Tatami starts there when Windows signs in. With "Keep running when
+//! the window closes" on, closing the window keeps it there, so the nightly backup
 //! carries on; off, closing the window quits Tatami. What the engine tells of (a backup that
 //! failed, say) comes as a Windows notification while the window is away, and as a note in the
 //! window (the `notice` event) while it's open.

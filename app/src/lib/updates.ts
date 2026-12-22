@@ -1,6 +1,6 @@
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { dayAndTime } from "@/lib/format";
+import { day } from "@/lib/format";
 
 /** An update the shell has downloaded and checked. Mirrors src-tauri/src/updater.rs. */
 export interface ReadyUpdate {
@@ -12,8 +12,8 @@ export interface ReadyUpdate {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Checks for an update as Tatami starts and once a day, or when asked (`refetch()`, Settings'
- * "Check for a new version"), and downloads it in the background.
+ * Checks for an update as Tatami starts and once a day, or when asked (`refetch()`, Settings ›
+ * About's "Check now"), and downloads it in the background.
  * Resolves to the update once it is ready to install, or null when Tatami is up to date.
  * Installed builds only: a development build has nothing to update.
  */
@@ -35,7 +35,7 @@ export function useInstallUpdate() {
 }
 
 /**
- * Where the update check stands, as Settings says it: "Up to date · last checked today 07:12",
+ * Where the update check stands, as Settings › About says it: "Up to date · checked today",
  * "Tatami 0.3.0 is ready to install", "Checking…", or why Tatami can't check.
  */
 export function updateStatus(update: UseQueryResult<ReadyUpdate | null>): string {
@@ -44,9 +44,7 @@ export function updateStatus(update: UseQueryResult<ReadyUpdate | null>): string
   if (update.isPaused) return "You're offline: Tatami checks once you're back";
   if (update.isError) return `Can't check right now: ${String(update.error)}`;
   if (update.data) return `Tatami ${update.data.version} is ready to install`;
-  if (update.isSuccess) {
-    return `Up to date · last checked ${dayAndTime(new Date(update.dataUpdatedAt))}`;
-  }
+  if (update.isSuccess) return `Up to date · checked ${day(new Date(update.dataUpdatedAt))}`;
   return "Checking…";
 }
 

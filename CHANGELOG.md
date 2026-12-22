@@ -27,3 +27,18 @@ Tatami shows these notes when it offers the update.
 - A problem is marked by its shape, a hatched square, so it reads the same in every theme.
 - Opening Tatami again while it's still starting brings up the Tatami that's starting, never a
   second copy.
+- Settings as the boards draw them: General, Shrinking, This PC, Your data and About, each titled
+  above its panels. Updates are part of About: where they stand, Check now and Every version.
+- Settings › Shrinking holds what every job starts with: the graphics card or the processor, the
+  night's hours, keeping the PC awake, low priority, the least saving worth it, what becomes of
+  replaced originals, the quality and the format. It follows the PC: where no graphics card here
+  makes HEVC 10-bit, the processor does the work and makes AV1, and the row says why.
+- Settings › This PC shows each way this PC can shrink a video, whether it works here, and how long
+  an hour of 1080p takes: a guess until a first video is done, then measured on your own videos.
+  Test again tries it all afresh.
+- Setup's last step tests this PC once ffmpeg is here. A PC without a graphics card that makes HEVC
+  10-bit carries on too, told plainly that the processor will do the work, more slowly.
+- Notifications in Settings › General, for when a job ends or stops and needs you.
+- Settings › About lists what's inside Tatami (ffmpeg, VMAF and SVT-AV1) with their licences, and
+  opens the third-party notices. Your data's Restore… opens a card with the backups, an export to
+  bring back instead, and Back up now.

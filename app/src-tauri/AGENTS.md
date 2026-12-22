@@ -16,7 +16,7 @@ process or updating belongs in the engine. Start with [../../AGENTS.md](../../AG
 | Making the window in its theme, light or dark, and keeping both | `src/look.rs` |
 | Waiting for a Tatami only just starting, before single-instance | `src/single.rs` |
 | The shell's own choices (`window.json`) | `src/choices.rs` |
-| Pages opened in the browser (the downloads page) | `src/links.rs` |
+| Pages opened in the browser (the downloads page), and the third-party notices in the text editor | `src/links.rs` |
 | Windows' dialogs (the folder picker, an export to import) | `src/dialogs.rs` |
 | Showing a folder or file in Explorer | `src/explorer.rs` |
 | Running console programs without a window | `src/process.rs` |

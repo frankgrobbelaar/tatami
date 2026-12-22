@@ -15,13 +15,35 @@ export function madeAt(made: string): string {
 
 /** A moment as the owner reads it: "today 03:00", "yesterday 03:00", "11 October 03:00". */
 export function dayAndTime(moment: Date): string {
+  const time = moment.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return `${day(moment)} ${time}`;
+}
+
+/** The day of a moment as the owner reads it: "today", "yesterday", "11 October". */
+export function day(moment: Date): string {
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  const time = moment.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  if (moment.toDateString() === today.toDateString()) return `today ${time}`;
-  if (moment.toDateString() === yesterday.toDateString()) return `yesterday ${time}`;
-  return `${moment.toLocaleDateString("en-GB", { day: "numeric", month: "long" })} ${time}`;
+  if (moment.toDateString() === today.toDateString()) return "today";
+  if (moment.toDateString() === yesterday.toDateString()) return "yesterday";
+  return moment.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+}
+
+/**
+ * How long something takes, in plain words: "about 7 min", "about 1 h 40", "about 2 h", or "under
+ * 1 min". The time comes apart from its word, as the boards set times in the numbers' face.
+ */
+export function aboutTime(seconds: number): { word: "about" | "under"; time: string } {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 1) return { word: "under", time: "1 min" };
+  if (minutes < 60) return { word: "about", time: `${minutes} min` };
+  if (minutes >= 600) return { word: "about", time: `${Math.round(minutes / 60)} h` };
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return {
+    word: "about",
+    time: rest ? `${hours} h ${String(rest).padStart(2, "0")}` : `${hours} h`,
+  };
 }
 
 /** "233 MB", "1.1 GB" from a billion bytes, "16 GB" from ten billion, "320 KB" under a million. */

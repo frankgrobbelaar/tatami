@@ -104,14 +104,16 @@ the person, so write it as a sentence.
   (`dialogs.rs`, `pick_folder`), so the window needs no dialog permission.
 - **opener**: opens web pages in the default browser. Tatami drives it from Rust too (`links.rs`):
   the window asks for a page by name (`open_downloads_page`), so it needs no opener permission and
-  can't be steered to any other address.
+  can't be steered to any other address. It opens `THIRD-PARTY-NOTICES.txt` from Tatami's own
+  folder the same way (`open_notices`, Settings › About), in the PC's text editor; a development
+  build has none, and says so.
 - **The tray** (Tauri's `tray-icon` feature, `tray.rs`): an icon in the notification area while
   Tatami runs, with Open Tatami and Quit Tatami; a click opens the window.
 - **autostart**: "Start with Windows" in Settings > General, which Windows keeps in its own list
   of startup apps (the shell asks it, so the switch is always true to it). Windows starts Tatami
   with `--in-tray`: the window stays hidden (it's created hidden and shown at start otherwise).
   Don't turn it on from a development build: Windows would start that build at sign-in.
-- **Closing the window** quits Tatami, unless "Keep Tatami running when you close the window" is on
+- **Closing the window** quits Tatami, unless "Keep running when the window closes" is on
   (Settings > General, `keep_in_tray` in `tray.rs`): then it hides the window and Tatami carries on
   in the tray. The shell keeps that choice, the theme, and light or dark, in `window.json` in its
   own folder (`choices.rs`; `%LOCALAPPDATA%\io.github.frankgrobbelaar.tatami`, which uninstalling

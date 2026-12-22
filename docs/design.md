@@ -178,13 +178,15 @@ Built so far, in `app/src/components/`:
 | `ui/button.tsx` | Every button, a pill. Variants `primary` (the accent), `secondary` (a field), `ghost` (words alone); sizes `md` (44 px) and `sm` (34 px); `asChild` to style a link |
 | `ui/dialog.tsx` | A card over the page, below the title bar, the page dimming behind it under the scrim; `DialogHeader` (its name, a line under it, its round cross), `DialogBody`, `DialogFooter` (below a rule) |
 | `ui/menu.tsx` | A row's "More" menu (⋮): what it can do, listed beside it in a card |
-| `ui/segmented.tsx` | One choice from a few, side by side in a well, the chosen one raised (Same as Windows, Light or Dark) |
-| `ui/switch.tsx`, `toggle.tsx` | On or off: the switch (40 × 22), and a row with its name, what it does and its switch at the end |
+| `ui/segmented.tsx` | One choice from a few, side by side in a well, the chosen one raised (Same as Windows, Light or Dark). A choice this PC can't have is `disabled`, and the row's note, its `describedBy`, says why |
+| `ui/native-select.tsx` | One choice from a list, a pill in the field colour with its chevron ("10%", "Looks the same"): Windows' own select, so its keyboard and list are the usual ones. `className` is the pill's (its type); the rest, options too, the select's |
+| `ui/switch.tsx`, `toggle.tsx` | On or off: the switch (40 × 22), and a row with its name, what it does and its switch at the end (`disabled` till what it shows has come) |
 | `ui/input.tsx` | A text field |
 | `panel.tsx` | **Every panel**: `Panel`, a `<section>` (its props) in the theme's panel colour, edge, corners and shadow, which in Heri is the band along its top. Settings' and Setup's panels are built on it |
 | `progress-bar.tsx` | **Every bar of progress**: `ProgressBar` with `value` (0 to 100), `label` (what's getting on, for screen readers) and `className` (6 px tall; a job's is `h-2.5`, 10 px). Its fill slides inside its track and glides to each figure, never ahead; in Igusa it's woven rush. Setup's download bar is one |
 | `status-mark.tsx` | **A status by its shape**: `StatusMark` with `status` (`done`, the stamped square, Sumi's seal; `working`, pulsing; `planned`, dotted; `problem`, hatched) and `className`. Hidden from screen readers: the words beside it say what it is |
 | `theme-picker.tsx` | The three themes as cards with their swatches, `value` and `onChange` (Settings › General). The one part that shows a theme other than the one worn |
+| `this-pc.tsx` | **This PC**, for Setup's last step and Settings › This PC alike: `PcRows`, a row for each way this PC can shrink a video (works, works slowly, not on this card, didn't start with what it said, not tested yet), with an hour of 1080p's time here and what it's measured on, then the makers looked for; `PcTesting`, a test under way on the shared bar; `cardWork`, whether a card here makes HEVC 10-bit and AV1, for the rows that follow it (Settings › Shrinking) |
 | `empty-state.tsx` | A place with nothing in it yet, with its one next step, in a dashed edge; `MatsIllustration`, the mats of a room around the half mat in the accent |
 | `skeleton.tsx` | Shapes standing in for what's loading, the size and place of what comes |
 | `problem.tsx` | **Every problem said**: `Problem`, a paragraph (its props: `role="alert"` where it appears after something was asked) after a problem's hatched mark, beside its first line, its words in the text's own colour |

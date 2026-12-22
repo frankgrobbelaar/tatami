@@ -1,29 +1,14 @@
 import { Check } from "lucide-react";
-import { useNavigate } from "react-router";
 import { Problem } from "@/components/problem";
 import { ProgressBar } from "@/components/progress-bar";
 import { Button } from "@/components/ui/button";
-import { type Tool, useDownloadTool, useSaveSettings, useSettings, useTools } from "@/lib/engine";
-import { Footer, Panel } from "./parts";
+import { type Tool, useDownloadTool, useTools } from "@/lib/engine";
+import { Panel } from "./parts";
 
-/** The tools Tatami fetches once, checked against the list it ships with; then setup is done. */
+/** The tools Tatami needs in Setup (ffmpeg, which comes now), fetched once and checked against
+ * the list it ships with. Whether they're all here: `useToolsReady`. */
 export function ToolsStep() {
-  const tools = useTools();
-  const stored = useSettings();
-  const save = useSaveSettings();
-  const navigate = useNavigate();
-  // What's fetched the first time it's asked for comes then, not now.
-  const needed = tools.data?.filter((tool) => tool.when === "setup");
-  const ready = needed?.every((tool) => tool.state === "ready") ?? false;
-
-  function finish() {
-    if (!stored.data) return;
-    save.mutate(
-      { path: "/settings", body: { ...stored.data, setUp: true } },
-      { onSuccess: () => void navigate("/", { replace: true }) },
-    );
-  }
-
+  const needed = useNeeded();
   return (
     <Panel
       title="Tools"
@@ -37,18 +22,21 @@ export function ToolsStep() {
           </li>
         ))}
       </ul>
-      {save.isError && (
-        <Problem role="alert" className="text-13">
-          Setup couldn't finish: {save.error.message}
-        </Problem>
-      )}
-      <Footer note="The installer's first page lists everything Tatami downloads.">
-        <Button variant="primary" disabled={!ready || save.isPending} onClick={finish}>
-          Finish
-        </Button>
-      </Footer>
+      <p className="text-13 text-muted">
+        The installer's first page lists everything Tatami downloads.
+      </p>
     </Panel>
   );
+}
+
+/** What Setup fetches: what's fetched the first time it's asked for comes then, not now. */
+function useNeeded() {
+  return useTools().data?.filter((tool) => tool.when === "setup");
+}
+
+/** Whether everything Setup fetches is here, so the next step can start. */
+export function useToolsReady(): boolean {
+  return useNeeded()?.every((tool) => tool.state === "ready") ?? false;
 }
 
 function ToolRow({ tool }: { tool: Tool }) {

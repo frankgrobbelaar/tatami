@@ -6,9 +6,12 @@
  *   node scripts/readme-pictures.mjs --screens app/src/test/pages-screens.test.tsx --out <folder>
  *
  * Home, while it loads and when the engine couldn't answer or isn't running; Setup's Tools step
- * downloading, to download, ready and failed; each of Settings' sections, with a backup being
- * chosen; the damaged records' way back; a card over the page; an update ready; and the notes at
- * the window's foot. Skipped unless TATAMI_SHOTS names a folder. Every name is made up.
+ * downloading, to download and failed, and its last step, This PC, testing, done and on a PC with
+ * no graphics card; each of Settings' sections: Shrinking with the processor doing the work, on a
+ * PC with no card and with a time it can't read; This PC testing, not tested, with an encoder
+ * that didn't start and with no card; Restore's card with a backup chosen; the damaged records'
+ * way back; a card over the page; an update ready; and the notes at the window's foot. Skipped
+ * unless TATAMI_SHOTS names a folder. Every name is made up.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -33,9 +36,10 @@ import {
   EngineProvider,
   type EngineStatus,
   type Health,
+  type Pc,
   type Tool,
 } from "@/lib/engine";
-import { DATA, fakeEngine, READY, SETTINGS } from "./engine";
+import { DATA, fakeEngine, PC, PC_NO_CARD, PC_UNTESTED, READY, SETTINGS } from "./engine";
 import { dump, measuredBoxes, SHOTS } from "./shots";
 
 const shell = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -56,7 +60,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 const HEALTH: Health = {
   status: "ok",
   version: "0.1.0",
-  dataDir: "C:\\Users\\owner\\AppData\\Local\\Tatami",
+  dataDir: "C:\\Users\\Sam\\AppData\\Local\\Tatami",
   schemaVersion: 1,
 };
 
@@ -105,7 +109,16 @@ const EVERYWHERE: Record<string, unknown> = {
   "/tools": [FFMPEG],
   "/data": DATA,
   "/backups": BACKUPS,
+  "/pc": PC,
 };
+
+/** This PC with one encoder changed. */
+function pcWith(name: string, changed: Partial<Pc["encoders"][number]>): Pc {
+  return {
+    ...PC,
+    encoders: PC.encoders.map((each) => (each.name === name ? { ...each, ...changed } : each)),
+  };
+}
 
 /** An answer the engine never gives: what asks for it is still loading. */
 const PENDING = "pending";
@@ -269,7 +282,6 @@ describe.runIf(SHOTS)("Every page and its states", () => {
   for (const [state, shows, tool] of [
     ["downloading", /Downloading ffmpeg|46%/, { state: "downloading", done: 38_084_734 }],
     ["missing", "Download", { state: "missing", done: 0 }],
-    ["ready", "Ready", {}],
     [
       "failed",
       "Try again",
@@ -282,12 +294,95 @@ describe.runIf(SHOTS)("Every page and its states", () => {
       await shot(`setup-tools-${state}`, shows, () => draw("/setup", "/setup", <SetupPage />));
     });
 
-  for (const section of ["general", "data", "updates", "about"])
+  for (const [name, shows, pc] of [
+    // Testing as Setup opens the step: trying each way, three of seven tried.
+    [
+      "testing",
+      "Testing this PC",
+      {
+        ...PC_UNTESTED,
+        testing: true,
+        timing: true,
+        checking: { step: "encoders", done: 2, total: 7 },
+      },
+    ],
+    ["done", "NVIDIA GeForce GTX 1660 Super · NVENC", PC],
+    ["no-card", "No graphics card found", PC_NO_CARD],
+  ] as const)
+    it(`setup-pc-${name}`, async () => {
+      shellAnswers();
+      engine({ "/settings": { ...SETTINGS, setUp: false }, "/pc": pc });
+      await shot(`setup-pc-${name}`, shows, () => draw("/setup", "/setup", <SetupPage />));
+    });
+
+  for (const section of ["general", "shrinking", "pc", "data", "about"])
     it(`settings-${section}`, async () => {
+      // About says where updates stand as an installed copy does.
+      if (section === "about") vi.stubEnv("PROD", true);
       shellAnswers();
       engine();
       await shot(`settings-${section}`, "Settings", () =>
         draw("/settings/:section", `/settings/${section}`, <SettingsPage />),
+      );
+    });
+
+  for (const [name, shows, answers] of [
+    [
+      "processor",
+      /^HEVC needs the graphics card/,
+      { "/settings": { ...SETTINGS, worker: "processor" } },
+    ],
+    ["no-card", /^No graphics card here/, { "/pc": PC_NO_CARD }],
+  ] as const)
+    it(`settings-shrinking-${name}`, async () => {
+      shellAnswers();
+      engine(answers);
+      await shot(`settings-shrinking-${name}`, shows, () =>
+        draw("/settings/:section", "/settings/shrinking", <SettingsPage />),
+      );
+    });
+
+  it("settings-shrinking-wrong-time", async () => {
+    shellAnswers();
+    engine();
+    await shot(
+      "settings-shrinking-wrong-time",
+      "Nights",
+      () => draw("/settings/:section", "/settings/shrinking", <SettingsPage />),
+      async () => {
+        const end = await screen.findByRole("textbox", { name: "Nights end at" });
+        fireEvent.change(end, { target: { value: "half six" } });
+        fireEvent.keyDown(end, { key: "Enter" });
+        await screen.findByText(/isn't a time Tatami can read/);
+      },
+    );
+  });
+
+  for (const [name, shows, pc] of [
+    [
+      "testing",
+      "Testing this PC",
+      { ...PC, testing: true, timing: true, checking: { step: "timing", done: 1, total: 3 } },
+    ],
+    ["not-tested", "Not tested yet", PC_UNTESTED],
+    [
+      "problem",
+      "Didn't start",
+      pcWith("hevc_nvenc", {
+        works: false,
+        problem:
+          "Driver does not support the required nvenc API version. Required: 13.0 Found: 12.2",
+        hourOf1080p: null,
+        measuredOn: 0,
+      }),
+    ],
+    ["no-card", "No graphics card found", PC_NO_CARD],
+  ] as const)
+    it(`settings-pc-${name}`, async () => {
+      shellAnswers();
+      engine({ "/pc": pc });
+      await shot(`settings-pc-${name}`, shows, () =>
+        draw("/settings/:section", "/settings/pc", <SettingsPage />),
       );
     });
 
@@ -296,11 +391,11 @@ describe.runIf(SHOTS)("Every page and its states", () => {
     engine();
     await shot(
       "settings-data-restore",
-      "Restore a backup",
+      "Nightly backups",
       () => draw("/settings/:section", "/settings/data", <SettingsPage />),
       async () => {
-        await screen.findByText(/Last backup/); // the backups in, so there's one to choose
-        fireEvent.click(await screen.findByRole("button", { name: "Restore a backup" }));
+        await screen.findByText(/Newest/); // the backups in, so there's one to choose
+        fireEvent.click(await screen.findByRole("button", { name: "Restore…" }));
         fireEvent.click(await screen.findByRole("radio", { name: /by hand/ }));
       },
     );

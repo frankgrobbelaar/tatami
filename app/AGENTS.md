@@ -7,9 +7,10 @@ and [../CLAUDE.md](../CLAUDE.md).
 ## Where it stands
 
 The UI is the window's frame and its infrastructure, ready for Tatami's screens: the title bar and
-the nav rail (Home and Settings), Setup's Tools step, Home saying honestly that Tatami is being
-built, Settings (General, Your data, Updates, About), the update card, the notes at the window's
-foot, and the way back from damaged records. Tatami's own screens come from its design canvas.
+the nav rail (Home and Settings), Setup's Tools step and its last, This PC, tested there, Home
+saying honestly that Tatami is being built, Settings (General, Shrinking, This PC, Your data and
+About, with the updates), the update card, the notes at the window's foot, and the way back from
+damaged records. Tatami's own screens come from its design canvas.
 
 ## Build to the design
 
@@ -60,14 +61,19 @@ foot, and the way back from damaged records. Tatami's own screens come from its 
 - More about one thing opens in a card over the page (`components/ui/dialog.tsx`): below the
   title bar, the page dimming behind it, closed by Escape, its cross or a click beside it, with a
   header (`DialogHeader`). The card itself takes the focus as it opens, not its first button. A
-  long card scrolls inside its body, its foot (`DialogFooter`) staying put. Panels with a heading
-  are `components/panel.tsx` (`features/settings/panel.tsx` in Settings).
+  long card scrolls inside its body, its foot (`DialogFooter`) staying put. Panels are
+  `components/panel.tsx`; Settings' sections, each titled outside its panels of rows, are
+  `features/settings/panel.tsx` (`Section`, `Rows`, `Row`).
 - While Tatami's records are damaged, the way back (`features/records/`) stands in for every page
   (`components/shell/app-shell.tsx`): the engine answers nothing else.
 - Until setup is done, Home leads to it (`features/setup/`); its Tools step fetches what the
-  engine's downloads list marks `setup`, then saves `setUp`.
-- The window can't open addresses itself: the shell opens the downloads page for it
-  (`lib/links.ts`), and folders and files in Explorer (`lib/explorer.ts`).
+  engine's downloads list marks `setup`, then its last step tests this PC (POST /pc/test) and
+  shows what it found as Settings › This PC does (`components/this-pc.tsx`), and Finish saves
+  `setUp`.
+- Settings are changed with `useChangeSettings` (`lib/engine.tsx`): `change({ keepAwake: false })`
+  shows at once and sends the whole set (PUT /settings takes all of it), one change after another.
+- The window can't open addresses itself: the shell opens the downloads page and the third-party
+  notices for it (`lib/links.ts`), and folders and files in Explorer (`lib/explorer.ts`).
 
 ## Where things go
 

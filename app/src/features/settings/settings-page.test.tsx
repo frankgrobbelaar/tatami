@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Backup, type DataSizes, EngineProvider, type Health } from "@/lib/engine";
+import { type Backup, type DataSizes, EngineProvider, type Health, type Pc } from "@/lib/engine";
 import type { ReadyUpdate } from "@/lib/updates";
-import { fakeEngine, READY } from "@/test/engine";
+import { fakeEngine, PC, PC_NO_CARD, PC_UNTESTED, READY, SETTINGS } from "@/test/engine";
 import { SettingsPage } from "./settings-page";
 
 const shell = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -15,12 +15,12 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const HEALTH: Health = {
   status: "ok",
   version: "0.1.0",
-  dataDir: "C:\\Users\\Someone\\AppData\\Local\\Tatami",
+  dataDir: "C:\\Users\\Sam\\AppData\\Local\\Tatami",
   schemaVersion: 1,
 };
 
 const DATA: DataSizes = {
-  folder: "C:\\Users\\Someone\\AppData\\Local\\Tatami",
+  folder: "C:\\Users\\Sam\\AppData\\Local\\Tatami",
   database: 48_000_000,
   cache: 20_000_000,
   logs: 12_000_000,
@@ -46,6 +46,14 @@ function backup(made: string): Backup {
 
 const TONIGHT = backup(stamp(0, "03:00"));
 const LAST_NIGHT = backup(stamp(1, "03:00"));
+
+/** This PC with one encoder changed. */
+function pcWith(name: string, changed: Partial<Pc["encoders"][number]>, pc: Pc = PC): Pc {
+  return {
+    ...pc,
+    encoders: pc.encoders.map((each) => (each.name === name ? { ...each, ...changed } : each)),
+  };
+}
 
 function renderSettings(section = "general", shellAnswers = true) {
   if (shellAnswers) {
@@ -101,9 +109,23 @@ function sent(fetch: ReturnType<typeof fakeEngine>, method: string, path: string
   );
 }
 
-function body(fetch: ReturnType<typeof fakeEngine>, method: string, path: string): unknown {
-  const [[, init]] = sent(fetch, method, path) as [[unknown, RequestInit]];
-  return JSON.parse(String(init.body));
+function body(fetch: ReturnType<typeof fakeEngine>, method: string, path: string, at = 0): unknown {
+  const call = sent(fetch, method, path)[at] as [unknown, RequestInit];
+  return JSON.parse(String(call[1].body));
+}
+
+/** An engine whose settings are kept as PUT /settings sends them, as the real one keeps them. */
+function keepingEngine(answers: Record<string, unknown> = {}, settings = SETTINGS) {
+  let kept = settings;
+  return fakeEngine({
+    "/pc": PC,
+    "/settings": () => kept,
+    "PUT /settings": (init: RequestInit | undefined) => {
+      kept = JSON.parse(String(init?.body));
+      return kept;
+    },
+    ...answers,
+  });
 }
 
 describe("SettingsPage", () => {
@@ -115,11 +137,30 @@ describe("SettingsPage", () => {
     sessionStorage.clear();
   });
 
-  it("starts Tatami with Windows, waiting in the tray, when asked", async () => {
-    fakeEngine({});
+  it("lists its sections, and says what Settings holds", async () => {
+    fakeEngine({ "/settings": SETTINGS });
     renderSettings("general");
 
-    const start = await screen.findByRole("switch", { name: "Start Tatami when Windows starts" });
+    const sections = await screen.findByRole("navigation", { name: "Settings" });
+    expect(
+      within(sections)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["General", "Shrinking", "This PC", "Your data", "About"]);
+    expect(
+      screen.getByText("What holds for the whole PC. Each job's own choices are made on Shrink."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "General" })).toBeInTheDocument();
+  });
+
+  it("starts Tatami with Windows, waiting in the tray, when asked", async () => {
+    fakeEngine({ "/settings": SETTINGS });
+    renderSettings("general");
+
+    const start = await screen.findByRole("switch", { name: "Start with Windows" });
+    expect(start).toHaveAccessibleDescription(
+      "Tatami waits in the tray, so nights run without opening it.",
+    );
     await waitFor(() => expect(start).toHaveAttribute("aria-checked", "false"));
     start.click();
 
@@ -130,12 +171,11 @@ describe("SettingsPage", () => {
   });
 
   it("keeps Tatami running in the tray when its window closes, when asked", async () => {
-    fakeEngine({});
+    fakeEngine({ "/settings": SETTINGS });
     renderSettings("general");
 
-    const keep = await screen.findByRole("switch", {
-      name: "Keep Tatami running when you close the window",
-    });
+    const keep = await screen.findByRole("switch", { name: "Keep running when the window closes" });
+    expect(keep).toHaveAccessibleDescription("Closing the window leaves Tatami in the tray.");
     await waitFor(() => expect(keep).toHaveAttribute("aria-checked", "false"));
     keep.click();
 
@@ -146,8 +186,22 @@ describe("SettingsPage", () => {
     expect(shell.invoke).not.toHaveBeenCalledWith("set_start_with_windows", expect.anything());
   });
 
+  it("tells of a job's end unless asked not to, keeping every other setting", async () => {
+    const fetch = keepingEngine();
+    renderSettings("general");
+
+    const notify = await screen.findByRole("switch", { name: "Notifications" });
+    expect(notify).toHaveAccessibleDescription("When a job ends, or stops and needs you.");
+    await waitFor(() => expect(notify).toHaveAttribute("aria-checked", "true"));
+    notify.click();
+
+    await waitFor(() => expect(sent(fetch, "PUT", "/settings")).toHaveLength(1));
+    expect(body(fetch, "PUT", "/settings")).toEqual({ ...SETTINGS, notifications: false });
+    await waitFor(() => expect(notify).toHaveAttribute("aria-checked", "false"));
+  });
+
   it("is light or dark as Windows is, or as the owner picks", async () => {
-    fakeEngine({});
+    fakeEngine({ "/settings": SETTINGS });
     renderSettings("general");
 
     const looks = await screen.findByRole("radiogroup", { name: "Light or dark" });
@@ -161,7 +215,7 @@ describe("SettingsPage", () => {
   });
 
   it("wears the theme the owner picks at once, and keeps it", async () => {
-    fakeEngine({});
+    fakeEngine({ "/settings": SETTINGS });
     renderSettings("general");
 
     const themes = await screen.findByRole("radiogroup", { name: "Theme" });
@@ -181,7 +235,7 @@ describe("SettingsPage", () => {
   });
 
   it("goes back to the theme it keeps when the one picked couldn't be kept", async () => {
-    fakeEngine({});
+    fakeEngine({ "/settings": SETTINGS });
     renderSettings("general");
     const answer = shell.invoke.getMockImplementation();
     shell.invoke.mockImplementation((command: string, args?: unknown) =>
@@ -203,243 +257,566 @@ describe("SettingsPage", () => {
     expect(radio(/^Heri/)).toHaveAttribute("aria-checked", "false");
   });
 
-  it("shows where the data lives and how big each part is", async () => {
-    fakeEngine({ "/data": DATA, "/backups": { backups: [], restored: null } });
-    renderSettings("data");
+  describe("Shrinking", () => {
+    it("shows what every job starts with", async () => {
+      keepingEngine();
+      renderSettings("shrinking");
 
-    expect(await screen.findByText(DATA.folder)).toBeInTheDocument();
-    expect(screen.getByText("48 MB")).toBeInTheDocument();
-    expect(screen.getByText("tatami.db, one SQLite file")).toBeInTheDocument();
-    expect(screen.getByText(/Your videos are never touched/)).toBeInTheDocument();
-  });
-
-  it("opens the data folder in Explorer", async () => {
-    fakeEngine({ "/data": DATA, "/backups": { backups: [], restored: null } });
-    renderSettings("data");
-
-    (await screen.findByRole("button", { name: "Open folder" })).click();
-
-    await waitFor(() =>
-      expect(shell.invoke).toHaveBeenCalledWith("open_folder", { path: DATA.folder }),
-    );
-  });
-
-  it("exports everything to a folder the owner picks", async () => {
-    const fetch = fakeEngine({
-      "/data": DATA,
-      "/backups": { backups: [], restored: null },
-      "POST /export": { path: "D:\\Backups\\Tatami export 2026-11-22.zip", size: 912_000_000 },
+      expect(
+        await screen.findByText("What every job starts with. Shrink can change them for a job."),
+      ).toBeInTheDocument();
+      const worker = await screen.findByRole("radiogroup", { name: "What does the work" });
+      expect(within(worker).getByRole("radio", { name: "Graphics card" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      expect(worker).toHaveAccessibleDescription(
+        "NVIDIA GeForce GTX 1660 Super, found by the PC check. The processor is much slower.",
+      );
+      expect(screen.getByRole("textbox", { name: "Nights start at" })).toHaveValue("23:00");
+      expect(screen.getByRole("textbox", { name: "Nights end at" })).toHaveValue("07:00");
+      expect(screen.getByRole("switch", { name: "Keep the PC awake" })).toBeChecked();
+      expect(screen.getByRole("switch", { name: "Low priority" })).toBeChecked();
+      expect(screen.getByRole("combobox", { name: "The least saving worth it" })).toHaveValue("10");
+      expect(screen.getByRole("radiogroup", { name: "Replaced originals" })).toBeInTheDocument();
+      const quality = screen.getByRole("combobox", { name: "Quality" });
+      expect(quality).toHaveDisplayValue("Looks the same");
+      expect(quality).toHaveAccessibleDescription(
+        "The smallest copy VMAF scores as looking the same, at its worst moments too.",
+      );
+      expect(screen.getByRole("radiogroup", { name: "Format" })).toHaveAccessibleDescription(
+        "HEVC plays everywhere. AV1 is smaller, but this PC makes it on the processor: hours a film.",
+      );
     });
-    renderSettings("data");
 
-    (await screen.findByRole("button", { name: "Export everything" })).click();
+    it("keeps each choice with every other setting", async () => {
+      const fetch = keepingEngine();
+      renderSettings("shrinking");
 
-    expect(
-      await screen.findByText("D:\\Backups\\Tatami export 2026-11-22.zip · 912 MB"),
-    ).toBeInTheDocument();
-    expect(body(fetch, "POST", "/export")).toEqual({ folder: "D:\\Backups" });
-  });
+      const originals = await screen.findByRole("radiogroup", { name: "Replaced originals" });
+      within(originals).getByRole("radio", { name: "Delete once checked" }).click();
+      await waitFor(() => expect(sent(fetch, "PUT", "/settings")).toHaveLength(1));
+      fireEvent.change(screen.getByRole("combobox", { name: "Quality" }), {
+        target: { value: "closer" },
+      });
+      fireEvent.change(screen.getByRole("combobox", { name: "The least saving worth it" }), {
+        target: { value: "20" },
+      });
+      screen.getByRole("switch", { name: "Low priority" }).click();
 
-  it("imports an export once asked, as the engine starts again", async () => {
-    shell.invoke.mockImplementation(async (command: string) => {
-      if (command === "engine_status") return READY;
-      if (command === "pick_export") return "D:\\Backups\\Tatami export 2026-11-21.zip";
-      return undefined;
+      await waitFor(() => expect(sent(fetch, "PUT", "/settings")).toHaveLength(4));
+      expect(body(fetch, "PUT", "/settings", 3)).toEqual({
+        ...SETTINGS,
+        originals: "delete",
+        quality: "closer",
+        leastSaving: 20,
+        lowPriority: false,
+      });
+      expect(screen.getByRole("combobox", { name: "Quality" })).toHaveAccessibleDescription(
+        "A copy VMAF scores closer still to the original, at its worst moments too: a little bigger.",
+      );
     });
-    const fetch = fakeEngine({
-      "/data": DATA,
-      "/backups": { backups: [], restored: null },
-      "POST /backups/import": null,
+
+    it("reads a night's hours however they're typed, and says when one isn't a time", async () => {
+      const fetch = keepingEngine();
+      renderSettings("shrinking");
+
+      const start = await screen.findByRole("textbox", { name: "Nights start at" });
+      fireEvent.change(start, { target: { value: "2230" } });
+      fireEvent.blur(start);
+      await waitFor(() => expect(sent(fetch, "PUT", "/settings")).toHaveLength(1));
+      expect(body(fetch, "PUT", "/settings")).toEqual({ ...SETTINGS, nightStart: "22:30" });
+      expect(start).toHaveValue("22:30");
+
+      const end = screen.getByRole("textbox", { name: "Nights end at" });
+      fireEvent.change(end, { target: { value: "half six" } });
+      fireEvent.keyDown(end, { key: "Enter" });
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "“half six” isn't a time Tatami can read. Write it as 23:00.",
+      );
+      expect(end).toHaveValue("07:00");
+      expect(sent(fetch, "PUT", "/settings")).toHaveLength(1);
+
+      fireEvent.keyDown(end, { key: "ArrowUp" });
+      expect(end).toHaveValue("07:30");
+      fireEvent.keyDown(end, { key: "Enter" });
+      await waitFor(() => expect(sent(fetch, "PUT", "/settings")).toHaveLength(2));
+      expect(body(fetch, "PUT", "/settings", 1)).toEqual({
+        ...SETTINGS,
+        nightStart: "22:30",
+        nightEnd: "07:30",
+      });
+      expect(screen.queryByRole("alert")).toBeNull();
     });
-    renderSettings("data", false);
 
-    (await screen.findByRole("button", { name: "Import an export" })).click();
-    const asking = await screen.findByRole("group", {
-      name: "Import Tatami export 2026-11-21.zip?",
+    it("has the processor make AV1 when it does the work", async () => {
+      keepingEngine({}, { ...SETTINGS, worker: "processor" });
+      renderSettings("shrinking");
+
+      const format = await screen.findByRole("radiogroup", { name: "Format" });
+      expect(within(format).getByRole("radio", { name: "HEVC" })).toBeDisabled();
+      expect(within(format).getByRole("radio", { name: "Smallest (AV1)" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      expect(format).toHaveAccessibleDescription(
+        "HEVC needs the graphics card, so the processor makes AV1: smaller, but hours a film.",
+      );
     });
-    within(asking).getByRole("button", { name: "Import it" }).click();
 
-    await waitFor(() => expect(shell.invoke).toHaveBeenCalledWith("restart_engine"));
-    expect(body(fetch, "POST", "/backups/import")).toEqual({
-      path: "D:\\Backups\\Tatami export 2026-11-21.zip",
+    it("has the processor do the work on a PC whose card can't make HEVC 10-bit", async () => {
+      const cant = pcWith("hevc_nvenc", { works: false, hourOf1080p: null, measuredOn: 0 });
+      keepingEngine({ "/pc": cant });
+      renderSettings("shrinking");
+
+      const worker = await screen.findByRole("radiogroup", { name: "What does the work" });
+      await waitFor(() =>
+        expect(within(worker).getByRole("radio", { name: "Graphics card" })).toBeDisabled(),
+      );
+      expect(within(worker).getByRole("radio", { name: "Processor" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      expect(worker).toHaveAccessibleDescription(
+        "The NVIDIA GeForce GTX 1660 Super can't make HEVC 10-bit, so the processor does the work, more slowly.",
+      );
+      expect(
+        within(screen.getByRole("radiogroup", { name: "Format" })).getByRole("radio", {
+          name: "HEVC",
+        }),
+      ).toBeDisabled();
+    });
+
+    it("says so on a PC with no graphics card", async () => {
+      keepingEngine({ "/pc": PC_NO_CARD });
+      renderSettings("shrinking");
+
+      expect(
+        await screen.findByText(
+          "No graphics card here, so the processor does the work, more slowly.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("says when the card makes AV1 too", async () => {
+      keepingEngine({ "/pc": pcWith("av1_nvenc", { works: true, hourOf1080p: 380 }) });
+      renderSettings("shrinking");
+
+      expect(
+        await screen.findByText(
+          "HEVC plays everywhere. AV1 is smaller, and this PC's graphics card makes it too.",
+        ),
+      ).toBeInTheDocument();
     });
   });
 
-  it("shows last night's backup, and makes one now", async () => {
-    const fetch = fakeEngine({
-      "/data": DATA,
-      "/backups": { backups: [TONIGHT, LAST_NIGHT], restored: null },
-      "POST /backups": backup(stamp(0, "14:12")),
+  describe("This PC", () => {
+    it("shows each way this PC can shrink a video, with this PC's own times", async () => {
+      fakeEngine({ "/pc": PC });
+      renderSettings("pc");
+
+      expect(
+        await screen.findByText(
+          "Tried when Tatami was set up, and timed on every video since: the times are this PC's own.",
+        ),
+      ).toBeInTheDocument();
+      const rows = within(await screen.findByRole("list", { name: "What this PC can do" }))
+        .getAllByRole("listitem")
+        .map((row) => row.textContent);
+      expect(rows).toEqual([
+        "HEVC 10-bit on the graphics cardNVIDIA GeForce GTX 1660 Super · NVENCWorksAn hour of 1080p in about 7 minMeasured on 128 videos",
+        "AV1 on the graphics cardNewer cards have it. This one doesn't.Not on this card",
+        "AV1 on the processorSVT-AV1, on all 6 cores · the slow way, for SmallestWorks, slowlyAn hour of 1080p in about 1 h 40A guess until a first video is done",
+      ]);
+      expect(
+        screen.getByText("Also looked for AMD and Intel graphics: none on this PC."),
+      ).toBeInTheDocument();
     });
-    renderSettings("data");
 
-    expect(await screen.findByText("Last backup today 03:00")).toBeInTheDocument();
-    expect(screen.getByText("47 MB · checked")).toBeInTheDocument();
-    screen.getByRole("button", { name: "Back up now" }).click();
+    it("tests this PC again when asked, showing how far it has got", async () => {
+      let testing = false;
+      const fetch = fakeEngine({
+        "/pc": () =>
+          testing
+            ? {
+                ...PC,
+                testing: true,
+                timing: true,
+                checking: { step: "timing", done: 1, total: 3 },
+              }
+            : PC,
+        "POST /pc/test": () => {
+          testing = true;
+          return {
+            ...PC,
+            testing: true,
+            timing: true,
+            checking: { step: "encoders", done: 0, total: 7 },
+          };
+        },
+      });
+      renderSettings("pc");
 
-    await waitFor(() => expect(sent(fetch, "POST", "/backups")).toHaveLength(1));
-  });
+      const again = await screen.findByRole("button", { name: "Test again" });
+      await waitFor(() => expect(again).toBeEnabled());
+      again.click();
 
-  it("says when no backup has been made yet", async () => {
-    fakeEngine({ "/data": DATA, "/backups": { backups: [], restored: null } });
-    renderSettings("data");
-
-    expect(await screen.findByText("No backup yet")).toBeInTheDocument();
-    expect(screen.getByText("The first is made tonight at 03:00.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Restore a backup" })).toBeDisabled();
-  });
-
-  it("restores the backup the owner picks, as the engine starts again", async () => {
-    const restore = `/backups/${encodeURIComponent(LAST_NIGHT.name)}/restore`;
-    const fetch = fakeEngine({
-      "/data": DATA,
-      "/backups": { backups: [TONIGHT, LAST_NIGHT], restored: null },
-      [`POST ${restore}`]: null,
+      const progress = await screen.findByRole("status", { name: "Testing this PC" });
+      expect(progress).toHaveTextContent("Timing what works · 2 of 3");
+      expect(within(progress).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "67");
+      expect(screen.getByRole("button", { name: "Test again" })).toBeDisabled();
+      expect(sent(fetch, "POST", "/pc/test")).toHaveLength(1);
     });
-    renderSettings("data");
 
-    await screen.findByText("Last backup today 03:00");
-    screen.getByRole("button", { name: "Restore a backup" }).click();
-    (await screen.findByRole("radio", { name: /Yesterday 03:00/ })).click();
-    const go = screen.getByRole("button", { name: "Restore it" });
-    await waitFor(() => expect(go).toBeEnabled());
-    go.click();
+    it("says what an encoder said when it didn't start", async () => {
+      fakeEngine({
+        "/pc": pcWith("libsvtav1", {
+          works: false,
+          problem: "Svt[error]: Instance 1: unsupported processor",
+          hourOf1080p: null,
+        }),
+      });
+      renderSettings("pc");
 
-    await waitFor(() => expect(sent(fetch, "POST", restore)).toHaveLength(1));
-    await waitFor(() => expect(shell.invoke).toHaveBeenCalledWith("restart_engine"));
-    expect(
-      await screen.findByText(/^Tatami is starting again to restore the backup from yesterday/),
-    ).toBeInTheDocument();
-  });
-
-  it("says what kind each backup is", async () => {
-    const byHand = { ...backup(stamp(0, "14:12")), byHand: true };
-    const imported = `tatami ${stamp(0, "14:20").replace("T", " ").replace(":", "")} from an export (2).db`;
-    fakeEngine({
-      "/data": DATA,
-      "/backups": {
-        backups: [byHand, TONIGHT],
-        restored: { name: imported, at: new Date().toISOString(), problem: null },
-      },
+      const row = (await screen.findByText("AV1 on the processor")).closest("li");
+      expect(row).toHaveTextContent("Didn't start");
+      expect(row).toHaveTextContent("SVT-AV1 said: Svt[error]: Instance 1: unsupported processor");
     });
-    renderSettings("data");
 
-    expect(await screen.findByText("Imported the export.")).toBeInTheDocument();
-    screen.getByRole("button", { name: "Restore a backup" }).click();
-    expect(
-      await screen.findByRole("radio", { name: "Today 14:12 · by hand, 47 MB" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Today 03:00, 47 MB" })).toBeInTheDocument();
-  });
+    it("says what hasn't been tested yet, and offers the test", async () => {
+      fakeEngine({ "/pc": PC_UNTESTED });
+      renderSettings("pc");
 
-  it("says how today's restore went", async () => {
-    fakeEngine({
-      "/data": DATA,
-      "/backups": {
-        backups: [TONIGHT, LAST_NIGHT],
-        restored: { name: LAST_NIGHT.name, at: new Date().toISOString(), problem: null },
-      },
+      expect(await screen.findByRole("button", { name: "Test this PC" })).toBeEnabled();
+      expect(screen.getAllByText("Not tested yet")).toHaveLength(3);
     });
-    renderSettings("data");
 
-    expect(
-      await screen.findByText("Restored the backup from yesterday 03:00."),
-    ).toBeInTheDocument();
+    it("says when there's no graphics card", async () => {
+      fakeEngine({ "/pc": PC_NO_CARD });
+      renderSettings("pc");
+
+      const row = (await screen.findByText("No graphics card found")).closest("li");
+      expect(row).toHaveTextContent("HEVC 10-bit on the graphics card");
+      expect(row).toHaveTextContent("Not on this PC");
+      expect(
+        screen.getByText("Looked for NVIDIA, AMD and Intel graphics: none on this PC."),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/what shrinks every video here/)).toBeInTheDocument();
+    });
   });
 
-  it("says what this copy of Tatami is up to", async () => {
-    fakeEngine({ "/health": HEALTH });
-    renderSettings("about");
+  describe("Your data", () => {
+    it("shows where the records live and how big they are, and opens the folder", async () => {
+      fakeEngine({ "/data": DATA, "/backups": { backups: [], restored: null } });
+      renderSettings("data");
 
-    expect(await screen.findByText("0.1.0")).toBeInTheDocument();
-    expect(screen.getByText("Running")).toBeInTheDocument();
-    expect(screen.getByText(HEALTH.dataDir)).toBeInTheDocument();
-    expect(screen.getByText("Ready · schema version 1")).toBeInTheDocument();
-    expect(screen.getByText("Checked in installed copies of Tatami")).toBeInTheDocument();
-    expect(
-      screen.getByText("MIT. Anyone may fork it; the repo takes no contributions."),
-    ).toBeInTheDocument();
+      expect(await screen.findByText(DATA.folder)).toBeInTheDocument();
+      expect(screen.getByText("48 MB")).toBeInTheDocument();
+      screen.getByRole("button", { name: "Open folder" }).click();
+
+      await waitFor(() =>
+        expect(shell.invoke).toHaveBeenCalledWith("open_folder", { path: DATA.folder }),
+      );
+    });
+
+    it("exports everything to a folder the owner picks", async () => {
+      const fetch = fakeEngine({
+        "/data": DATA,
+        "/backups": { backups: [], restored: null },
+        "POST /export": { path: "D:\\Backups\\Tatami export 2026-11-22.zip", size: 912_000_000 },
+      });
+      renderSettings("data");
+
+      expect(
+        await screen.findByText(
+          "One zip with the records, the settings and a list of what's in it.",
+        ),
+      ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Export…" }).click();
+
+      expect(
+        await screen.findByText("D:\\Backups\\Tatami export 2026-11-22.zip"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("912 MB")).toBeInTheDocument();
+      expect(body(fetch, "POST", "/export")).toEqual({ folder: "D:\\Backups" });
+      screen.getByRole("button", { name: "Show in folder" }).click();
+      await waitFor(() =>
+        expect(shell.invoke).toHaveBeenCalledWith("show_in_folder", {
+          path: "D:\\Backups\\Tatami export 2026-11-22.zip",
+        }),
+      );
+    });
+
+    it("says how many backups are kept and when the newest was made", async () => {
+      fakeEngine({ "/data": DATA, "/backups": { backups: [TONIGHT, LAST_NIGHT], restored: null } });
+      renderSettings("data");
+
+      expect(
+        await screen.findByText(/^The last 7 are kept\. Newest: last night at/),
+      ).toHaveTextContent(/^The last 7 are kept\. Newest: last night at 03:00\.$/);
+    });
+
+    it("says when no backup has been made yet", async () => {
+      fakeEngine({ "/data": DATA, "/backups": { backups: [], restored: null } });
+      renderSettings("data");
+
+      expect(await screen.findByText(/^The last 7 are kept\. The first/)).toHaveTextContent(
+        /^The last 7 are kept\. The first is made tonight at 03:00\.$/,
+      );
+    });
+
+    it("makes a backup now, from Restore", async () => {
+      const fetch = fakeEngine({
+        "/data": DATA,
+        "/backups": { backups: [TONIGHT, LAST_NIGHT], restored: null },
+        "POST /backups": backup(stamp(0, "14:12")),
+      });
+      renderSettings("data");
+
+      (await screen.findByRole("button", { name: "Restore…" })).click();
+      within(await screen.findByRole("dialog"))
+        .getByRole("button", { name: "Back up now" })
+        .click();
+
+      await waitFor(() => expect(sent(fetch, "POST", "/backups")).toHaveLength(1));
+    });
+
+    it("restores the backup the owner picks, as the engine starts again", async () => {
+      const restore = `/backups/${encodeURIComponent(LAST_NIGHT.name)}/restore`;
+      const fetch = fakeEngine({
+        "/data": DATA,
+        "/backups": { backups: [TONIGHT, LAST_NIGHT], restored: null },
+        [`POST ${restore}`]: null,
+      });
+      renderSettings("data");
+
+      (await screen.findByRole("button", { name: "Restore…" })).click();
+      const card = await screen.findByRole("dialog", { name: "Restore your records" });
+      within(card)
+        .getByRole("radio", { name: /Yesterday 03:00/ })
+        .click();
+      const go = within(card).getByRole("button", { name: "Restore it" });
+      await waitFor(() => expect(go).toBeEnabled());
+      go.click();
+
+      await waitFor(() => expect(sent(fetch, "POST", restore)).toHaveLength(1));
+      await waitFor(() => expect(shell.invoke).toHaveBeenCalledWith("restart_engine"));
+      expect(
+        await screen.findByText(/^Tatami is starting again to restore the backup from yesterday/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("opens Restore with nothing chosen, each time", async () => {
+      fakeEngine({ "/data": DATA, "/backups": { backups: [TONIGHT, LAST_NIGHT], restored: null } });
+      renderSettings("data");
+
+      (await screen.findByRole("button", { name: "Restore…" })).click();
+      let card = await screen.findByRole("dialog", { name: "Restore your records" });
+      within(card)
+        .getByRole("radio", { name: /Yesterday 03:00/ })
+        .click();
+      await waitFor(() =>
+        expect(within(card).getByRole("button", { name: "Restore it" })).toBeEnabled(),
+      );
+      within(card).getByRole("button", { name: "Cancel" }).click();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+      screen.getByRole("button", { name: "Restore…" }).click();
+      card = await screen.findByRole("dialog", { name: "Restore your records" });
+      expect(within(card).getByRole("button", { name: "Restore it" })).toBeDisabled();
+      expect(within(card).getByRole("radio", { name: /Yesterday 03:00/ })).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+    });
+
+    it("imports an export once asked, as the engine starts again", async () => {
+      shell.invoke.mockImplementation(async (command: string) => {
+        if (command === "engine_status") return READY;
+        if (command === "pick_export") return "D:\\Backups\\Tatami export 2026-11-21.zip";
+        return undefined;
+      });
+      const fetch = fakeEngine({
+        "/data": DATA,
+        "/backups": { backups: [TONIGHT], restored: null },
+        "POST /backups/import": null,
+      });
+      renderSettings("data", false);
+
+      (await screen.findByRole("button", { name: "Restore…" })).click();
+      const card = await screen.findByRole("dialog");
+      within(card).getByRole("button", { name: "Choose an export…" }).click();
+      expect(
+        await within(card).findByRole("radio", {
+          name: "Tatami export 2026-11-21.zip · an export",
+        }),
+      ).toHaveAttribute("aria-checked", "true");
+      expect(card).toHaveTextContent("Tatami's records become the export's, your settings too.");
+      within(card).getByRole("button", { name: "Import it" }).click();
+
+      await waitFor(() => expect(shell.invoke).toHaveBeenCalledWith("restart_engine"));
+      expect(body(fetch, "POST", "/backups/import")).toEqual({
+        path: "D:\\Backups\\Tatami export 2026-11-21.zip",
+      });
+      expect(
+        await screen.findByText("Tatami is starting again to import Tatami export 2026-11-21.zip."),
+      ).toBeInTheDocument();
+    });
+
+    it("says what kind each backup is", async () => {
+      const byHand = { ...backup(stamp(0, "14:12")), byHand: true };
+      const imported = `tatami ${stamp(0, "14:20").replace("T", " ").replace(":", "")} from an export (2).db`;
+      fakeEngine({
+        "/data": DATA,
+        "/backups": {
+          backups: [byHand, TONIGHT],
+          restored: { name: imported, at: new Date().toISOString(), problem: null },
+        },
+      });
+      renderSettings("data");
+
+      expect(await screen.findByText("Imported the export.")).toBeInTheDocument();
+      screen.getByRole("button", { name: "Restore…" }).click();
+      expect(
+        await screen.findByRole("radio", { name: "Today 14:12 · by hand, 47 MB" }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "Today 03:00, 47 MB" })).toBeInTheDocument();
+    });
+
+    it("says how today's restore went", async () => {
+      fakeEngine({
+        "/data": DATA,
+        "/backups": {
+          backups: [TONIGHT, LAST_NIGHT],
+          restored: { name: LAST_NIGHT.name, at: new Date().toISOString(), problem: null },
+        },
+      });
+      renderSettings("data");
+
+      expect(
+        await screen.findByText("Restored the backup from yesterday 03:00."),
+      ).toBeInTheDocument();
+    });
   });
 
-  it("says Tatami keeps to this PC, and never fetches videos", async () => {
-    fakeEngine({ "/health": HEALTH });
-    renderSettings("about");
+  describe("About", () => {
+    it("says which Tatami this is, what's inside it, and what it's for", async () => {
+      fakeEngine({
+        "/health": HEALTH,
+        "/tools": [
+          {
+            id: "ffmpeg",
+            name: "ffmpeg",
+            version: "9.1",
+            purpose: "",
+            licence: "LGPL-2.1-or-later",
+            size: 1,
+            done: 0,
+            state: "ready",
+            problem: null,
+            when: "setup",
+          },
+        ],
+      });
+      renderSettings("about");
 
-    expect(await screen.findByText(/works on videos already on this PC/)).toHaveTextContent(
-      "it never searches for or downloads videos",
-    );
+      expect(await screen.findByText("0.1.0")).toBeInTheDocument();
+      expect(screen.getByText("Checked in installed copies of Tatami")).toBeInTheDocument();
+      expect(await screen.findByText("9.1")).toBeInTheDocument();
+      for (const words of [
+        "Reads, shrinks and checks every video. Downloaded in Setup.",
+        "Scores each copy the way people see video, so only one that looks the same replaces anything.",
+        "Makes AV1 on the processor.",
+        "LGPL-2.1-or-later",
+        "BSD-2-Clause-Patent",
+        "BSD-3-Clause-Clear",
+        "For videos you have the right to keep. Everything happens on this PC: nothing is uploaded.",
+      ]) {
+        expect(screen.getByText(words)).toBeInTheDocument();
+      }
+    });
+
+    it("opens the downloads page, and the third-party notices", async () => {
+      fakeEngine({ "/health": HEALTH });
+      renderSettings("about");
+
+      (await screen.findByRole("button", { name: "Every version" })).click();
+      expect(shell.invoke).toHaveBeenCalledWith("open_downloads_page");
+      screen.getByRole("button", { name: "Third-party notices" }).click();
+      expect(shell.invoke).toHaveBeenCalledWith("open_notices");
+    });
+
+    it("says when the notices can't be opened", async () => {
+      fakeEngine({ "/health": HEALTH });
+      renderSettings("about");
+      const answer = shell.invoke.getMockImplementation();
+      shell.invoke.mockImplementation((command: string, args?: unknown) =>
+        command === "open_notices"
+          ? Promise.reject("THIRD-PARTY-NOTICES.txt comes with installed copies of Tatami.")
+          : answer?.(command, args),
+      );
+
+      (await screen.findByRole("button", { name: "Third-party notices" })).click();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "THIRD-PARTY-NOTICES.txt comes with installed copies of Tatami.",
+      );
+    });
+
+    it("checks for a new version when asked, and installs the one it finds", async () => {
+      vi.stubEnv("PROD", true); // only installed copies check for updates
+      answerUpdates([null, { version: "0.3.0", notes: "- Check for a new version." }]);
+      fakeEngine({ "/health": HEALTH });
+      renderSettings("about", false);
+
+      expect(await screen.findByText("Up to date · checked today")).toBeInTheDocument();
+      expect(await screen.findByText("0.1.0")).toBeInTheDocument();
+      screen.getByRole("button", { name: "Check now" }).click();
+
+      expect(await screen.findByText("Tatami 0.3.0 is ready to install")).toBeInTheDocument();
+      expect(checks()).toBe(2);
+      expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+      screen.getByRole("button", { name: "Restart and update" }).click();
+
+      await waitFor(() => expect(shell.invoke).toHaveBeenCalledWith("install_update"));
+    });
+
+    it("says why it couldn't check, and checks again when asked", async () => {
+      vi.stubEnv("PROD", true);
+      answerUpdates(["error sending request", null]);
+      fakeEngine({ "/health": HEALTH });
+      renderSettings("about", false);
+
+      expect(
+        await screen.findByText("Can't check right now: error sending request"),
+      ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Check now" }).click();
+
+      expect(await screen.findByText("Up to date · checked today")).toBeInTheDocument();
+    });
+
+    it("leaves checking for updates to installed copies", async () => {
+      fakeEngine({ "/health": HEALTH });
+      renderSettings("about");
+
+      expect(await screen.findByText("Checked in installed copies of Tatami")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+      expect(checks()).toBe(0);
+    });
   });
 
-  it("says when the engine isn't running", async () => {
-    shell.invoke.mockImplementation(async (command: string) =>
-      command === "engine_status"
-        ? { state: "failed", message: "It stopped unexpectedly.", details: "" }
-        : undefined,
-    );
-    fakeEngine({});
-    renderSettings("about", false);
-
-    expect(await screen.findByText("Not running")).toBeInTheDocument();
-  });
-
-  it("opens the downloads page to show every version and what changed", async () => {
-    fakeEngine({ "/health": HEALTH });
-    renderSettings("about");
-
-    (await screen.findByRole("button", { name: "Every version and what changed" })).click();
-
-    expect(shell.invoke).toHaveBeenCalledWith("open_downloads_page");
-  });
-
-  it("checks for a new version when asked, and installs the one it finds", async () => {
-    vi.stubEnv("PROD", true); // only installed copies check for updates
-    answerUpdates([null, { version: "0.3.0", notes: "- Check for a new version." }]);
-    fakeEngine({ "/health": HEALTH });
-    renderSettings("updates", false);
-
-    expect(
-      await screen.findByText(/^Up to date · last checked today \d\d:\d\d$/),
-    ).toBeInTheDocument();
-    expect(await screen.findByText("0.1.0")).toBeInTheDocument();
-    screen.getByRole("button", { name: "Check for a new version" }).click();
-
-    expect(await screen.findByText("Tatami 0.3.0 is ready to install")).toBeInTheDocument();
-    expect(checks()).toBe(2);
-    expect(screen.queryByRole("button", { name: "Check for a new version" })).toBeNull();
-    screen.getByRole("button", { name: "Restart and update" }).click();
-
-    await waitFor(() => expect(shell.invoke).toHaveBeenCalledWith("install_update"));
-  });
-
-  it("says why it couldn't check, and checks again when asked", async () => {
-    vi.stubEnv("PROD", true);
-    answerUpdates(["error sending request", null]);
-    fakeEngine({ "/health": HEALTH });
-    renderSettings("updates", false);
-
-    expect(
-      await screen.findByText("Can't check right now: error sending request"),
-    ).toBeInTheDocument();
-    screen.getByRole("button", { name: "Check for a new version" }).click();
-
-    expect(await screen.findByText(/^Up to date · last checked today/)).toBeInTheDocument();
-  });
-
-  it("leaves checking for updates to installed copies", async () => {
+  it("takes Updates, which moved, to About", async () => {
     fakeEngine({ "/health": HEALTH });
     renderSettings("updates");
 
-    expect(await screen.findByText("Checked in installed copies of Tatami")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Check for a new version" })).toBeNull();
-    expect(checks()).toBe(0);
+    expect(await screen.findByRole("heading", { level: 2, name: "About" })).toBeInTheDocument();
   });
 
   it("takes an unknown section to the first", async () => {
-    fakeEngine({});
+    fakeEngine({ "/settings": SETTINGS });
     renderSettings("nowhere");
 
-    expect(
-      await screen.findByRole("switch", { name: "Start Tatami when Windows starts" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("switch", { name: "Start with Windows" })).toBeInTheDocument();
   });
 });
