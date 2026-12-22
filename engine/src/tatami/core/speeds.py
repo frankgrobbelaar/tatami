@@ -12,8 +12,9 @@ the step. A step's time is its work over its speed (`seconds_for`), the work as 
 
 Before a kind has been measured its speed comes from the PC check, which times each encoder,
 VMAF and a decode at 1080p (tatami/core/hardware.py's `guesses`, scaled by the picture's pixels
-a second). Each finished file blends its own speed in (an exponential moving average), so the
-speeds follow the PC. Pure: tatami/speeds.py keeps them in the settings.
+a second; making and decoding a smaller picture gain only the square root of the pixels it
+saves, `MAKING`). Each finished file blends its own speed in (an exponential moving average), so
+the speeds follow the PC. Pure: tatami/speeds.py keeps them in the settings.
 """
 
 from collections.abc import Mapping
@@ -33,6 +34,10 @@ TEST_RATE = 24  # and the frame rate its realtime factors are for
 COPY_SPEED = 100.0  # MB a second a copy to another drive is guessed at before one is timed
 EXPECTED_PROBES = 3  # the probes a search takes, about, before it has run
 CHECK_WEIGHT = 3  # a second scored with VMAF is worth this many decoded, about
+# How a smaller picture speeds up making and decoding (`prior`): by the square root of the pixels
+# it saves. The owner's 480p episodes shrank 2.7 times as fast as the 1080p check on a GTX 1660
+# Super, and checked 2.4 times as fast, not 6.75 (2026-12-22). VMAF's scoring goes by pixels.
+MAKING = 0.5
 
 
 @dataclass(frozen=True)
@@ -78,11 +83,14 @@ def kind_of(
     return Kind(encoder, format_, height_class(width, height), rate > 30, hdr, step)
 
 
-def prior(fps_1080: float, width: int, height: int, rate: float) -> float:
+def prior(fps_1080: float, width: int, height: int, rate: float, *, smaller: float = 1.0) -> float:
     """A realtime factor from frames a second at 1080p (the PC check's), for a picture of
-    this size and frame rate: the same pixels a second."""
+    this size and frame rate: the same pixels a second. A picture smaller than the check's goes
+    faster by its pixels to the power `smaller`: making and decoding one (`MAKING`) costs more
+    than its pixels, so a 480p picture, 6.75 times fewer, goes about 2.6 times as fast."""
     pixels = max(width * height, 1)
-    frames = fps_1080 * TEST_PIXELS / pixels
+    ratio = TEST_PIXELS / pixels
+    frames = fps_1080 * (ratio**smaller if ratio > 1 else ratio)
     return frames / max(rate, 1.0)
 
 

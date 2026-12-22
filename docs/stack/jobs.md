@@ -102,8 +102,11 @@ for the bar.
   The engine never shows it lower than it last did.
 - **The time left**: the step running at its pace now (ffmpeg's frames, smoothed over about ten
   seconds), then the video's later steps and the videos not started by their estimates. Each
-  estimate is moved by how the job's finished steps went against theirs: (took + 300 s) over
-  (estimated + 300 s), so the first video's few minutes don't swing an all-night job.
+  estimate is moved by how the job's finished steps went against theirs: (took + d) over
+  (estimated + d), where d is one of the job's videos (its median estimate, at most 300 s). The
+  first video's few minutes don't swing an all-night job of films, and a job of short episodes
+  trusts what they took after a few (the owner's 0.1.0 job of 22-minute episodes held on to a
+  guess of 38 s an episode for many minutes while each took about 95).
 - **The finish** lays the time left over the hours the job may run: straight through for now, the
   night's hours for tonight, each job after the one before it. Give or take is a quarter of the
   time left while it's the PC check's guess, a tenth once a video is done, rounded up to 5, 10, 20

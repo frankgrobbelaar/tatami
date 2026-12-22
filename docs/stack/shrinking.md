@@ -220,8 +220,11 @@ windows' seconds times the probes (3 before a search has run), shrinking's the v
 checking's the video's seconds plus its fresh windows' seconds three times over (VMAF is about that
 much slower than a decode), and swapping's the megabytes copied when the copy goes to another drive.
 Before a kind is measured, its speed comes from the PC check's timings scaled by the picture's
-pixels a second; each finished video blends its own in (30% each time; the first replaces the
-guess). New cards start again from the check.
+pixels a second, except that a picture smaller than the check's 1080p is made and decoded on the
+card faster only by the square root of the pixels it saves (the owner's 480p episodes shrank 2.7
+times as fast as the check, not 6.75; VMAF's scoring and the processor's encoder do go by
+pixels). Each finished video blends its own in (30% each time; the first replaces the guess). New
+cards start again from the check.
 
 Settings › This PC shows each working encoder's time for an hour of 1080p at 24 frames a second
 (measuring, shrinking and checking it), from this PC's own speeds once a video has measured them.

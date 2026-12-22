@@ -15,6 +15,9 @@ Tatami shows these notes when it offers the update.
   what every job saved still counts in Saved so far.
 
 ### Changed
+- Times are reckoned closer to the truth. A video smaller than 1080p was guessed to go as much
+  faster as it has fewer pixels, so a 480p episode was given about a third of the time it takes;
+  and a job's time left now learns from its first few videos rather than holding on to the guess.
 - Jobs' Next and Done sit side by side at the same width.
 - The third-party notices now list ffmpeg, which Tatami downloads the first time it runs and never
   ships, and ffmpeg's own licence file is kept beside it once downloaded. Setup and Settings › About

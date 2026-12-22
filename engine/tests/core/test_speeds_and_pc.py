@@ -147,6 +147,14 @@ def test_a_prior_scales_the_pc_checks_speed_by_pixels_a_second():
     assert prior(240.0, 1920, 1080, 48.0) == pytest.approx(5.0)
 
 
+def test_a_smaller_picture_is_made_faster_by_the_square_root_of_its_pixels():
+    # The owner's 480p episodes shrank 2.7 times as fast as the PC check's 1080p, not 6.75 times:
+    # making and decoding a picture costs more than its pixels. VMAF's scoring does go by pixels.
+    assert prior(240.0, 640, 480, 24.0, smaller=0.5) == pytest.approx(10.0 * 6.75**0.5)
+    assert prior(240.0, 640, 480, 24.0) == pytest.approx(10.0 * 6.75)
+    assert prior(240.0, 3840, 2160, 24.0, smaller=0.5) == pytest.approx(2.5)  # bigger: every pixel
+
+
 def test_each_file_blends_its_speed_in():
     first = blend(None, 8.0)
     assert first == Speed(8.0, 1)
@@ -187,6 +195,16 @@ def test_guesses_from_the_pc_check_before_a_kind_is_measured():
     assert found.checking is not None
     assert found.of("swapping") == 100.0
     assert guesses(None, "hevc_nvenc", episode).shrinking is None
+
+
+def test_guesses_for_a_small_picture_go_by_the_square_root_of_its_pixels():
+    episode = media("mkv", video(width=640, height=480), duration="1342.0")
+
+    found = guesses(_checked("hevc_nvenc", fps=325.0), "hevc_nvenc", episode)
+
+    rate = float(Fraction(24000, 1001))
+    assert found.shrinking == pytest.approx(325.0 * 6.75**0.5 / rate)  # about 35 times real time
+    assert found.of("shrinking") is not None
 
 
 def _hour_by_hand(making: float, decoding: float, scoring: float) -> float:

@@ -59,6 +59,18 @@ def test_a_job_slower_than_estimated_moves_the_time_left_up():
     assert timeline.file_left(waiting, factor) == pytest.approx(4200 * factor)
 
 
+def test_short_videos_trust_what_they_took_sooner():
+    # The owner's 22-minute episodes were reckoned at 38 s each and took about 95 s: three done,
+    # the time left should be most of the way there, not held back by 5 minutes of guesswork.
+    done = [video(n, 10, 15, 13, over=True, took=(10.0, 50.0, 35.0)) for n in range(1, 4)]
+    waiting = [video(n, 10, 15, 13) for n in range(4, 40)]
+
+    factor = timeline.correction([*done, *waiting])
+
+    assert factor == pytest.approx((3 * 95 + 38) / (3 * 38 + 38))
+    assert factor > 2.0
+
+
 def test_the_running_step_is_timed_by_its_pace_now():
     running = video(1, 100, 800, 100, took=(100.0, None, None), step="shrinking", within=0.25)
 

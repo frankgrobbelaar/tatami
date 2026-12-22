@@ -6,7 +6,7 @@
 - **The time left**: the video running, its frames left at its pace now (smoothed over about ten
   seconds, `Pace`), then its later steps; the videos not started, their estimates. Each estimate
   is moved by how this job's finished steps went against theirs (`correction`, damped while
-  there's little to go on).
+  there's little to go on: the estimates weigh as one video of the job's).
 - **The finish** lays the seconds left over the hours the job may run: straight through, or the
   night's hours only (`lay`), with give or take from the spread, rounded (`give_or_take`).
 - **The nights**: a row a night for a job for tonight, each video a block along the night's hours:
@@ -14,7 +14,7 @@
 """
 
 import math
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
@@ -24,7 +24,7 @@ from tatami.core.progress import Step
 type Starts = Literal["now", "tonight"]
 type BlockKind = Literal["done", "now", "planned"]
 
-DAMPING = 300.0  # seconds of estimated work the correction weighs as if it went as estimated
+DAMPING = 300.0  # at most, the seconds of estimated work the correction weighs as if as estimated
 PACE_SECONDS = 10.0  # how long the pace now is smoothed over, about
 SPREAD_GUESS = 0.25  # give or take, as a share of the time left, while it's a guess
 SPREAD_MEASURED = 0.1  # and once this PC's speeds are its own
@@ -147,14 +147,24 @@ def progress(files: Sequence[FileWork]) -> float:
 
 def correction(files: Sequence[FileWork]) -> float:
     """How this job's finished steps went against their estimates (taken over estimated), damped
-    toward 1 while there's little to go on."""
+    toward 1 while there's little to go on: the estimates weigh as one of the job's videos (its
+    median, at most `DAMPING`), so a job of short videos trusts what they took after a few."""
     took = estimated = 0.0
     for file in files:
         for each in file.steps:
             if each.took is not None and each.estimate > 0:
                 took += each.took
                 estimated += each.estimate
-    return (took + DAMPING) / (estimated + DAMPING)
+    damping = min(DAMPING, _median(file.work for file in files) or DAMPING)
+    return (took + damping) / (estimated + damping)
+
+
+def _median(values: Iterable[float]) -> float:
+    ordered = sorted(value for value in values if value > 0)
+    if not ordered:
+        return 0.0
+    middle = len(ordered) // 2
+    return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
 
 
 class Pace:

@@ -16,6 +16,7 @@ from tatami.core.progress import Step
 from tatami.core.search import CHECK_SHIFT, window_seconds, windows
 from tatami.core.speeds import (
     COPY_SPEED,
+    MAKING,
     TEST_PIXELS,
     TEST_RATE,
     Speed,
@@ -244,11 +245,14 @@ def guesses_for(
     if checked is None or tried is None or tried.fps is None:
         return Guesses()
 
-    def scaled(fps: float | None) -> float | None:
-        return prior(fps, width, height, float(rate)) if fps else None
+    def scaled(fps: float | None, smaller: float = 1.0) -> float | None:
+        return prior(fps, width, height, float(rate), smaller=smaller) if fps else None
 
-    making = scaled(tried.fps)
-    decoding, scoring = scaled(checked.decode_fps), scaled(checked.vmaf_fps)
+    # A card's encoder gains only the square root of a smaller picture's pixels; the processor's
+    # goes by pixels, as near as matters.
+    on_card = ENCODERS[encoder].maker != "processor" if encoder in ENCODERS else True
+    making = scaled(tried.fps, MAKING if on_card else 1.0)
+    decoding, scoring = scaled(checked.decode_fps, MAKING), scaled(checked.vmaf_fps)
     if making is None or decoding is None or scoring is None:
         return Guesses(shrinking=making)
     measuring = 1 / (1 / making + 1 / scoring)
