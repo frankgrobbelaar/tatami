@@ -20,8 +20,9 @@ Tatami shows these notes when it offers the update.
 ### Changed
 - A finished video's before and after open at its worst moment, where the check scored it lowest,
   rather than its middle.
-- The time left counts the time spent on videos that were left alone or failed, and no longer
-  reads nought while a video is made again after its check.
+- The time left counts all the time spent on videos that were paused or carried over to the next
+  night (not just their last stretch), left alone or failed, and no longer reads nought while a
+  video is made again after its check.
 - Times are reckoned closer to the truth. A video smaller than 1080p was guessed to go as much
   faster as it has fewer pixels, so a 480p episode was given about a third of the time it takes;
   and a job's time left now learns from its first few videos rather than holding on to the guess.
@@ -29,6 +30,10 @@ Tatami shows these notes when it offers the update.
 - The third-party notices now list ffmpeg, which Tatami downloads the first time it runs and never
   ships, and ffmpeg's own licence file is kept beside it once downloaded. Setup and Settings › About
   give its licence as its build has it: LGPL 3.0 or later, not 2.1.
+
+### Fixed
+- Shrink shows a video a job shrank as it is now: its new format, not the original's ("H.264"
+  for a video that's HEVC now). A video put back shows its own size again at once.
 
 ## 0.1.0 - 2026-12-22
 

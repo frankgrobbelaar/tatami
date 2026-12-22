@@ -414,7 +414,7 @@ class Jobs:
                 report=report, stop=stop, rest=rest,
             )  # fmt: skip
         except Stopped:
-            self._stopped(conn, job_id, file_id, began, path, choice)
+            self._stopped(conn, job_id, file_id, began, path, choice, self._so_far(live))
         except ShrinkError as error:
             log.warning("Shrinking %s failed: %s %s", path, error, error.said[-5:])
             self._over(
@@ -444,11 +444,12 @@ class Jobs:
         began: datetime,
         path: Path,
         choice: Choice,
+        seconds: dict[Step, float],
     ) -> None:
         """Back in line, not a try; the pieces made are kept, unless the job was cancelled."""
         with self._lock:
             cancelled = job_id in self._cancelling
-        self._back(conn, file_id, began)
+        self._back(conn, file_id, began, seconds=seconds)
         if cancelled:
             target = choice.folder / (choice.inside or path.name) if choice.folder else path
             try:
@@ -481,11 +482,14 @@ class Jobs:
             )
             return
         now = self._now()
+        spent = dict(outcome.seconds)
         if reason.why == "offline":
-            self._back(conn, file_id, began)
+            self._back(conn, file_id, began, seconds=spent)
         elif reason.why == "room":
             drive = library.drive_of(str(outcome.path))
-            self._back(conn, file_id, began, until=now + ROOM_EVERY, why=f"room on {drive}")
+            self._back(
+                conn, file_id, began, until=now + ROOM_EVERY, why=f"room on {drive}", seconds=spent
+            )
             if drive not in self._told_room:
                 self._told_room.add(drive)
                 self._tell(conn, f"{drive} needs room", reason.words)
@@ -495,14 +499,14 @@ class Jobs:
             ).fetchone()
             since = moment(row["held_since"]) if row is not None else None
             if since is not None and now - since >= HOLD_FOR:
-                self._over(conn, file_id, began, "left", reason=in_use().words)
+                self._over(conn, file_id, began, "left", reason=in_use().words, seconds=spent)
                 return
             with conn:
                 conn.execute(
                     "UPDATE job_files SET held_since = COALESCE(held_since, ?) WHERE id = ?",
                     (now.isoformat(), file_id),
                 )
-            self._back(conn, file_id, began, until=now + HOLD_EVERY)
+            self._back(conn, file_id, began, until=now + HOLD_EVERY, seconds=spent)
 
     def _back(
         self,
@@ -512,14 +516,21 @@ class Jobs:
         *,
         until: datetime | None = None,
         why: str | None = None,
+        seconds: dict[Step, float] | None = None,
     ) -> None:
-        """A video back in line (its try given back), waiting till `until` for `why`."""
+        """A video back in line (its try given back), waiting till `until` for `why`. The time
+        its steps took this stretch is kept (`spent`), to count with the next stretch's."""
         self._ran(conn, file_id, began)
+        row = conn.execute("SELECT steps FROM job_files WHERE id = ?", (file_id,)).fetchone()
+        steps = cast("dict[str, dict[str, float | None]]", json.loads(row["steps"]))
+        for step, took in (seconds or {}).items():
+            entry = steps.setdefault(step, {"estimate": 0.0})
+            entry["spent"] = float(entry.get("spent") or 0.0) + took
         with conn:
             conn.execute(
                 "UPDATE job_files SET state = 'waiting', attempts = MAX(attempts - 1, 0), "
-                "held_until = ?, reason = ? WHERE id = ?",
-                (until.isoformat() if until else None, why, file_id),
+                "held_until = ?, reason = ?, steps = ? WHERE id = ?",
+                (until.isoformat() if until else None, why, json.dumps(steps), file_id),
             )
 
     def _over(
@@ -541,9 +552,13 @@ class Jobs:
         self._ran(conn, file_id, began)
         row = conn.execute("SELECT steps FROM job_files WHERE id = ?", (file_id,)).fetchone()
         steps = cast("dict[str, dict[str, float | None]]", json.loads(row["steps"]))
-        if seconds:
-            for step, took in seconds.items():
-                steps.setdefault(step, {"estimate": 0.0})["took"] = took
+        for step, entry in steps.items():  # what each step took, every stretch of work told
+            spent = entry.pop("spent", None)
+            took = (seconds or {}).get(cast("Step", step))
+            if took is not None or spent is not None:
+                entry["took"] = (took or 0.0) + (spent or 0.0)
+        for step, took in (seconds or {}).items():
+            steps.setdefault(step, {"estimate": 0.0, "took": took})
         with conn:
             conn.execute(
                 "UPDATE job_files SET state = ?, reason = ?, bytes_after = COALESCE(?, "
@@ -563,13 +578,10 @@ class Jobs:
                     file_id,
                 ),
             )
-        if swap_id is not None:  # the tree shows it shrunk before the reader reads it again
-            with conn:
-                conn.execute(
-                    "UPDATE files SET size = (SELECT copy_size FROM swaps WHERE id = ?) "
-                    "WHERE path = (SELECT target FROM swaps WHERE id = ?)",
-                    (swap_id, swap_id),
-                )
+        if swap_id is not None:  # the tree shows it shrunk at once, and reads the copy again
+            target = conn.execute("SELECT target FROM swaps WHERE id = ?", (swap_id,)).fetchone()
+            if target is not None:
+                library.read_again(conn, target["target"])
 
     def _ran(self, conn: sqlite3.Connection, file_id: int, began: datetime) -> None:
         """Notes a stretch of work on a video, for the nights' timeline."""
@@ -818,9 +830,10 @@ def put_back(conn: sqlite3.Connection, file_id: int, now: datetime) -> None:
     row = conn.execute("SELECT swap_id FROM job_files WHERE id = ?", (file_id,)).fetchone()
     if row is None or row["swap_id"] is None:
         raise SwapError("This video wasn't replaced, so there's nothing to put back.")
-    swap.put_back(conn, row["swap_id"], now)
+    done = swap.put_back(conn, row["swap_id"], now)
     with conn:
         conn.execute("UPDATE job_files SET state = 'put_back' WHERE id = ?", (file_id,))
+    library.read_again(conn, str(done.target))
 
 
 _SAVED = "saved_by_forgotten_jobs"  # the settings row: what forgotten jobs saved, in bytes
@@ -927,6 +940,15 @@ def _awake(wanted: bool) -> Generator[None]:
 # What the Jobs screen shows
 
 
+def _with_spent(
+    took: float | None, steps: dict[str, dict[str, float | None]], each: StepWork
+) -> float | None:
+    """A step the video running has done this stretch, with what earlier stretches spent on it."""
+    if took is None:
+        return None
+    return took + float(steps.get(each.step, {}).get("spent") or 0.0)
+
+
 def file_work(row: sqlite3.Row, live: Live | None) -> FileWork:
     """A job's video's work, for the bar and the time left."""
     steps = cast("dict[str, dict[str, float | None]]", json.loads(row["steps"]))
@@ -941,7 +963,8 @@ def file_work(row: sqlite3.Row, live: Live | None) -> FileWork:
     over = row["state"] in OVER
     if live is not None and live.file_id == row["id"] and not over:
         done_steps = tuple(
-            StepWork(each.step, each.estimate, live.took.get(each.step)) for each in work
+            StepWork(each.step, each.estimate, _with_spent(live.took.get(each.step), steps, each))
+            for each in work
         )
         within = live.done / live.total if live.total else 0.0
         return FileWork(int(row["id"]), done_steps, False, live.step, within)

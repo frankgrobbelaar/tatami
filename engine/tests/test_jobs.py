@@ -323,6 +323,36 @@ def test_pausing_stops_at_once_and_resuming_carries_on(
     assert job_state(conn, job_id) == "done"
 
 
+def test_a_video_paused_part_way_counts_the_time_of_both_its_runs(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    """A video stopped part way (paused, or the night over) and carried on later took the time
+    of every stretch of work on it, not just its last: else the job's correction takes it for
+    quicker than it was, and the time left comes out short."""
+    del videos
+    found, _clock, _told = worker
+    stand.plan["Concert 2018.mkv"] = ["wait", "done"]
+    job_id = found.add(conn, "now")
+    found.start()
+    assert stand.started.wait(10)
+    threading.Event().wait(0.3)  # measuring, for a while
+
+    found.pause(conn, job_id)
+    assert found.wait(10)
+    found.resume(conn, job_id)
+    assert found.wait(10)
+
+    row = conn.execute("SELECT state, steps FROM job_files WHERE position = 0").fetchone()
+    steps = json.loads(row["steps"])
+    assert row["state"] == "done"
+    assert steps["measuring"]["took"] >= 1.0 + 0.3  # the stand's second, and the first run's
+    assert steps["shrinking"]["took"] == pytest.approx(4.0)
+    assert "spent" not in steps["measuring"]
+
+
 def test_cancelling_ends_the_job_and_keeps_what_is_done(
     conn: sqlite3.Connection,
     videos: Path,

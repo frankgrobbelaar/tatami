@@ -231,6 +231,21 @@ def index(conn: sqlite3.Connection, folder: str, now: datetime) -> int:
     return changed
 
 
+def read_again(conn: sqlite3.Connection, path: str) -> None:
+    """A video Tatami just changed (shrunk in its place, or put back): its size and time as they
+    are now, at once, and read again by the reader, so the tree tells of it as it is."""
+    try:
+        stat = Path(path).stat()
+    except OSError:
+        return
+    with conn:
+        conn.execute(
+            "UPDATE files SET size = ?, modified = ?, video_id = NULL, facts = NULL, "
+            "problem = NULL WHERE path = ?",
+            (stat.st_size, stat.st_mtime_ns, path),
+        )
+
+
 def read_one(conn: sqlite3.Connection, programs: Programs, now: datetime) -> bool:
     """Reads the next video not yet read, with ffprobe. False when none waits."""
     row = conn.execute(

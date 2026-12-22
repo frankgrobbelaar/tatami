@@ -25,7 +25,9 @@ video read before isn't read again. From the report it keeps what the tree and t
 (`core/facts.py`): the picture's label ("H.264 · 1080p"), size, rate, HDR and length, whether
 Tatami made it, and why it's left alone in each format (`core/decide.py`), so the tree never
 reads a report again. A drive that isn't connected keeps its videos; Shrink reads every source
-again when asked and the last reading is a minute old.
+again when asked and the last reading is a minute old. A video a job shrinks in its place, or puts
+back, is read again at once (`library.read_again`): the tree shows it shrunk straight away, then
+its copy's label once read, and an original put back with its own size.
 
 A video's state comes from its facts with the choices as they are now: Tatami's own copy is
 "shrunk", one `decide.left_alone` leaves (already small, unreadable, a picture to keep) is "small"
@@ -120,7 +122,11 @@ for the bar.
 What each step took is kept for a video left alone or failed after some of its work too, as for a
 done one, so the time it spent counts in the correction (one left alone before any work, from what
 it holds, leaves all of its work undone); a video made again one notch better after its check has
-those steps to do again, so its time left never reads nought while it's being made again.
+those steps to do again, so its time left never reads nought while it's being made again. A video
+stopped part way (paused, the night over, a drive without room) keeps what its steps spent so far
+(`spent`), and what they took when it's over counts every stretch of work on it, not just its last:
+a film carried over to the next night would else count as a fraction of its time, and the
+correction would make the job's time left come out short.
 
 `core/moved.py`, pure, says why the finish moved and how last night went:
 

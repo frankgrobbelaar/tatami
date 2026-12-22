@@ -131,11 +131,13 @@ def state_of(
 ) -> tuple[State, str | None]:
     """A video's state on the tree, and why when it isn't worth shrinking: from its facts first,
     then from its quality search once one has run (`searched`: why it's left alone after it)."""
+    if made_here:  # shrunk here: so before the reader has read the copy, too
+        return "shrunk", SHRUNK_WORDS
     if facts is None:
         if problem is not None:
             return "left", f"Tatami couldn't read it: {problem}"
         return "unknown", None
-    if facts.tatami or made_here:
+    if facts.tatami:
         return "shrunk", SHRUNK_WORDS
     reason = facts.left.get(format_)
     if reason is not None:

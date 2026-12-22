@@ -223,7 +223,7 @@ def _make(
     assert found.predicted is not None  # noqa: S101 - as above
     target = _target(path, choice)
     if choice.folder is None and open_elsewhere(path):
-        return Outcome(path, in_use(), before)
+        return Outcome(path, in_use(), before, seconds=seconds)
     work = places.work_folder(path, target)
     stat = path.stat()
     source = Source(str(path), stat.st_size, stat.st_mtime_ns)
@@ -234,7 +234,9 @@ def _make(
     if plan is None or not (plan.checked and copy.exists()):
         need = round(found.predicted * ROOM_SHARE) + ROOM_SPARE
         if shutil.disk_usage(work.parent).free < need:
-            return Outcome(path, no_room(target.anchor or str(target.parent), need), before)
+            return Outcome(
+                path, no_room(target.anchor or str(target.parent), need), before, seconds=seconds
+            )
     target_quality = TARGETS[choice.quality]
     if plan is None:
         shutil.rmtree(work, ignore_errors=True)
@@ -318,7 +320,7 @@ def _make(
         else:
             done = swap.save_to(conn, path, copy, target, now(), accessed=plan.accessed)
     except InUseError:
-        return Outcome(path, in_use(), before)
+        return Outcome(path, in_use(), before, seconds=seconds)
     report(Progress("swapping", 1, 1))
     seconds["swapping"] = time.monotonic() - began
     _clear(work)

@@ -89,6 +89,13 @@ def test_a_job_shrinks_a_folder_for_real_and_puts_a_video_back(
     assert probe.read(programs, video).tatami is not None
     (on_tree,) = library.Snapshot(conn).videos
     assert on_tree.state == "shrunk"  # before the reader reads it again
+    while library.read_one(conn, programs, NOW):
+        pass
+    (on_tree,) = library.Snapshot(conn).videos
+    assert on_tree.state == "shrunk"
+    assert on_tree.facts is not None
+    assert on_tree.facts.codec == encoder.format  # the copy, read again: "hevc" or "av1"
+    assert on_tree.bytes == row["bytes_after"]
 
     card = card_of(conn, job_id, row["id"], programs)
     assert card.name == video.name
@@ -107,6 +114,14 @@ def test_a_job_shrinks_a_folder_for_real_and_puts_a_video_back(
     assert video.read_bytes() == clip.read_bytes()
     state = conn.execute("SELECT state FROM job_files WHERE id = ?", (row["id"],)).fetchone()
     assert state["state"] == "put_back"
+    (on_tree,) = library.Snapshot(conn).videos
+    assert on_tree.bytes == row["bytes_before"]  # the original's size, at once
+    while library.read_one(conn, programs, NOW):
+        pass
+    (on_tree,) = library.Snapshot(conn).videos
+    assert on_tree.state == "worth"
+    assert on_tree.facts is not None
+    assert on_tree.facts.codec != encoder.format  # the original, read again
 
 
 def test_the_plan_measures_a_ticked_video_in_the_background_unless_a_job_has_the_card(
