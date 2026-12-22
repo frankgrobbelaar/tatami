@@ -102,12 +102,23 @@ nothing in any of the six looks. Then look at it in the running app:
 
 ## Taking the README's pictures again
 
-The README's pictures (`docs/readme/`) stay the designed boards until Shrink and Jobs are built;
-then they're taken from Tatami's own screens, in Sumi, and taken again whenever a screen one shows
-changes ([AGENTS.md](AGENTS.md)). `scripts/readme-pictures.mjs` is ready for that, but till then a
-run without `--screens` stops and says so, and nothing it does writes into `docs/readme/`.
+The README's pictures (`docs/readme/`) are Tatami's own screens, in Sumi, taken again whenever a
+screen one shows changes ([AGENTS.md](AGENTS.md)). `app/src/test/readme-screens.test.tsx` draws
+them with the made-up data the boards use, and `PICTURES` in `scripts/readme-pictures.mjs` names
+them, in the README's order. From the repo's root:
 
-What it does now is shoot any test's screens in each of the six looks, from the repo's root:
+```powershell
+node scripts/readme-pictures.mjs              # every picture, into docs/readme/
+node scripts/readme-pictures.mjs shrink jobs  # just these
+```
+
+Each is shot in Sumi at twice its size and framed as the README shows it: 1280 × 883, the window
+with rounded corners, Sumi's edge and a soft shadow on a see-through background. The themes picture
+(`themes.png`) is the Shrink screen in all six looks instead: three across (Sumi, Igusa, Heri), dark
+above and light below, each with its own theme's edge and its name under it, 1600 × 800. A picture
+can also show a screen cut diagonally between dark and light (`split`), the line crossing no words.
+
+The same script shoots any test's screens in each of the six looks:
 
 ```powershell
 node scripts/readme-pictures.mjs --screens app/src/test/pages-screens.test.tsx --out <folder>
@@ -134,12 +145,6 @@ files in the folder the script deletes.
 - `--no-build` reuses `app/dist` as it is; `--keep` keeps the pages it shot, and says where.
 - `--out` is never `docs/readme/` or a folder in it: see [app/AGENTS.md](../app/AGENTS.md),
   "Pictures of a screen".
-
-Once the README's pictures come from the screens, `app/src/test/readme-screens.test.tsx` draws them
-and `PICTURES` in the script names them. `node scripts/readme-pictures.mjs` (or with the pictures'
-names) then takes each in Sumi at twice its size and frames it as the README shows it: 1280 × 883,
-the window with rounded corners, Sumi's edge and a soft shadow on a see-through background, and one
-cut diagonally between dark and light where the line crosses no words.
 
 ## Finding what's cut off
 

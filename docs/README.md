@@ -13,7 +13,7 @@ Coding agents start at [AGENTS.md](../AGENTS.md); each area (`engine/`, `app/`, 
 | [stack/shrinking.md](stack/shrinking.md) | How one video is shrunk: the quality search, the pieces, the checks, the swap, and what was measured |
 | [releasing.md](releasing.md) | Versions, the installer, updates, third-party notices, the signing key |
 | [design/](design/) | Every screen from the design canvas, as pages you can open |
-| [readme/](readme/) | The README's pictures: Tatami's screens as designed, in Sumi, taken from the pages in design/ until the app's own screens replace them |
+| [readme/](readme/) | The README's pictures: Tatami's own screens, in Sumi, with made-up videos, taken by `scripts/readme-pictures.mjs` |
 
 ## The stack
 

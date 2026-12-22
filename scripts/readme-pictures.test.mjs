@@ -9,10 +9,13 @@ import {
   boxesToRetake,
   drawSettled,
   EDGE_SWITCHES,
+  EDGES,
   FONTS,
   FRAME,
   framePage,
+  GRID,
   inWords,
+  lookName,
   PICTURES,
   pageName,
   parseArgs,
@@ -23,6 +26,7 @@ import {
   splitClip,
   strayFonts,
   THEMES,
+  themesPage,
   withFonts,
 } from "./readme-pictures.mjs";
 
@@ -67,7 +71,7 @@ describe("pictures of Tatami's screens", () => {
     assert.equal(inWords(THEMES, "or"), "sumi, igusa or heri");
   });
 
-  it("frames the window as the README's will be: 1216 across, rounded, Sumi's edge, a soft shadow", () => {
+  it("frames the window as the README's are: 1216 across, rounded, Sumi's edge, a soft shadow", () => {
     assert.deepEqual(SCREEN, { width: 1440, height: 960 });
     assert.equal(README_THEME, "sumi");
     const { window: box } = FRAME;
@@ -81,6 +85,9 @@ describe("pictures of Tatami's screens", () => {
     assert.match(page, /<img src="shrink-sumi-dark.png"/);
     assert.equal(page.match(/<img /g)?.length, 1);
     assert.match(page, /inset 0 0 0 1px #36322d/); // Sumi's dark field edge only
+    assert.deepEqual(Object.keys(EDGES), THEMES);
+    for (const theme of THEMES) assert.deepEqual(Object.keys(EDGES[theme]), ["dark", "light"]);
+    assert.deepEqual(EDGES.sumi, { dark: "#36322d", light: "#cbc9c1" });
   });
 
   it("cuts a screen diagonally, the light half right of the line, each half with its own edge", () => {
@@ -92,27 +99,55 @@ describe("pictures of Tatami's screens", () => {
     assert.ok(page.indexOf('src="d.png"') < page.indexOf('src="l.png"'), "light over dark");
   });
 
-  it("takes none of the README's pictures yet: they're the designed boards till Shrink and Jobs are built", () => {
-    assert.deepEqual(PICTURES, []);
-    for (const args of [[], ["shrink"], ["--no-build"], ["--out", "C:\\pictures"]])
-      assert.throws(
-        () => parseArgs(args),
-        /^Error: The README's pictures stay the designed boards in docs\/readme\/ until Shrink and Jobs are built, .* --screens <test> --out <folder>$/,
-        args.join(" "),
-      );
+  it("names every picture the README shows, in its order, each a screen the README's test draws", () => {
+    const readme = readFileSync(join(root, "README.md"), "utf8");
+    const shown = [...readme.matchAll(/\]\(docs\/readme\/([\w-]+\.png)\)/g)].map((found) => found[1]);
+    assert.deepEqual(
+      PICTURES.map((each) => each.file),
+      shown,
+    );
+    assert.deepEqual(shown, ["shrink.png", "jobs.png", "card.png", "themes.png", "settings.png"]);
+    const test = readFileSync(join(root, "app", "src", "test", "readme-screens.test.tsx"), "utf8");
+    for (const { screen } of PICTURES) assert.match(test, new RegExp(`\\bit\\("${screen}"`), screen);
+    assert.deepEqual(
+      PICTURES.filter((each) => each.themes).map((each) => each.screen),
+      ["shrink"],
+    );
   });
 
-  it("reads which of the README's pictures to take, once there are some, always in Sumi", () => {
-    const pictures = [
-      { file: "shrink.png", screen: "shrink" },
-      { file: "jobs.png", screen: "jobs" },
-    ];
-    assert.deepEqual(parseArgs([], pictures), { names: [], screens: null, out: null, themes: THEMES, schemes: SCHEMES, build: true, keep: false });
-    assert.deepEqual(parseArgs(["shrink", "jobs.png", "--no-build"], pictures).names, ["shrink", "jobs"]);
-    assert.equal(parseArgs(["--out", "C:\\pictures"], pictures).out, "C:\\pictures"); // the README's, elsewhere
-    assert.throws(() => parseArgs(["shrinking"], pictures), /no picture called shrinking: shrink\.png, jobs\.png\./);
-    assert.throws(() => parseArgs(["--theme", "heri"], pictures), /the README's pictures wear Sumi/);
-    assert.throws(() => parseArgs(["--scheme", "light"], pictures), /the README's pictures wear Sumi/);
+  it("reads which of the README's pictures to take, always in Sumi", () => {
+    assert.deepEqual(parseArgs([]), { names: [], screens: null, out: null, themes: THEMES, schemes: SCHEMES, build: true, keep: false });
+    assert.deepEqual(parseArgs(["shrink", "jobs.png", "--no-build"]).names, ["shrink", "jobs"]);
+    assert.equal(parseArgs(["--no-build"]).build, false);
+    assert.equal(parseArgs(["--out", "C:\\pictures"]).out, "C:\\pictures"); // the README's, elsewhere
+    assert.throws(() => parseArgs(["shrinking"]), /no picture called shrinking: shrink\.png, jobs\.png, card\.png, themes\.png, settings\.png\./);
+    assert.throws(() => parseArgs(["--theme", "heri"]), /the README's pictures wear Sumi/);
+    assert.throws(() => parseArgs(["--scheme", "light"]), /the README's pictures wear Sumi/);
+  });
+
+  it("lays the themes picture out three across, dark above and light below, each look named", () => {
+    const { window: box, side, top, gap, label } = GRID;
+    assert.equal(side * 2 + box.width * 3 + gap * 2, GRID.width);
+    assert.equal(box.height, Math.round((SCREEN.height * box.width) / SCREEN.width));
+    assert.ok(top + (box.height + label) * 2 <= GRID.height);
+    assert.deepEqual(
+      SCHEMES.flatMap((scheme) => THEMES.map((theme) => lookName(theme, scheme))),
+      ["Sumi, the default", "Igusa", "Heri", "Sumi, light", "Igusa, light", "Heri, light"],
+    );
+    const shots = Object.fromEntries(THEMES.flatMap((theme) => SCHEMES.map((scheme) => [`${theme}-${scheme}`, `${theme}-${scheme}.png`])));
+    const page = themesPage(shots, "index-abc.css");
+    assert.match(page, /<link rel="stylesheet" href="assets\/index-abc\.css">/);
+    assert.match(page, /html, body \{ margin: 0; background: transparent; \}/);
+    assert.deepEqual(
+      [...page.matchAll(/<img src="([\w-]+)\.png"/g)].map((found) => found[1]),
+      ["sumi-dark", "igusa-dark", "heri-dark", "sumi-light", "igusa-light", "heri-light"],
+    );
+    assert.match(page, /left: 12px; top: 8px"><div class="window"><img src="sumi-dark\.png"/);
+    assert.match(page, /left: 1076px; top: 401px"><div class="window"><img src="heri-light\.png"/);
+    // Each window has its own theme's edge, in its scheme.
+    assert.match(page, /igusa-dark\.png" alt=""><div class="edge" style="box-shadow: inset 0 0 0 1px #2e3931">/);
+    assert.match(page, /heri-light\.png" alt=""><div class="edge" style="box-shadow: inset 0 0 0 1px #c9c5d8">/);
+    assert.match(page, /<figcaption>Sumi, the default<\/figcaption>/);
   });
 
   it("reads which test's screens to shoot, and in which looks", () => {

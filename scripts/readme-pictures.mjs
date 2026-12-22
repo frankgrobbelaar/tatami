@@ -3,16 +3,16 @@
 // DOM (app/src/test/shots.ts); this wraps each with the UI's built CSS (its fonts too) in each of
 // Tatami's six looks, its three themes dark and light, and shoots it in headless Edge.
 //
+//   node scripts/readme-pictures.mjs              # the README's pictures, into docs/readme/
+//   node scripts/readme-pictures.mjs shrink jobs  # just these
 //   node scripts/readme-pictures.mjs --screens app/src/test/pages-screens.test.tsx --out <folder>
 //                                                 # a test's screens, in all six looks
 //   node scripts/readme-pictures.mjs --screens <test> --out <folder> --theme heri --scheme light
 //                                                 # in these looks only (each can be given again)
 //
-// The README's own pictures (docs/readme/) stay the designed boards until Shrink and Jobs are
-// built, so a run without --screens stops and says so, and nothing here writes into docs/readme/
-// till then. From then, `node scripts/readme-pictures.mjs` takes them from
-// app/src/test/readme-screens.test.tsx, in Sumi, each framed as the README shows it: the window
-// with rounded corners and a soft shadow, one cut diagonally between dark and light.
+// The README's pictures come from app/src/test/readme-screens.test.tsx, in Sumi, each framed as the
+// README shows it: the window with rounded corners, Sumi's edge and a soft shadow. The themes
+// picture is one screen in all six looks, three across, dark above and light below.
 //
 // --no-build uses app/dist as it is; --keep keeps the pages it shot, and says where.
 import { spawn, spawnSync } from "node:child_process";
@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const app = join(root, "app");
 
-/** Where the README's pictures are: the designed boards till Shrink and Jobs are built. */
+/** Where the README's pictures are. */
 const README = join(root, "docs", "readme");
 
 /** The window as the boards draw it, and as the screens are drawn. */
@@ -51,21 +51,33 @@ export const README_THEME = "sumi";
  * top and 48 from the foot, with room for its shadow. */
 export const FRAME = { width: 1280, height: 883, window: { left: 32, top: 24, width: 1216, height: 811 }, radius: 14 };
 
-/** The window's edge in each scheme: Sumi's field edge. */
-const EDGE = { dark: "#36322d", light: "#cbc9c1" };
+/** Each theme's field edge, dark and light (app/src/styles/tokens.css): the edge round a window
+ * shot in it. */
+export const EDGES = {
+  sumi: { dark: "#36322d", light: "#cbc9c1" },
+  igusa: { dark: "#2e3931", light: "#c3cbb3" },
+  heri: { dark: "#312f3d", light: "#c9c5d8" },
+};
 
-/** The README's pictures, each from a screen readme-screens.test.tsx draws: none yet, as the README
- * shows the designed boards till Shrink and Jobs are built. Each will be `{ file, screen }`; one
- * shown dark and light at once adds `split`, the line between them: where it crosses the window's
- * top, then its foot (the screen's own pixels), chosen where it crosses no words, at least 6 px
- * clear of each. When that screen changes, look at the cut again. */
-export const PICTURES = [];
+/** The README's frames wear Sumi's. */
+const EDGE = EDGES[README_THEME];
 
-/** Why a run without --screens takes nothing yet, and what to run instead. */
-const NOT_YET =
-  "The README's pictures stay the designed boards in docs/readme/ until Shrink and Jobs are built, " +
-  "so there are none to take from Tatami's screens yet. To shoot a test's screens instead: " +
-  "node scripts/readme-pictures.mjs --screens <test> --out <folder>";
+/** The README's pictures, in the order it shows them, each from a screen readme-screens.test.tsx
+ * draws: framed in Sumi's dark, or (`themes`) that screen in all six looks. One shown dark and
+ * light at once would add `split`, the line between them: where it crosses the window's top, then
+ * its foot (the screen's own pixels), chosen where it crosses no words, at least 6 px clear of
+ * each. */
+export const PICTURES = [
+  { file: "shrink.png", screen: "shrink" },
+  { file: "jobs.png", screen: "jobs" },
+  { file: "card.png", screen: "card" },
+  { file: "themes.png", screen: "shrink", themes: true },
+  { file: "settings.png", screen: "settings" },
+];
+
+/** The themes picture: three across, each window 512 by 341 with its look's name under it, 20 apart
+ * and 12 in from each side, on a see-through background. */
+export const GRID = { width: 1600, height: 800, side: 12, top: 8, gap: 20, window: { width: 512, height: 341 }, label: 52, radius: 8 };
 
 /** A theme's name as Tatami says it: "Sumi". */
 export const titled = (theme) => `${theme.charAt(0).toUpperCase()}${theme.slice(1)}`;
@@ -77,6 +89,12 @@ export function inWords(words, last = "and") {
 
 /** A screen's page or picture in one look: "jobs-heri-light". */
 export const pageName = (screen, theme, scheme) => `${screen}-${theme}-${scheme}`;
+
+/** A look's name under it in the themes picture: "Sumi, the default", "Igusa", "Heri, light". */
+export function lookName(theme, scheme) {
+  if (scheme === "light") return `${titled(theme)}, light`;
+  return theme === README_THEME ? `${titled(theme)}, the default` : titled(theme);
+}
 
 /** The built CSS asks for its fonts at /assets/…, which a page opened from a file looks for at the
  * drive's root: beside the CSS is where they are. */
@@ -123,6 +141,32 @@ html, body { margin: 0; background: transparent; }
 `;
 }
 
+/** The themes picture's page: one screen in all six looks, `shots` each one's address by theme and
+ * scheme ("heri-light"), three across in the themes' order, dark above and light below, with the
+ * built CSS for the names' type (Sumi's, as it's the page's own). */
+export function themesPage(shots, css) {
+  const { window: box, side, top, gap, label, radius } = GRID;
+  const looks = SCHEMES.flatMap((scheme, row) => THEMES.map((theme, column) => ({ theme, scheme, row, column })));
+  const figures = looks.map(({ theme, scheme, row, column }) => {
+    const left = side + column * (box.width + gap);
+    const down = top + row * (box.height + label);
+    const edge = `box-shadow: inset 0 0 0 1px ${EDGES[theme][scheme]}`;
+    return `<figure style="left: ${left}px; top: ${down}px"><div class="window"><img src="${shots[`${theme}-${scheme}`]}" alt=""><div class="edge" style="${edge}"></div></div><figcaption>${lookName(theme, scheme)}</figcaption></figure>`;
+  });
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="assets/${css}"><style>
+html, body { margin: 0; background: transparent; }
+figure { position: absolute; margin: 0; width: ${box.width}px; }
+.window { position: relative; width: ${box.width}px; height: ${box.height}px; border-radius: ${radius}px; overflow: hidden;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25), 0 1px 3px rgb(0 0 0 / 0.2); }
+.window img, .edge { position: absolute; inset: 0; width: 100%; height: 100%; }
+.edge { border-radius: ${radius}px; }
+figcaption { margin: 14px 0 0 2px; font: 500 17px/1.2 var(--font-sans); color: #868b93; }
+</style></head>
+<body>${figures.join("")}</body></html>
+`;
+}
+
 /** Elements a screen's stand-in told a size (data-shot-box) that Edge lays out otherwise: the
  * sizes to tell them next time, or null when every one was right. */
 export function boxesToRetake(measured) {
@@ -159,8 +203,8 @@ function inReadme(folder) {
 }
 
 /** What was asked for on the command line. A test's screens go only where --out says, never into
- * docs/readme/; the README's own pictures (`pictures`) are taken only once there are some. */
-export function parseArgs(args, pictures = PICTURES) {
+ * docs/readme/, the README's own pictures. */
+export function parseArgs(args) {
   const asked = { names: [], screens: null, out: null, themes: [], schemes: [], build: true, keep: false };
   const value = (at) => {
     const given = args[at + 1];
@@ -183,12 +227,11 @@ export function parseArgs(args, pictures = PICTURES) {
     if (!asked.out) throw new Error("--screens needs --out: a test's screens aren't the README's.");
     if (inReadme(asked.out)) throw new Error("A test's screens never go into docs/readme/, the README's own pictures: give --out another folder.");
   } else {
-    if (!pictures.length) throw new Error(NOT_YET);
     if (asked.themes.length || asked.schemes.length)
       throw new Error("--theme and --scheme narrow a test's screens (--screens): the README's pictures wear Sumi.");
     for (const name of asked.names)
-      if (!pictures.some((each) => each.file === `${name}.png`))
-        throw new Error(`The README has no picture called ${name}: ${pictures.map((each) => each.file).join(", ")}.`);
+      if (!PICTURES.some((each) => each.file === `${name}.png`))
+        throw new Error(`The README has no picture called ${name}: ${PICTURES.map((each) => each.file).join(", ")}.`);
   }
   asked.themes = narrowed(asked.themes, THEMES);
   asked.schemes = narrowed(asked.schemes, SCHEMES);
@@ -567,7 +610,8 @@ async function main() {
 
     // The README's pictures, in Sumi: each screen at twice its size, which the frame then draws at
     // the README's, smoothly.
-    const names = await drawSettled({ tests: test, screens: join(work, "screens", README_THEME), site, css, tab, theme: README_THEME });
+    const settled = { [README_THEME]: join(work, "screens", README_THEME) };
+    const names = await drawSettled({ tests: test, screens: settled[README_THEME], site, css, tab, theme: README_THEME });
     mkdirSync(out, { recursive: true });
     const shot = async (name, scheme) => {
       const page = pageName(name, README_THEME, scheme);
@@ -579,7 +623,35 @@ async function main() {
       }
       return pathToFileURL(file).href;
     };
+    // The themes picture: the other themes settled (each from the one before it) the first time
+    // it's asked for, then the screen shot in each look at its own size, which the grid draws small.
+    const inEveryLook = async (name) => {
+      if (!names.includes(name)) throw new Error(`The screens test drew no screen called ${name}.`);
+      for (const [at, theme] of THEMES.entries())
+        if (!settled[theme]) {
+          settled[theme] = join(work, "screens", theme);
+          await drawSettled({ tests: test, screens: settled[theme], site, css, tab, theme, from: settled[THEMES[at - 1]] });
+        }
+      const shots = {};
+      for (const theme of THEMES)
+        for (const scheme of SCHEMES) {
+          const page = pageName(name, theme, scheme);
+          await checkFonts(page, theme, await tab.open(join(site, `${page}.html`), { ...SCREEN, scheme }), tab, true);
+          const file = join(site, `${page}.png`);
+          writeFileSync(file, await tab.shoot());
+          shots[`${theme}-${scheme}`] = pathToFileURL(file).href;
+        }
+      return shots;
+    };
     for (const picture of pictures) {
+      if (picture.themes) {
+        const grid = join(site, `grid-${picture.file.replace(/\.png$/, "")}.html`);
+        writeFileSync(grid, themesPage(await inEveryLook(picture.screen), css));
+        await tab.open(grid, { width: GRID.width, height: GRID.height });
+        writeFileSync(join(out, picture.file), await tab.shoot());
+        console.log(`  ${picture.file}`);
+        continue;
+      }
       const dark = await shot(picture.screen, "dark");
       const light = picture.split ? await shot(picture.screen, "light") : null;
       const frame = join(site, `frame-${picture.file.replace(/\.png$/, "")}.html`);

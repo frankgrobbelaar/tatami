@@ -124,12 +124,13 @@ tooltip, and the way back from damaged records.
 ## Pictures of a screen
 
 To look at a screen as Tatami draws it, in all six looks, without running Tatami, shoot it from a
-test (the README's pictures will come the same way once Shrink and Jobs are built):
+test (the README's pictures come the same way, from `src/test/readme-screens.test.tsx`):
 
 - Draw it as the other tests do, in `AppShell` with made-up data, and call `dump("name")` from
-  `src/test/shots.ts` once it has settled. Call `measuredBoxes("name")` before drawing, for a stage
-  that fits a frame to its space, or anything else that measures itself (a slider's thumb). An
-  element marked `data-shot-top` as it's dumped is shot scrolled to the top of its column.
+  `src/test/shots.ts` once it has settled; `src/test/screens.tsx` has what the screens tests share
+  (`draw`, `engine`, `shellAnswers`, `shot`). Call `measuredBoxes("name")` before drawing, for a
+  stage that fits a frame to its space, or anything else that measures itself (a slider's thumb).
+  An element marked `data-shot-top` as it's dumped is shot scrolled to the top of its column.
 - Wrap it in `describe.runIf(SHOTS)`, so it runs only when asked: it can stay in the repo.
 - A screen needs no theme or scheme of its own: the scripts wrap each one in all six
   (`<html data-theme="heri" style="color-scheme: light">`).

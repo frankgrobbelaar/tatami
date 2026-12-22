@@ -15,29 +15,17 @@
  * chosen; the damaged records' way back; an update ready; and the notes at the window's foot.
  * Skipped unless TATAMI_SHOTS names a folder. Every name is made up.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ReactNode } from "react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
-import { AppShell } from "@/components/shell/app-shell";
 import { JobsPage } from "@/features/jobs/jobs-page";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { SetupPage } from "@/features/setup/setup-page";
 import { ShrinkPage } from "@/features/shrink/shrink-page";
+import type { Damage, Pc } from "@/lib/engine";
+import { PC, PC_NO_CARD, PC_UNTESTED, READY, SETTINGS } from "./engine";
+import { draw, engine, FFMPEG, framesShown, PENDING, press, shellAnswers, shot } from "./screens";
+import { SHOTS } from "./shots";
 import {
-  type Backup,
-  type Damage,
-  EngineProvider,
-  type EngineStatus,
-  type Health,
-  type Pc,
-  type Tool,
-} from "@/lib/engine";
-import { DATA, fakeEngine, PC, PC_NO_CARD, PC_UNTESTED, READY, SETTINGS } from "./engine";
-import { dump, measuredBoxes, SHOTS } from "./shots";
-import {
-  CARD,
   CHOICES,
   JOBS,
   JOBS_NOW,
@@ -48,11 +36,8 @@ import {
   PAUSED,
   PHONE,
   PLAN,
-  RECORDINGS_VIDEOS,
   SHRINK_NOW,
   SOURCES,
-  STAGE,
-  TREES,
   VIDEOS,
   WAITING,
 } from "./shrinking";
@@ -77,169 +62,12 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 
-const HEALTH: Health = {
-  status: "ok",
-  version: "0.1.0",
-  dataDir: "C:\\Users\\Sam\\AppData\\Local\\Tatami",
-  schemaVersion: 1,
-};
-
-const FFMPEG: Tool = {
-  id: "ffmpeg",
-  name: "ffmpeg",
-  version: "9.1",
-  purpose: "Reads, shrinks and checks every kind of video.",
-  licence: "LGPL-3.0-or-later",
-  size: 82_792_900,
-  when: "setup",
-  state: "ready",
-  done: 82_792_900,
-  problem: null,
-};
-
-/** A backup made at `made`, local time: "2026-12-21T03:00". */
-function backup(made: string, kind: Partial<Backup> = {}): Backup {
-  const [date, time = ""] = made.split("T");
-  return {
-    name: `tatami ${date} ${time.replace(":", "")}.db`,
-    made,
-    size: 4_300_000,
-    beforeRestoring: false,
-    fromExport: false,
-    byHand: false,
-    ...kind,
-  };
-}
-
-const BACKUPS = {
-  backups: [
-    backup("2026-12-22T03:00"),
-    backup("2026-12-21T17:42", { byHand: true }),
-    backup("2026-12-21T03:00"),
-    backup("2026-12-20T03:00"),
-  ],
-  restored: null,
-};
-
-/** What every screen is told, unless a test says otherwise: Shrink as the boards draw it, with
- * its first folder open, and the job running two nights in. */
-const EVERYWHERE: Record<string, unknown> = {
-  "/settings": { ...SETTINGS, nightStart: "23:00", nightEnd: "07:00" },
-  "/records": null,
-  "/health": HEALTH,
-  "/tools": [FFMPEG],
-  "/data": DATA,
-  "/backups": BACKUPS,
-  "/pc": PC,
-  "/sources": SOURCES,
-  "/tree": (_init: RequestInit | undefined, url: URL) =>
-    TREES[url.searchParams.get("path") ?? ""] ?? { path: "", children: [] },
-  "/choices": CHOICES,
-  "/plan": PLAN,
-  "/jobs": JOBS,
-  "/jobs/6": RECORDINGS_VIDEOS,
-  "/jobs/6/files/41": CARD,
-  "/jobs/6/files/41/frame": () => new Response(new Blob([STAGE], { type: "image/svg+xml" })),
-};
-
-/** A frame as the page would show it: the made-up stage, written into the page so the shot has
- * it (a blob's address means nothing once the page is written out). */
-function framesShown() {
-  vi.spyOn(URL, "createObjectURL").mockReturnValue(
-    `data:image/svg+xml,${encodeURIComponent(STAGE)}`,
-  );
-  vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
-}
-
-/** Opens a menu as a pointer does (Radix opens on the press, not the click). */
-function press(button: HTMLElement) {
-  fireEvent.pointerDown(button, { button: 0, ctrlKey: false });
-}
-
 /** This PC with one encoder changed. */
 function pcWith(name: string, changed: Partial<Pc["encoders"][number]>): Pc {
   return {
     ...PC,
     encoders: PC.encoders.map((each) => (each.name === name ? { ...each, ...changed } : each)),
   };
-}
-
-/** An answer the engine never gives: what asks for it is still loading. */
-const PENDING = "pending";
-
-/** The engine for a screen: what every screen has, and `answers`. */
-function engine(answers: Record<string, unknown> = {}) {
-  const all = { ...EVERYWHERE, ...answers };
-  const waiting = Object.keys(all).filter((path) => all[path] === PENDING);
-  const fetch = fakeEngine(
-    Object.fromEntries(Object.entries(all).filter(([, answer]) => answer !== PENDING)),
-  );
-  const answer = fetch.getMockImplementation();
-  fetch.mockImplementation(async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    if (waiting.includes(url.pathname)) return new Promise<Response>(() => {});
-    return answer ? answer(input, init) : Response.json({ detail: "Not found" }, { status: 404 });
-  });
-}
-
-/** The shell's answers: the engine as `status` says, and Settings' choices. */
-function shellAnswers(status: EngineStatus = READY, update: unknown = null) {
-  shell.invoke.mockImplementation(async (command: string) => {
-    if (command === "engine_status") return status;
-    if (command === "theme") return "sumi";
-    if (command === "look") return "windows";
-    if (command === "start_with_windows") return false;
-    if (command === "keep_in_tray") return true;
-    if (command === "prepare_update") return update;
-    return undefined;
-  });
-}
-
-/** A page in the window as Tatami draws it: `route` as app.tsx routes it, opened at `at`, in the
- * shell unless it's Setup, which has its own frame. */
-function draw(route: string, at: string, element: ReactNode) {
-  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={queries}>
-      <EngineProvider>
-        <MemoryRouter initialEntries={[at]}>
-          <Routes>
-            {route === "/setup" ? (
-              <Route path={route} element={element} />
-            ) : (
-              <Route element={<AppShell />}>
-                <Route path={route} element={element} />
-              </Route>
-            )}
-          </Routes>
-        </MemoryRouter>
-      </EngineProvider>
-    </QueryClientProvider>,
-  );
-}
-
-/** Lets the page settle: the engine's answers in and shown. */
-async function settle(ms = 600) {
-  for (let waited = 0; waited < ms; waited += 100) {
-    await act(async () => {
-      await new Promise((done) => setTimeout(done, 100));
-    });
-  }
-}
-
-/** A screen drawn and written out once it shows `shows`. */
-async function shot(
-  name: string,
-  shows: string | RegExp,
-  drawIt: () => void,
-  then?: () => Promise<void>,
-) {
-  await measuredBoxes(name);
-  drawIt();
-  await screen.findAllByText(shows, {}, { timeout: 4000 });
-  await then?.();
-  await settle();
-  await dump(name);
 }
 
 describe.runIf(SHOTS)("Every page and its states", () => {

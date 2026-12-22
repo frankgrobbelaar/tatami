@@ -26,7 +26,7 @@ the night so your PC is yours by day. Nothing is uploaded, and nothing changes u
 
 ![Shrink: the folders and videos to shrink on the left, where they go on the right, and what it saves and takes underneath](docs/readme/shrink.png)
 
-<p align="center"><sub>Tatami's screens as designed, in Sumi, its default theme, with made-up videos.</sub></p>
+<p align="center"><sub>Tatami's own screens, in Sumi, its default theme, with made-up videos.</sub></p>
 
 ## Space back, nothing lost
 
