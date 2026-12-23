@@ -24,8 +24,9 @@ import { showInFolder, useExplorer } from "@/lib/explorer";
 import { fullDay, moment, onDay, span, videoBytes } from "@/lib/figures";
 import { cn } from "@/lib/utils";
 
-/** "Every track: 4 sound, 2 subtitles, the chapters". */
-function trackWords(tracks: Card["tracks"]): string {
+/** "Every track: 4 sound, 2 subtitles, the chapters"; "The tracks chosen: …" when Only these
+ * languages left some out. */
+function trackWords(tracks: Card["tracks"], leftOut: Card["leftOut"]): string {
   const parts = [
     `${tracks.sound} sound`,
     tracks.subtitles > 0 &&
@@ -34,7 +35,26 @@ function trackWords(tracks: Card["tracks"]): string {
     tracks.attachments > 0 &&
       `${tracks.attachments} ${tracks.attachments === 1 ? "attachment" : "attachments"}`,
   ].filter(Boolean);
-  return `Every track: ${parts.join(", ")}`;
+  const kept = leftOut && (leftOut.sound > 0 || leftOut.subtitles > 0);
+  return `${kept ? "The tracks chosen" : "Every track"}: ${parts.join(", ")}`;
+}
+
+/** What Only these languages left out: "2 sound tracks and 3 subtitles left out: Spanish,
+ * French". And when none of its sound was in a language chosen, that all of it was kept. */
+export function leftOutWords(leftOut: NonNullable<Card["leftOut"]>): string[] {
+  const parts = [
+    leftOut.sound > 0 && `${leftOut.sound} ${leftOut.sound === 1 ? "sound track" : "sound tracks"}`,
+    leftOut.subtitles > 0 &&
+      `${leftOut.subtitles} ${leftOut.subtitles === 1 ? "subtitle" : "subtitles"}`,
+  ].filter(Boolean);
+  const words: string[] = [];
+  if (parts.length > 0) {
+    words.push(`${parts.join(" and ")} left out: ${leftOut.languages.join(", ")}`);
+  }
+  if (leftOut.everySound) {
+    words.push("None of its sound was in a language chosen, so all of it was kept");
+  }
+  return words;
 }
 
 /**
@@ -264,7 +284,7 @@ function Details({ card, replace }: { card: Card; replace: boolean }) {
         </>
       ),
     },
-    { passed: card.checks.tracks, words: trackWords(card.tracks) },
+    { passed: card.checks.tracks, words: trackWords(card.tracks, card.leftOut) },
     { passed: card.checks.playsToEnd, words: "Plays to the end" },
     { passed: card.checks.nameAndDates, words: "Same name and dates" },
   ];
@@ -311,6 +331,13 @@ function Details({ card, replace }: { card: Card; replace: boolean }) {
             </li>
           ))}
         </ul>
+        {card.leftOut && (
+          <ul className="flex flex-col gap-1 text-12.5 text-muted">
+            {leftOutWords(card.leftOut).map((words) => (
+              <li key={words}>{words}.</li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

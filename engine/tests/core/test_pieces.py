@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from tatami.core.encode import CARD_DECODING, ENCODERS
+from tatami.core.keeping import keeping
 from tatami.core.pieces import (
     OFFSET,
     Frames,
@@ -226,3 +227,39 @@ def test_stale_statistics_are_taken_off_the_new_picture():
     assert "BPS-eng=" in command
     assert "ENCODER=" in command
     assert "title=" not in command
+
+
+def test_only_these_languages_maps_the_tracks_kept_and_moves_the_default():
+    film = media(
+        "mkv",
+        video(),
+        audio(1, disposition={}, tags={"language": "eng"}),
+        audio(2, disposition={"default": 1}, tags={"language": "spa"}),
+        audio(3, disposition={}, tags={}),
+        subtitle(4, tags={"language": "fre"}),
+    )
+    kept = keeping(film, ["eng", "jpn"], {3: "jpn"})
+
+    command = mux_command(
+        FFMPEG, PurePath("pieces.txt"), PurePath("Concert 2018.mkv"), film,
+        ENCODERS["hevc_nvenc"], PurePath("copy.mkv"), first=Fraction(0), tag="Tatami 1.0.0",
+        keeping=kept,
+    )  # fmt: skip
+
+    maps = [command[n + 1] for n, part in enumerate(command) if part == "-map"]
+    assert maps == ["0:0", "1:1", "1:3"]
+    assert command[command.index("-map_metadata:s:2") + 1] == "1:s:3"  # its own tags, by index
+    assert command[command.index("-disposition:1") + 1] == "default"  # English, the default now
+    assert command[command.index("-metadata:s:2") + 1] == "language=jpn"  # as Whisper named it
+
+
+def test_a_named_language_is_written_as_the_container_writes_it():
+    film = media("mkv", video(), audio(1, tags={}), audio(2, tags={"language": "eng"}))
+
+    command = mux_command(
+        FFMPEG, PurePath("pieces.txt"), PurePath("Concert 2018.mkv"), film,
+        ENCODERS["hevc_nvenc"], PurePath("copy.mkv"), first=Fraction(0), tag="Tatami 1.0.0",
+        keeping=keeping(film, ["fra", "eng"], {1: "fra"}),
+    )  # fmt: skip
+
+    assert command[command.index("-metadata:s:1") + 1] == "language=fre"  # MKV's own form

@@ -37,11 +37,14 @@ from tatami.config import DataPaths
 from tatami.core import moved, timeline
 from tatami.core.choices import DAYS_KEPT, Quality
 from tatami.core.decide import in_use
+from tatami.core.keeping import LeftOut, left_out_to_json
+from tatami.core.languages import chosen as chosen_languages
 from tatami.core.progress import STEPS, Progress, Step
 from tatami.core.ticks import at_or_inside, key
 from tatami.core.timeline import FileWork, Hours, Pace, StepWork
 from tatami.events import Notify
 from tatami.ffmpeg import Programs, Stopped
+from tatami.naming import Naming
 from tatami.places import Places
 from tatami.shrink import Choice, Outcome, ShrinkError, shrink
 from tatami.swap import SwapError
@@ -116,10 +119,12 @@ class Jobs:
         shrinker: Shrinker = shrink,
         places: Places | None = None,
         connected: Callable[[str], bool] = library.connected,
+        naming: Naming | None = None,
     ) -> None:
         """`shrinker` shrinks one video (tests pass a stand-in); `connected` says whether a
-        path's drive is there."""
+        path's drive is there; `naming` names sound tracks that don't say their language."""
         self._paths = paths
+        self._naming = naming
         self._programs = programs
         self._now = now
         self._notify = notify
@@ -210,6 +215,7 @@ class Jobs:
             kept.get("folder"),
             kept.get("quality", "same"),
             kept.get("format", "hevc"),
+            chosen_languages(kept.get("languages")),
         )
         new = _new_job(conn, snapshot, chosen, decided, row["starts"], self._now(), not_shrunk=True)
         if conn.execute("SELECT 1 FROM job_files WHERE job_id = ?", (new,)).fetchone() is None:
@@ -411,7 +417,7 @@ class Jobs:
             outcome = self._shrink(
                 conn, programs, path, choice, encoder,
                 keeps_hdr10=machine.keeps_hdr10, places=self._places, now=self._now,
-                report=report, stop=stop, rest=rest,
+                report=report, stop=stop, rest=rest, naming=self._naming,
             )  # fmt: skip
         except Stopped:
             self._stopped(conn, job_id, file_id, began, path, choice, self._so_far(live))
@@ -473,7 +479,7 @@ class Jobs:
                 conn, file_id, began, "done", after=outcome.after, quality=outcome.mean,
                 worst=outcome.worst, worst_at=outcome.worst_at,
                 swap_id=outcome.swap.id if outcome.swap else None,
-                seconds=dict(outcome.seconds), made=made,
+                seconds=dict(outcome.seconds), made=made, left_out=outcome.left_out,
             )  # fmt: skip
             return
         if reason.final:  # the time it took counts in the job's correction, as a done one's
@@ -548,6 +554,7 @@ class Jobs:
         swap_id: int | None = None,
         seconds: dict[Step, float] | None = None,
         made: str | None = None,
+        left_out: LeftOut | None = None,
     ) -> None:
         self._ran(conn, file_id, began)
         row = conn.execute("SELECT steps FROM job_files WHERE id = ?", (file_id,)).fetchone()
@@ -563,7 +570,8 @@ class Jobs:
             conn.execute(
                 "UPDATE job_files SET state = ?, reason = ?, bytes_after = COALESCE(?, "
                 "bytes_after), quality = ?, worst = ?, worst_at = ?, swap_id = ?, steps = ?, "
-                "made = ?, ended_at = ?, held_since = NULL, held_until = NULL WHERE id = ?",
+                "made = ?, left_out = ?, ended_at = ?, held_since = NULL, held_until = NULL "
+                "WHERE id = ?",
                 (
                     state,
                     reason,
@@ -574,6 +582,7 @@ class Jobs:
                     swap_id,
                     json.dumps(steps),
                     made,
+                    json.dumps(left_out_to_json(left_out)) if left_out is not None else None,
                     self._stamp(),
                     file_id,
                 ),
@@ -672,13 +681,7 @@ def _new_job(
     ]
     roots = [each for each in snapshot.roots if any(_touches(each, d) for d in decisions)]
     title = ", ".join(roots) or ", ".join(decisions)
-    choices = {
-        "to": chosen.to,
-        "originals": chosen.originals,
-        "folder": chosen.folder,
-        "quality": chosen.quality,
-        "format": chosen.format,
-    }
+    choices = library.choices_json(chosen)
     with conn:
         if starts == "now":
             first = conn.execute(
@@ -749,6 +752,7 @@ def _choice(
             parent = PureWindowsPath(base)
             inside = PurePath(parent.name or "") / PureWindowsPath(str(path)).relative_to(parent)
     quality = cast("Quality", kept.get("quality", "same"))
+    languages = chosen_languages(kept.get("languages"))
     return Choice(
         quality=quality,
         format="av1" if format_ == "av1" else "hevc",
@@ -756,6 +760,7 @@ def _choice(
         folder=Path(folder) if folder else None,
         inside=inside,
         least=preferences.least_saving(conn),
+        languages=frozenset(languages) if languages is not None else None,
     )
 
 

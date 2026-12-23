@@ -1661,6 +1661,20 @@
           },
           "format": {
             "$ref": "#/components/schemas/Format"
+          },
+          "languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages"
           }
         },
         "type": "object",
@@ -2104,6 +2118,16 @@
           "tracks": {
             "$ref": "#/components/schemas/Tracks"
           },
+          "leftOut": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeftOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "checks": {
             "$ref": "#/components/schemas/Checks"
           },
@@ -2148,6 +2172,7 @@
           "savedPercent",
           "duration",
           "tracks",
+          "leftOut",
           "checks",
           "moment",
           "canCompare",
@@ -3088,6 +3113,38 @@
         ],
         "title": "JobsNow"
       },
+      "LeftOut": {
+        "properties": {
+          "sound": {
+            "type": "integer",
+            "title": "Sound"
+          },
+          "subtitles": {
+            "type": "integer",
+            "title": "Subtitles"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Languages"
+          },
+          "everySound": {
+            "type": "boolean",
+            "title": "Everysound"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sound",
+          "subtitles",
+          "languages",
+          "everySound"
+        ],
+        "title": "LeftOut",
+        "description": "What a copy left out with \"Only these languages\": how many sound tracks and subtitles,\ntheir languages by name, and whether every sound track was kept as none was in a chosen\nlanguage."
+      },
       "Making": {
         "properties": {
           "when": {
@@ -3426,6 +3483,13 @@
               }
             ],
             "title": "Problem"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/Spoken"
+            },
+            "type": "array",
+            "title": "Languages"
           }
         },
         "type": "object",
@@ -3445,7 +3509,8 @@
           "finishNow",
           "giveOrTake",
           "fits",
-          "problem"
+          "problem",
+          "languages"
         ],
         "title": "Plan"
       },
@@ -3553,6 +3618,11 @@
             "$ref": "#/components/schemas/Format",
             "default": "hevc"
           },
+          "nameLanguages": {
+            "type": "boolean",
+            "title": "Namelanguages",
+            "default": false
+          },
           "notifications": {
             "type": "boolean",
             "title": "Notifications",
@@ -3636,6 +3706,37 @@
           "reading"
         ],
         "title": "Sources"
+      },
+      "Spoken": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "videos": {
+            "type": "integer",
+            "title": "Videos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "videos"
+        ],
+        "title": "Spoken",
+        "description": "A language the ticked videos' sound or subtitles are in: its code (\"eng\"; None for tracks\nthat don't say), its name, and how many of the ticked videos have it."
       },
       "Step": {
         "type": "string",

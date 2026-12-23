@@ -7,7 +7,7 @@ routes as an APIRouter in its own module, included below.
 
 import logging
 import secrets
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, closing
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +27,7 @@ from tatami.events import Notify
 from tatami.ffmpeg import Programs
 from tatami.jobs import Jobs
 from tatami.library import Reader
+from tatami.naming import Naming
 from tatami.pc_check import PcCheck
 from tatami.planning import Sampler
 from tatami.rescue import Damage, damage
@@ -112,10 +113,18 @@ def create_app(
     app.state.tools = toolbox or Tools(paths)
     app.state.care = Care(paths, now=_now)
     programs = lambda: _programs(paths, app.state.tools)  # noqa: E731
-    app.state.jobs = Jobs(paths, programs, now=_now, notify=notify)
+    busy = lambda: app.state.jobs.has_card()  # noqa: E731 - a job has the card
+    app.state.naming = Naming(paths, app.state.tools, programs, now=_now, busy=busy)
+    app.state.jobs = Jobs(paths, programs, now=_now, notify=notify, naming=app.state.naming)
     app.state.pc = PcCheck(paths, programs, now=_now, busy=app.state.jobs.has_card)
     app.state.sampler = Sampler(paths, programs, now=_now, busy=app.state.jobs.has_card)
-    app.state.reader = Reader(paths, programs, now=_now, sample=app.state.sampler)
+
+    def background(stopping: Callable[[], bool]) -> bool:
+        """The reader's turn, once everything's read: sound tracks named, then the plan
+        measured."""
+        return app.state.naming(stopping) or app.state.sampler(stopping)
+
+    app.state.reader = Reader(paths, programs, now=_now, sample=background)
     # The middleware added last runs first: CORS answers the webview's preflight
     # checks, then only requests addressed to this PC get through.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)

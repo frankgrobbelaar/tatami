@@ -1,8 +1,9 @@
 """A shrink's manifest: what its work folder is making, so a stop, a crash or the night's end loses
 one piece at most. It names the original (path, size, modified time, so a changed one starts
 again) and when it was last opened before Tatami read it (which the copy takes), the encoder and
-setting, the quality found, every piece planned with its exact times, and the pieces done. Kept
-as JSON in the work folder (tatami/shrink.py writes it after each piece). Pure.
+setting, the quality found, every piece planned with its exact times, the pieces done, and which
+tracks a checked copy carries. Kept as JSON in the work folder (tatami/shrink.py writes it after
+each piece). Pure.
 """
 
 from collections.abc import Mapping
@@ -41,6 +42,9 @@ class Manifest:
     mean: float | None = None  # VMAF's on the check's fresh windows, once it passed
     worst: float | None = None
     worst_at: float | None = None  # where that worst second is, in seconds after the start
+    # The tracks the checked copy carries when not every one as it is (Keeping.signature): a copy
+    # checked with others is put together and checked again.
+    tracks: str | None = None
 
     def todo(self) -> list[Piece]:
         return [piece for piece in self.pieces if piece.number not in self.done]
@@ -89,6 +93,7 @@ def to_json(manifest: Manifest) -> dict[str, object]:
         "mean": manifest.mean,
         "worst": manifest.worst,
         "worstAt": manifest.worst_at,
+        "tracks": manifest.tracks,
     }
 
 
@@ -141,6 +146,7 @@ def from_json(data: Json) -> Manifest | None:
         fields.decimal(data, "mean"),
         fields.decimal(data, "worst"),
         fields.decimal(data, "worstAt"),
+        fields.text(data, "tracks"),
     )
 
 

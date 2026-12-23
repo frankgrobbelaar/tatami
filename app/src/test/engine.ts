@@ -20,6 +20,7 @@ export const SETTINGS: Settings = {
   originals: "keep",
   quality: "same",
   format: "hevc",
+  nameLanguages: false,
   notifications: true,
   historyDays: null,
 };

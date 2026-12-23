@@ -73,8 +73,9 @@ def remembered(
             (str(path), stat.st_size, stat.st_mtime_ns, json.dumps(found), now.isoformat()),
         )
     (video_id,) = conn.execute("SELECT id FROM videos WHERE path = ?", (str(path),)).fetchone()
-    with conn:
+    with conn:  # what was found of the file as it was is gone with it
         conn.execute("DELETE FROM searches WHERE video_id = ?", (video_id,))
+        conn.execute("DELETE FROM named WHERE video_id = ?", (video_id,))
     return int(video_id), media_from_ffprobe(found, container_of(path))
 
 

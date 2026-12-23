@@ -102,8 +102,9 @@ drive; `quarantine.py` clears out originals whose days are up. See
 [stack/shrinking.md](stack/shrinking.md).
 
 Shrink and Jobs sit around it (`library.py` reads the sources in the background and keeps the
-ticks, `planning.py` measures for the plan, `jobs.py` is the worker; the pure parts are
-`core/ticks.py`, `core/facts.py`, `core/plan.py` and `core/timeline.py`). See
+ticks, `naming.py` has Whisper name sound tracks that don't say their language when that's on,
+`planning.py` measures for the plan, `jobs.py` is the worker; the pure parts are
+`core/ticks.py`, `core/facts.py`, `core/keeping.py`, `core/plan.py` and `core/timeline.py`). See
 [stack/jobs.md](stack/jobs.md).
 
 | Table | Holds |
@@ -113,9 +114,10 @@ ticks, `planning.py` measures for the plan, `jobs.py` is the worker; the pure pa
 | `swaps` | The journal of every copy put in place, saved elsewhere or put back: its state (moving, deleting, done, cleared, putting back, put back, failed), the paths, sizes, keep or delete, and when |
 | `sources` | Shrink's From: each folder or file added, in the order added |
 | `ticks` | The paths ticked, none under another: a video is ticked when it or a folder above it is |
-| `files` | Each video found under the sources: path, folder, size, modified time, its `videos` row, what the tree needs of it (`core/facts.py`) or why it couldn't be read |
+| `files` | Each video found under the sources: path, folder, size, modified time, its `videos` row, what the tree and the plan need of it (`core/facts.py`, its sound and subtitle tracks with their languages and sizes too) or why it couldn't be read |
+| `named` | The language Whisper named for each sound track that doesn't say its own (or that it couldn't tell), with how sure it was, by its `videos` row and track |
 | `jobs` | Each job: its title, now or tonight, its choices and the ticks it was made from, its state and place in line, what it waits for (and last waited for), how long it was paused, and when |
-| `job_files` | Each job's videos: state, reason, sizes, codecs, the look and where the check found its worst second, length, each step's estimate and what it took, tries, a video held open's times, each stretch of work, its swap |
+| `job_files` | Each job's videos: state, reason, sizes, codecs, the look and where the check found its worst second, length, each step's estimate and what it took, tries, a video held open's times, each stretch of work, its swap, and what Only these languages left out of its copy |
 
 The settings table holds the owner's choices (`/settings`), and the engine's own: `pc` (what this
 PC has and what checking it found) and `speeds` (this PC's measured speeds). Each drive a video is
@@ -127,7 +129,8 @@ anything else, and `tatami/care.py` runs the daily clear-out.
 ## Data
 
 - **The data folder**, `%LOCALAPPDATA%\Tatami`: `tatami.db` (everything Tatami knows), `logs/`
-  (`engine.log`, kept 30 days), `tools/` (ffmpeg), `cache/`, and `backups/` (the last 7 nights,
+  (`engine.log`, kept 30 days), `tools/` (ffmpeg, and Whisper once naming sound tracks' languages
+  is on), `cache/`, and `backups/` (the last 7 nights,
   each checked as it's made, and apart from them the last 7 made by hand, before a restore and
   from an export; none is ever written over). `tatami/care.py` makes tonight's backup from 03:00 (or
   the first chance after). A backup chosen in Settings is restored as the engine starts again,

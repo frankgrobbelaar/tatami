@@ -152,4 +152,22 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     ALTER TABLE jobs ADD COLUMN waited_on TEXT;  -- "room on D:", "F: to be connected"…
     ALTER TABLE job_files ADD COLUMN worst_at REAL;  -- seconds after the start
     """,
+    # 5. "Only these languages": the languages Whisper names for sound tracks that don't say
+    # their own, kept with the video as read (gone when it's read anew); what each finished
+    # video's copy left out; and every video's facts read again from its kept report, as they
+    # now hold its sound and subtitle tracks.
+    """
+    CREATE TABLE named (
+        video_id INTEGER NOT NULL REFERENCES videos (id) ON DELETE CASCADE,
+        track    INTEGER NOT NULL,  -- the sound track's index in the file
+        language TEXT,              -- as Tatami keeps it ("jpn"); NULL: Whisper couldn't tell
+        share    REAL NOT NULL,     -- how much of Whisper's answer that language held
+        named_at TEXT NOT NULL,
+        PRIMARY KEY (video_id, track)
+    ) STRICT;
+
+    ALTER TABLE job_files ADD COLUMN left_out TEXT;  -- JSON: what the copy left out, by kind
+
+    UPDATE files SET facts = NULL WHERE problem IS NULL;
+    """,
 )

@@ -1,19 +1,22 @@
 """What Shrink's tree and plan need of a video, read once from its probe and kept with it in the
 file index (the `files` table): its picture's label, size, rate, HDR and length, whether Tatami
-made it, and why it's left alone in each format (tatami/core/decide.py), so the tree's states
-come without reading a probe again. And a video's state on the tree. Pure.
+made it, why it's left alone in each format (tatami/core/decide.py), and its sound and subtitle
+tracks with their languages and sizes (for "Only these languages"), so the tree's states and the
+plan's numbers come without reading a probe again. And a video's state on the tree. Pure.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Literal, cast
 
 from tatami.core import fields
 from tatami.core.choices import FORMATS, Format
-from tatami.core.decide import left_alone
+from tatami.core.decide import FLAC_CONTAINERS, left_alone
 from tatami.core.fields import Json
+from tatami.core.keeping import kept, spoken
 from tatami.core.media import Media
+from tatami.core.sizes import track_bytes
 from tatami.core.speeds import height_class
 
 type State = Literal["worth", "small", "left", "shrunk", "unknown"]
@@ -38,6 +41,17 @@ SHRUNK_WORDS = "Already shrunk by Tatami."
 
 
 @dataclass(frozen=True)
+class Track:
+    """A sound or subtitle track: its place in the file, its kind ("audio" or "subtitle"), its
+    language as Tatami keeps it ("jpn"; None when it doesn't say) and what it takes in a copy."""
+
+    index: int
+    kind: str
+    language: str | None
+    bytes: int
+
+
+@dataclass(frozen=True)
 class Facts:
     label: str  # "H.264 · 1080p"
     codec: str
@@ -48,10 +62,21 @@ class Facts:
     duration: float
     tatami: bool  # Tatami made it
     left: Mapping[str, tuple[str, str] | None]  # by format: why it's left alone (kind, words)
+    tracks: tuple[Track, ...] = ()  # its sound and subtitles
 
     @property
     def height_class(self) -> int:
         return height_class(self.width, self.height)
+
+    def left_out_bytes(
+        self, chosen: Collection[str] | None, named: Mapping[int, str | None]
+    ) -> int:
+        """What a copy leaves out with the languages `chosen` (None: "Keep all"), Whisper's names
+        for its sound tracks that don't say their own in `named`."""
+        if chosen is None:
+            return 0
+        held, _ = kept(self.tracks, chosen, named)
+        return sum(track.bytes for track in self.tracks if track.index not in held)
 
 
 def label(codec: str, width: int, height: int) -> str:
@@ -67,8 +92,11 @@ def facts_of(media: Media) -> Facts:
     for format_ in FORMATS:
         reason = left_alone(media, format_)
         left[format_] = (reason.why, reason.words) if reason is not None else None
+    tracks = tracks_of(media)
     if video is None:
-        return Facts("No picture", "", 0, 0, 0.0, "none", float(media.duration or 0), False, left)
+        return Facts(
+            "No picture", "", 0, 0, 0.0, "none", float(media.duration or 0), False, left, tracks
+        )
     return Facts(
         label(video.codec, video.width, video.height),
         video.codec,
@@ -79,6 +107,19 @@ def facts_of(media: Media) -> Facts:
         float(media.duration or 0),
         media.tatami is not None,
         left,
+        tracks,
+    )
+
+
+def tracks_of(media: Media) -> tuple[Track, ...]:
+    """A video's sound and subtitle tracks, each with what it takes in a copy."""
+    flac = media.container in FLAC_CONTAINERS
+    streams = {stream.index: stream for stream in media.streams}
+    return tuple(
+        Track(
+            each.index, each.kind, each.language, track_bytes(media, streams[each.index], flac=flac)
+        )
+        for each in spoken(media)
     )
 
 
@@ -93,6 +134,9 @@ def facts_to_json(facts: Facts) -> dict[str, object]:
         "duration": facts.duration,
         "tatami": facts.tatami,
         "left": {key: list(value) if value else None for key, value in facts.left.items()},
+        "tracks": [
+            [track.index, track.kind, track.language, track.bytes] for track in facts.tracks
+        ],
     }
 
 
@@ -117,7 +161,27 @@ def facts_from_json(data: Json) -> Facts | None:
         fields.decimal(data, "duration") or 0.0,
         data.get("tatami") is True,
         left,
+        _tracks(data.get("tracks")),
     )
+
+
+def _tracks(value: object) -> tuple[Track, ...]:
+    """The tracks as kept: [index, kind, language, bytes] each."""
+    if not isinstance(value, list):
+        return ()
+    found: list[Track] = []
+    for each in cast("list[object]", value):
+        if not isinstance(each, list) or len(cast("list[object]", each)) != 4:
+            continue
+        index, kind, language, size = cast("list[object]", each)
+        if (
+            isinstance(index, int)
+            and kind in ("audio", "subtitle")
+            and (language is None or isinstance(language, str))
+            and isinstance(size, int)
+        ):
+            found.append(Track(index, str(kind), language, size))
+    return tuple(found)
 
 
 def state_of(

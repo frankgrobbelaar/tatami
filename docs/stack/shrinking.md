@@ -132,13 +132,42 @@ track from the original, in the original's order, copied:
   `+use_metadata_tags` would cost its cover), none in a TS. It reads
   `Tatami 1.0.0; hevc_nvenc cq 27; same: worst 93.5, mean 94.8; 2026-12-22`.
 
+### Only these languages
+
+Shrink's Sound and subtitles keeps every track (Keep all, the default: the mux above, nothing
+changed) or **Only these languages**, ticked from those the ticked videos have. A job keeps the
+choice it started with (`choices.languages`, ISO 639-2 codes as `core/languages.py` keeps them:
+"fra" however a file names French, "fre", "fr" or "fr-CA"). What a copy keeps is decided by
+`core/keeping.py`, a pure rule:
+
+- the picture, chapters, fonts and other attachments, cover images and data tracks, always;
+- a sound track in a ticked language, or one that doesn't say its language, unless Whisper named
+  it a language that isn't ticked ([whisper.md](whisper.md)); a copy is never silent: when none
+  of a video's sound would be kept, every sound track is, and its card says so;
+- subtitles in a ticked language, or that don't say theirs;
+- when the default sound or subtitle track goes, the first kept one of its kind becomes the default
+  (`-disposition:N default`); forced flags stay as they are;
+- a sound track Whisper named carries its language in the copy, as the container writes it
+  (`-metadata:s:N language=fre` in an MKV, `fra` in an MP4).
+
+The mux maps only the kept tracks, each still with its own tags. The search's prediction (kept
+with every track, as it's the same whatever is chosen) has what's left out taken off, so a video
+whose picture alone wouldn't save enough can be worth it for the sound it leaves out, and the plan's
+"after" follows (`Facts.tracks` holds each sound and subtitle track's language and size in a copy,
+for the tree and the plan). The check expects exactly the kept tracks, in order, with the
+default moved and Whisper's languages; the manifest keeps which tracks a checked copy carries, so a
+copy checked with others is put together and checked again. A finished video's card says what was
+left out ("2 sound tracks and 3 subtitles left out: Spanish, French"). Left alone stays as it was:
+an already-small HEVC isn't remuxed just to drop tracks.
+
 ## Checking it
 
 Before anything moves (`verify.py`; each check in `core/checks.py`):
 
 1. ffprobe reads the copy, and it's compared with the original: the same length (within 2 frames
    or 0.1 s), the same tracks in the same order with the same codecs (the picture new, PCM as
-   FLAC), languages, titles and dispositions, the same chapters, the same turn, and HDR10's
+   FLAC), languages, titles and dispositions (with Only these languages, the tracks kept, the
+   default moved and Whisper's languages), the same chapters, the same turn, and HDR10's
    mastering display and light levels, as near as their units tell (HEVC's 50000ths, AV1's
    65536ths).
 2. It's decoded whole, on the graphics card where it can be, with no errors and every frame (where
@@ -293,7 +322,8 @@ pictures, which no VMAF setting changes.
 - **Times kept as the file has them** (`-copyts`, `-enc_time_base:v demux`): ffmpeg otherwise
   rounds them to the frame rate, and an MKV's milliseconds can round two frames to one.
 - **Only the picture is made again.** Sound and subtitles are copied, PCM becomes FLAC losslessly,
-  and nothing is downmixed or re-encoded.
+  and nothing is downmixed or re-encoded. Only these languages leaves tracks out, when asked; it
+  never changes one it keeps.
 - **Nothing moves till every check passes**, and the swap is renames on one drive, journaled.
 
 ## Credit

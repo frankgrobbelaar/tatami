@@ -258,6 +258,9 @@ export interface Settings {
   quality: "same" | "closer" | "smaller";
   /** HEVC, or Smallest (AV1). */
   format: "hevc" | "av1";
+  /** Whisper names the sound tracks that don't say their language, for Only these languages:
+   * downloaded once this is on. */
+  nameLanguages: boolean;
   /** Told when a job ends, or stops and needs the owner. */
   notifications: boolean;
   /** Finished jobs' records are forgotten each day once they're this many days old; null keeps
@@ -448,6 +451,9 @@ export interface Choices {
   quality: "same" | "closer" | "smaller";
   /** The processor (Settings › worker) always makes AV1. */
   format: "hevc" | "av1";
+  /** Sound and subtitles: the languages Only these languages keeps ("eng", "jpn"); null keeps
+   * every track. */
+  languages: string[] | null;
 }
 
 export const useChoices = () => useEngineQuery<Choices>("/choices");
@@ -576,6 +582,18 @@ export interface Plan {
   fits: boolean;
   /** In plain words, when it doesn't fit or can't start. */
   problem: string | null;
+  /** The languages the ticked videos' sound and subtitles are in, the most first, and "No
+   * language" last (its code null), each with how many of those videos have it. */
+  languages: Spoken[];
+}
+
+/** A language the ticked videos are heard or read in. */
+export interface Spoken {
+  /** ISO 639-2, as Tatami keeps it ("eng"); null for tracks that don't say. */
+  code: string | null;
+  /** "English", "No language". */
+  name: string;
+  videos: number;
 }
 
 /** The plan, asked every second while the engine measures, and every few otherwise: it's cheap,
@@ -767,6 +785,9 @@ export interface FileCard {
   /** Seconds. */
   duration: number;
   tracks: { sound: number; subtitles: number; chapters: boolean; attachments: number };
+  /** What Only these languages left out of the copy: null when it kept every track. With
+   * `everySound`, none of its sound was in a chosen language, so all of it was kept. */
+  leftOut: { sound: number; subtitles: number; languages: string[]; everySound: boolean } | null;
   checks: { length: boolean; tracks: boolean; playsToEnd: boolean; nameAndDates: boolean };
   /** Seconds: the worst moment, where the compare opens. */
   moment: number;

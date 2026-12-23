@@ -16,6 +16,7 @@ import {
   TREES,
   VIDEOS,
 } from "@/test/shrinking";
+import { pillWords } from "./choice-pills";
 import { ShrinkPage } from "./shrink-page";
 
 const shell = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -264,6 +265,51 @@ describe("ShrinkPage", () => {
       { ...CHOICES, originals: "keep", to: "folder", folder: "E:\\Smaller" },
       { ...CHOICES, originals: "keep", to: "folder", folder: "E:\\Smaller", quality: "closer" },
     ]);
+  });
+
+  it("keeps only some languages: Windows' own first, then those ticked, never none", async () => {
+    const fetch = engine();
+    renderShrink();
+
+    const pill = await screen.findByRole("button", { name: /^Sound and subtitles/ });
+    expect(pill).toHaveTextContent("Keep all");
+    press(pill);
+    (await screen.findByRole("menuitemradio", { name: /^Only these languages/ })).click();
+    await waitFor(() => expect(sent(fetch, "PUT", "/choices")).toHaveLength(1));
+    expect(sent(fetch, "PUT", "/choices")).toEqual([{ ...CHOICES, languages: ["en"] }]);
+
+    // The menu stays open on the languages the ticked videos have.
+    const english = await screen.findByRole("menuitemcheckbox", { name: /^English/ });
+    expect(english).toHaveTextContent("296 videos");
+    expect(screen.getByRole("menuitemcheckbox", { name: /^No language/ })).toHaveTextContent(
+      "Always kept",
+    );
+    expect(screen.getByRole("menuitemcheckbox", { name: /^No language/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    screen.getByRole("menuitemcheckbox", { name: /^Japanese/ }).click();
+    await waitFor(() => expect(sent(fetch, "PUT", "/choices")).toHaveLength(2));
+    expect(sent(fetch, "PUT", "/choices")[1]).toEqual({ ...CHOICES, languages: ["en", "jpn"] });
+  });
+
+  it("says the languages kept on the pill, and won't take the last one away", async () => {
+    const fetch = engine({ "/choices": { ...CHOICES, languages: ["eng"] } });
+    renderShrink();
+
+    const pill = await screen.findByRole("button", { name: /^Sound and subtitles/ });
+    expect(pill).toHaveTextContent("English");
+    press(pill);
+    const english = await screen.findByRole("menuitemcheckbox", { name: /^English/ });
+    expect(english).toHaveAttribute("aria-checked", "true");
+    expect(english).toHaveAttribute("aria-disabled", "true");
+    english.click();
+    expect(sent(fetch, "PUT", "/choices")).toEqual([]);
+    const names = new Map(PLAN.languages.map((each) => [each.code, each.name]));
+    expect(pillWords(["eng", "jpn"], names)).toBe("English, Japanese");
+    expect(pillWords(["eng", "jpn", "spa"], names)).toBe("English + 2");
+    expect(pillWords(["kor"], names)).toBe("KOR");
+    expect(pillWords(null, names)).toBe("Keep all");
   });
 
   it("says what it all comes to, measured on this PC, and when each start would be done", async () => {

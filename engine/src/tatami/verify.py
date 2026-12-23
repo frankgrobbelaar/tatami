@@ -15,6 +15,7 @@ from tatami import probe
 from tatami.core import checks, search
 from tatami.core.encode import CARD_DECODING, decoding
 from tatami.core.media import Media
+from tatami.core.pieces import Keeping
 from tatami.core.progress import Progress, Tick
 from tatami.ffmpeg import Programs, run, run_decoding
 
@@ -51,12 +52,14 @@ def verify(
     work: Path,
     report: Callable[[Progress], None] = lambda _: None,
     stop: Callable[[], bool] = lambda: False,
+    keeping: Keeping | None = None,
 ) -> Verdict:
-    """Checks `copy` against `original` (`media`, with `frames` frames in its picture)."""
+    """Checks `copy` against `original` (`media`, with `frames` frames in its picture): with
+    "Only these languages", it holds the tracks `keeping` says."""
     video = media.video
     assert video is not None  # noqa: S101 - nothing without a picture is shrunk
     made = probe.read(programs, copy)
-    problems = list(checks.differences(media, made, new_codec))
+    problems = list(checks.differences(media, made, new_codec, keeping))
     chosen = search.windows(media.duration, video.rate, shift=search.CHECK_SHIFT)
     scored = sum(each.frames or 0 for each in chosen) or frames
     total = frames + scored

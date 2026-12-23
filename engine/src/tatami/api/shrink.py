@@ -16,6 +16,8 @@ from tatami.core import plan as rules
 from tatami.core import ticks
 from tatami.core.choices import Format, Originals, Quality
 from tatami.core.facts import State
+from tatami.core.languages import chosen as chosen_languages
+from tatami.core.languages import name_of
 from tatami.core.ticks import Tick
 from tatami.core.timeline import give_or_take, lay
 
@@ -28,6 +30,9 @@ class Choices(ApiModel):
     folder: str | None
     quality: Quality
     format: Format
+    # Sound and subtitles: the languages "Only these languages" keeps, as ISO 639-2 codes ("eng";
+    # "en" and "fre" are taken too); None keeps every track.
+    languages: list[str] | None = None
 
 
 class Folder(ApiModel):
@@ -95,6 +100,15 @@ class Drive(ApiModel):
     fits: bool
 
 
+class Spoken(ApiModel):
+    """A language the ticked videos' sound or subtitles are in: its code ("eng"; None for tracks
+    that don't say), its name, and how many of the ticked videos have it."""
+
+    code: str | None
+    name: str
+    videos: int
+
+
 class Plan(ApiModel):
     videos: int
     bytes: int
@@ -112,6 +126,7 @@ class Plan(ApiModel):
     give_or_take: float | None
     fits: bool
     problem: str | None
+    languages: list[Spoken]
 
 
 @router.get("/choices")
@@ -123,14 +138,17 @@ def get_choices(conn: Database) -> Choices:
         folder=found.folder,
         quality=found.quality,
         format=found.format,
+        languages=list(found.languages) if found.languages is not None else None,
     )
 
 
 @router.put("/choices")
 def put_choices(body: Choices, conn: Database, reader: Reading) -> Choices:
-    library.keep_choices(
-        conn, library.Choices(body.to, body.originals, body.folder, body.quality, body.format)
+    languages = chosen_languages(body.languages)
+    chosen = library.Choices(
+        body.to, body.originals, body.folder, body.quality, body.format, languages
     )
+    library.keep_choices(conn, chosen)
     reader.changed()
     return get_choices(conn)
 
@@ -272,6 +290,10 @@ def get_plan(conn: Database, sampler: Sampling, worker: Working) -> Plan:
         give_or_take=give_or_take(work, numbers.guess) if work else None,
         fits=numbers.fits and problem is None,
         problem=problem,
+        languages=[
+            Spoken(code=code, name=name_of(code), videos=count)
+            for code, count in library.languages_ticked(snapshot)
+        ],
     )
 
 

@@ -23,6 +23,7 @@ export function AboutSection() {
   const install = useInstallUpdate();
   const [noNotices, setNoNotices] = useState<string | null>(null);
   const ffmpeg = tools.data?.find((tool) => tool.id === "ffmpeg");
+  const whisper = tools.data?.find((tool) => tool.id === "whisper-small");
   return (
     <Section title="About">
       <Rows>
@@ -79,9 +80,19 @@ export function AboutSection() {
           />
           <Part
             name="VMAF"
-            tag="the AI model"
+            tag="an AI model"
             text="Scores each copy the way people see video, so only one that looks the same replaces anything."
             licence="BSD-2-Clause-Patent"
+          />
+          <Part
+            name="Whisper small"
+            tag="an AI model"
+            text={`Names the language of sound tracks that don't say theirs, for Only these languages. ${
+              whisper?.state === "ready"
+                ? "Downloaded."
+                : "Downloaded once that's turned on in Shrinking."
+            }`}
+            licence={whisper?.licence ?? "MIT"}
           />
           <Part
             name="SVT-AV1"

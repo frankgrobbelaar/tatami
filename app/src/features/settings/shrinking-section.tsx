@@ -4,9 +4,21 @@ import { Problem } from "@/components/problem";
 import { Loading, PanelSkeleton } from "@/components/skeleton";
 import { cardWork } from "@/components/this-pc";
 import { Toggle } from "@/components/toggle";
+import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";
-import { type Pc, type Settings, useChangeSettings, usePc, useSettings } from "@/lib/engine";
+import {
+  type Pc,
+  type Settings,
+  type Tool,
+  useChangeSettings,
+  useDownloadTool,
+  usePc,
+  useSettings,
+  useTools,
+} from "@/lib/engine";
+import { bytes } from "@/lib/figures";
+import { cn } from "@/lib/utils";
 import { ROW, Row, Rows, Section } from "./panel";
 import { TimeField } from "./time-field";
 
@@ -34,7 +46,8 @@ const QUALITIES: { value: Settings["quality"]; label: string; note: string }[] =
 /**
  * Settings › Shrinking: what every job starts with (Shrink can change them for a job). What does
  * the work follows the PC check: on a PC whose graphics can't make HEVC 10-bit, the processor
- * does it, so the graphics card and HEVC can't be chosen, and the rows say why.
+ * does it, so the graphics card and HEVC can't be chosen, and the rows say why. Last, Whisper
+ * naming sound tracks that don't say their language.
  */
 export function ShrinkingSection() {
   const settings = useSettings();
@@ -186,6 +199,7 @@ export function ShrinkingSection() {
               onChange={(picked) => change({ format: picked })}
             />
           </Row>
+          <NameLanguages on={stored.nameLanguages} change={change} />
         </Rows>
       )}
       {changes.error && (
@@ -195,6 +209,70 @@ export function ShrinkingSection() {
       )}
     </Section>
   );
+}
+
+const WHISPER = "whisper-small";
+
+/**
+ * Whisper naming the sound tracks that don't say their language, for Only these languages: off
+ * till it's turned on, which fetches it (once). Under it, where Whisper's download stands, with
+ * Get it or Try again when it isn't here.
+ */
+function NameLanguages(props: { on: boolean; change: (wanted: Partial<Settings>) => void }) {
+  const tools = useTools();
+  const download = useDownloadTool();
+  const whisper = tools.data?.find((tool) => tool.id === WHISPER);
+  const away = whisper !== undefined && (whisper.state === "missing" || whisper.state === "failed");
+  function get() {
+    download.mutate({ path: `/tools/${WHISPER}/download` });
+  }
+  function turn(on: boolean) {
+    props.change({ nameLanguages: on });
+    if (on && away) get();
+  }
+  return (
+    <div className={cn(ROW, "flex flex-col gap-1.5")}>
+      <Toggle
+        label="Name sound tracks that have no language"
+        text="For Only these languages: Whisper listens to a little of each such track on this PC and names its language. It downloads once."
+        checked={props.on}
+        onChange={turn}
+      />
+      {whisper && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="font-mono text-12 text-faint">
+            Whisper small, {bytes(whisper.size)}
+            {whisperState(whisper, props.on)}
+          </span>
+          {props.on && away && (
+            <Button size="sm" disabled={download.isPending} onClick={get}>
+              {whisper.state === "failed" ? "Try again" : "Get it"}
+            </Button>
+          )}
+        </div>
+      )}
+      {whisper?.state === "failed" && whisper.problem && (
+        <Problem role="alert" className="text-12.5">
+          {whisper.problem}
+        </Problem>
+      )}
+    </div>
+  );
+}
+
+/** Where Whisper's download stands: ", here", ", downloading: 42%". */
+function whisperState(whisper: Tool, on: boolean): string {
+  switch (whisper.state) {
+    case "ready":
+      return ", here";
+    case "downloading":
+    case "unpacking":
+      return `, downloading: ${Math.round((whisper.done / Math.max(whisper.size, 1)) * 100)}%`;
+    case "failed":
+      return ", didn't download";
+    default:
+      return on ? ", not downloaded yet" : ", downloaded once this is on";
+  }
 }
 
 function savings(kept: number): number[] {

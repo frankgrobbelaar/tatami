@@ -23,6 +23,7 @@ DEFAULTS = {
     "originals": "keep",
     "quality": "same",
     "format": "hevc",
+    "nameLanguages": False,
     "notifications": True,
     "historyDays": None,
 }
@@ -56,6 +57,7 @@ def test_the_shrinking_choices_are_kept_under_their_own_names(
         "originals": "delete",
         "quality": "closer",
         "format": "av1",
+        "nameLanguages": True,
         "notifications": False,
     }
 
@@ -70,6 +72,7 @@ def test_the_shrinking_choices_are_kept_under_their_own_names(
     assert preferences.originals(conn) == "delete"
     assert preferences.quality(conn) == "closer"
     assert preferences.chosen_format(conn) == "av1"
+    assert preferences.name_languages(conn) is True
 
 
 @pytest.mark.parametrize(
@@ -110,6 +113,7 @@ def test_the_engine_reads_the_defaults_before_anything_is_chosen(conn: sqlite3.C
     assert preferences.originals(conn) == "keep"
     assert preferences.quality(conn) == "same"
     assert preferences.chosen_format(conn) == "hevc"
+    assert preferences.name_languages(conn) is False
 
 
 @pytest.mark.parametrize(
@@ -121,6 +125,7 @@ def test_the_engine_reads_the_defaults_before_anything_is_chosen(conn: sqlite3.C
         ("originals", None),
         ("quality", 3),
         ("format", ["hevc"]),
+        ("name_languages", "yes"),
     ],
 )
 def test_the_engine_reads_a_value_settings_doesnt_offer_as_the_default(
@@ -136,6 +141,7 @@ def test_the_engine_reads_a_value_settings_doesnt_offer_as_the_default(
     assert preferences.quality(conn) == "same"
     assert preferences.chosen_format(conn) == "hevc"
     assert preferences.low_priority(conn) is True
+    assert preferences.name_languages(conn) is False
 
 
 def test_the_processor_makes_av1_whatever_the_format_chosen(conn: sqlite3.Connection):

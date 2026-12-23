@@ -2,7 +2,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Backup, type DataSizes, EngineProvider, type Health, type Pc } from "@/lib/engine";
+import {
+  type Backup,
+  type DataSizes,
+  EngineProvider,
+  type Health,
+  type Pc,
+  type Tool,
+} from "@/lib/engine";
 import type { ReadyUpdate } from "@/lib/updates";
 import { fakeEngine, PC, PC_NO_CARD, PC_UNTESTED, READY, SETTINGS } from "@/test/engine";
 import { SettingsPage } from "./settings-page";
@@ -113,6 +120,20 @@ function body(fetch: ReturnType<typeof fakeEngine>, method: string, path: string
   const call = sent(fetch, method, path)[at] as [unknown, RequestInit];
   return JSON.parse(String(call[1].body));
 }
+
+/** Whisper, as the engine lists its download: not here yet. */
+const WHISPER: Tool = {
+  id: "whisper-small",
+  name: "Whisper small",
+  version: "fp16 36050c4",
+  purpose: "Names the language of sound tracks that don't say theirs.",
+  licence: "MIT",
+  size: 486_233_536,
+  when: "asked",
+  state: "missing",
+  done: 0,
+  problem: null,
+};
 
 /** An engine whose settings are kept as PUT /settings sends them, as the real one keeps them. */
 function keepingEngine(answers: Record<string, unknown> = {}, settings = SETTINGS) {
@@ -314,6 +335,65 @@ describe("SettingsPage", () => {
       });
       expect(screen.getByRole("combobox", { name: "Quality" })).toHaveAccessibleDescription(
         "A copy VMAF scores closer still to the original, at its worst moments too: a little bigger.",
+      );
+    });
+
+    it("names sound tracks that have no language once asked, fetching Whisper", async () => {
+      const fetch = keepingEngine({
+        "/tools": [WHISPER],
+        "POST /tools/whisper-small/download": { ...WHISPER, state: "downloading" },
+      });
+      renderSettings("shrinking");
+
+      const naming = await screen.findByRole("switch", {
+        name: "Name sound tracks that have no language",
+      });
+      expect(naming).not.toBeChecked();
+      expect(naming).toHaveAccessibleDescription(
+        "For Only these languages: Whisper listens to a little of each such track on this PC and names its language. It downloads once.",
+      );
+      expect(await screen.findByText(/Whisper small, 486 MB/)).toHaveTextContent(
+        "Whisper small, 486 MB, downloaded once this is on",
+      );
+      naming.click();
+
+      await waitFor(() =>
+        expect(sent(fetch, "POST", "/tools/whisper-small/download")).toHaveLength(1),
+      );
+      await waitFor(() => expect(sent(fetch, "PUT", "/settings")).toHaveLength(1));
+      expect(body(fetch, "PUT", "/settings")).toEqual({ ...SETTINGS, nameLanguages: true });
+    });
+
+    it("says how far Whisper's download has got, and why it didn't come, with Try again", async () => {
+      const fetch = keepingEngine(
+        {
+          "/tools": [
+            { ...WHISPER, state: "failed", problem: "Tatami couldn't download Whisper small." },
+          ],
+          "POST /tools/whisper-small/download": { ...WHISPER, state: "downloading" },
+        },
+        { ...SETTINGS, nameLanguages: true },
+      );
+      renderSettings("shrinking");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Tatami couldn't download Whisper small.",
+      );
+      screen.getByRole("button", { name: "Try again" }).click();
+      await waitFor(() =>
+        expect(sent(fetch, "POST", "/tools/whisper-small/download")).toHaveLength(1),
+      );
+    });
+
+    it("says Whisper is here, or how much of it has come", async () => {
+      keepingEngine(
+        { "/tools": [{ ...WHISPER, state: "downloading", done: WHISPER.size / 2 }] },
+        { ...SETTINGS, nameLanguages: true },
+      );
+      renderSettings("shrinking");
+
+      expect(await screen.findByText(/Whisper small/)).toHaveTextContent(
+        "Whisper small, 486 MB, downloading: 50%",
       );
     });
 

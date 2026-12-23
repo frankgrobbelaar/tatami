@@ -18,13 +18,14 @@ Every frame keeps its exact time, constant frame rate or variable:
   (`duration`), and the final mux puts the joined picture back at the original's first time.
 """
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import PurePath
 
 from tatami.core.decide import FLAC_CONTAINERS
 from tatami.core.encode import Encoder
+from tatami.core.languages import written
 from tatami.core.media import TATAMI_TAG, Media, Stream, Video
 
 PIECE_SECONDS = 180  # about how long a piece lasts
@@ -85,6 +86,40 @@ class Frames:
         usual = gaps[len(gaps) // 2]
         slack = max(1.5, usual * 0.05)
         return gaps[0] < usual - slack or gaps[-1] > usual + slack
+
+
+@dataclass(frozen=True)
+class Keeping:
+    """What a copy keeps of its original's tracks (tatami/core/keeping.py decides): the tracks it
+    carries, in order; the languages Whisper named that the copy writes, by track; the marks a
+    track carries anew (the default moved to it); and what's left out."""
+
+    tracks: tuple[Stream, ...]
+    named: Mapping[int, str] = field(default_factory=dict[int, str])
+    marks: Mapping[int, frozenset[str]] = field(default_factory=dict[int, frozenset[str]])
+    left_out: tuple[Stream, ...] = ()
+    every_sound: bool = False  # none of its sound was in a chosen language, so all of it is kept
+    heard: Mapping[int, str] = field(default_factory=dict[int, str])  # Whisper's, kept or not
+
+    @property
+    def changed(self) -> bool:
+        """Whether the copy differs from one keeping every track as it is."""
+        return bool(self.left_out or self.named or self.marks)
+
+    def marks_of(self, stream: Stream) -> frozenset[str]:
+        """The marks a kept track carries in the copy."""
+        return self.marks.get(stream.index, stream.dispositions)
+
+    @property
+    def signature(self) -> str | None:
+        """What sets this copy's tracks apart, in a line (None: every track as it is): a copy
+        checked with other tracks is put together and checked again."""
+        if not self.changed:
+            return None
+        named = ",".join(f"{index}={code}" for index, code in sorted(self.named.items()))
+        marks = ",".join(f"{index}={'+'.join(sorted(each))}" for index, each in self.marks.items())
+        tracks = ",".join(str(each.index) for each in self.tracks)
+        return f"{tracks}|{named}|{marks}"
 
 
 @dataclass(frozen=True)
@@ -216,18 +251,20 @@ def mux_command(
     *,
     first: Fraction,
     tag: str,
+    keeping: Keeping | None = None,
 ) -> list[str]:
     """ffmpeg muxing the copy: the joined picture (`joined`, the concat list), put back at the
     original's first frame's time (`first`, seconds), with every other track of the original in
     its place and order, its tags, dispositions and chapters, all copied, but integer PCM made
     FLAC where the container holds it. The copy is in the original's container, tagged as
-    Tatami's."""
+    Tatami's. `keeping` says which tracks it carries when not all ("Only these languages"), the
+    languages Whisper named that it writes and the default moved."""
     video = media.video
     if video is None:
         raise ValueError("It has no picture to mux.")
     container = media.container
     flac = container in FLAC_CONTAINERS
-    carried = carried_tracks(media)
+    carried = list(keeping.tracks) if keeping is not None else carried_tracks(media)
     command = [
         *ffmpeg,
         *QUIET_INPUT,
@@ -250,6 +287,11 @@ def mux_command(
                 command += [f"-tag:{place}", "hvc1"]  # what Apple's players and TVs expect
         elif flac and stream.integer_pcm:
             command += [f"-c:{place}", "flac", *_forget(stream, place)]
+        if keeping is not None and stream.index in keeping.marks:
+            command += [f"-disposition:{place}", "+".join(sorted(keeping.marks[stream.index]))]
+        if keeping is not None and stream.index in keeping.named:
+            spoken = written(keeping.named[stream.index], container)
+            command += [f"-metadata:s:{place}", f"language={spoken}"]
     command += [*_tagged(container, tag), *_container_options(container, video)]
     return [*command, "-f", MUXERS[container], str(out)]
 

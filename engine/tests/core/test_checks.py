@@ -3,6 +3,7 @@
 from typing import Any
 
 from tatami.core.checks import decoded, differences, kept_look
+from tatami.core.keeping import keeping
 from tatami.core.media import Media
 from tests.core.reports import (
     LIGHT,
@@ -173,3 +174,49 @@ def test_the_full_decode():
 def test_the_look_on_fresh_windows_may_fall_a_point():
     assert kept_look(92.0, 93.0)
     assert not kept_look(91.9, 93.0)
+
+
+def _talking() -> Media:
+    """A made-up original with English and Spanish sound (Spanish the default), a sound track
+    that doesn't say its language, and English subtitles."""
+    return media(
+        "mkv",
+        video(),
+        audio(1, disposition={}, tags={"language": "eng"}),
+        audio(2, disposition={"default": 1}, tags={"language": "spa"}),
+        audio(3, disposition={}, tags={}),
+        subtitle(4, tags={"language": "eng"}),
+        tags=TAG,
+    )
+
+
+def test_a_copy_with_only_some_languages_holds_exactly_the_tracks_kept():
+    kept = keeping(_talking(), ["eng", "jpn"], {3: "jpn"})
+    copy = media(
+        "mkv",
+        video(**NEW),
+        audio(1, disposition={"default": 1}, tags={"language": "eng"}),  # the default now
+        audio(2, disposition={}, tags={"language": "jpn"}),  # Whisper's name for it
+        subtitle(3, tags={"language": "eng"}),
+        tags=TAG,
+    )
+
+    assert differences(_talking(), copy, "hevc", kept) == []
+    assert differences(_talking(), copy, "hevc") == ["The copy has 4 tracks, not 5."]
+
+
+def test_a_copy_must_carry_the_default_moved_and_whispers_name():
+    kept = keeping(_talking(), ["eng", "jpn"], {3: "jpn"})
+    copy = media(
+        "mkv",
+        video(**NEW),
+        audio(1, disposition={}, tags={"language": "eng"}),
+        audio(2, disposition={}, tags={}),
+        subtitle(3, tags={"language": "eng"}),
+        tags=TAG,
+    )
+
+    problems = differences(_talking(), copy, "hevc", kept)
+
+    assert "Track 2's marks differ in the copy (lost: default; added: none)." in problems
+    assert "Track 3's language is None in the copy, not jpn." in problems

@@ -56,7 +56,8 @@ You have two choices:
   where they are.
 
 Underneath are the job's choices: the quality ("Looks the same"), the format (HEVC, or AV1 for the
-smallest files), and the sound and subtitles (all kept). They're followed by what you'd get:
+smallest files), and the sound and subtitles (all of them, or only the languages you tick). They're
+followed by what you'd get:
 - the size now and after;
 - the hours of work it takes on this PC;
 - how much room each drive needs while it works.
@@ -118,6 +119,9 @@ This PC lists each way of shrinking that Tatami found here, tested and timed on 
 - **Every track kept.** Every sound track, subtitle, chapter, font and tag is copied as it is. So
   are the resolution, frame rate, bit depth and HDR10. Uncompressed sound (PCM, common in copies
   of discs) becomes FLAC, which loses nothing. Sound that's already compressed is never touched.
+- **Only the languages you want, if you ask.** Keep only some languages, and the sound and
+  subtitles in the others are left out of each copy. A copy is never silent, and a track that
+  doesn't say its language is kept, unless Whisper names it (when you turn that on).
 - **The picture, checked.** The picture is made again at the smallest setting that VMAF scores as
   looking the same as the original. It's judged on its worst moments, not its average, and every
   finished copy is scored again.
@@ -165,6 +169,7 @@ Every AI model Tatami uses is named here, with its licence. It runs on your PC.
 | Model | What it does in Tatami | Licence |
 | --- | --- | --- |
 | VMAF, Netflix's model of how people see video quality (inside ffmpeg) | Picks each video's setting from short samples, judged on its worst moments, then scores the finished copy against its original | BSD-2-Clause-Patent |
+| Whisper small, OpenAI's speech model (downloaded only if you turn it on, 486 MB) | Names the language of sound tracks that don't say theirs, from three short windows of each, so Only these languages can keep or leave them out | MIT |
 
 - **Nothing invented.** Tatami won't use AI "compression" that nothing can play, or AI denoising,
   which changes the picture. The video you get back is the one you had, made smaller.
@@ -178,8 +183,9 @@ with what changed ([CHANGELOG.md](CHANGELOG.md)).
 - Tatami installs just for you, without asking for an administrator, and updates itself.
 - It isn't code-signed, so SmartScreen warns the first time: More info › Run anyway.
 - The installer's first page lists everything Tatami downloads: ffmpeg, about 83 MB, on the first
-  run, from where it's published and under its own licence (LGPL). It doesn't ship inside Tatami,
-  and nothing is installed by hand.
+  run, from where it's published and under its own licence (LGPL), and Whisper small, 486 MB, only
+  if you turn on naming sound tracks' languages. Neither ships inside Tatami, and nothing is
+  installed by hand.
 
 ### What your PC needs
 

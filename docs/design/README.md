@@ -24,3 +24,14 @@ Every name on the boards is made up. The only real name is the graphics card in 
 To refresh a canvas's pages, read the canvas with Claude's Artifact tool (it saves it as a folder
 holding `project/canvas.json`), then run `node scripts/design-snapshot.mjs --<canvas> <folder>`.
 Never edit the pages by hand.
+
+## Drawn after building
+
+[languages.html](languages.html) is Only these languages (2026-12-23), drawn after it was built
+rather than on a canvas, the owner having asked for it built at once: Shrink's Sound and subtitles
+menu, Settings › Shrinking's row for Whisper, and a finished video's card saying what was left out,
+in Sumi dark and light, its pictures in [languages/](languages/). They're Tatami's own screens
+with made-up data, drawn by `app/src/features/shrink/languages-screens.test.tsx`. To take them
+again: `node scripts/readme-pictures.mjs --screens app/src/features/shrink/languages-screens.test.tsx
+--out <folder> --theme sumi`, then copy `languages-<screen>-sumi-<scheme>.png` here as
+`<screen>-<scheme>.png`.

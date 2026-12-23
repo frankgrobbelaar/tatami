@@ -16,6 +16,7 @@ import {
   SHRINK_NOW,
   WAITING,
 } from "@/test/shrinking";
+import { leftOutWords } from "./file-card";
 import { JobsPage } from "./jobs-page";
 import { NowPanel } from "./now-panel";
 
@@ -324,6 +325,39 @@ describe("JobsPage", () => {
       "src",
       "blob:a-frame",
     );
+  });
+
+  it("says on a video's card what Only these languages left out", async () => {
+    engine({
+      "/jobs/6/files/41": {
+        ...CARD,
+        tracks: { sound: 2, subtitles: 1, chapters: true, attachments: 0 },
+        leftOut: { sound: 2, subtitles: 1, languages: ["Spanish", "French"], everySound: false },
+      },
+    });
+    renderJobs();
+
+    const done = await screen.findByRole("region", { name: "Done" });
+    within(done).getAllByRole("button")[0]?.click();
+    const job = await screen.findByRole("dialog", {
+      name: "G:\\Recordings to replace, kept 7 days",
+    });
+    within(job)
+      .getByRole("button", { name: /^Concert 2015\.mkv/ })
+      .click();
+    const card = await screen.findByRole("dialog", { name: "Concert 2015.mkv" });
+
+    expect(card).toHaveTextContent("The tracks chosen: 2 sound, 1 subtitle, the chapters");
+    expect(card).toHaveTextContent("2 sound tracks and 1 subtitle left out: Spanish, French.");
+  });
+
+  it("says when none of a video's sound was in a language chosen, so all of it was kept", () => {
+    expect(
+      leftOutWords({ sound: 0, subtitles: 2, languages: ["German"], everySound: true }),
+    ).toEqual([
+      "2 subtitles left out: German",
+      "None of its sound was in a language chosen, so all of it was kept",
+    ]);
   });
 
   it("compares before and after from the keyboard", async () => {

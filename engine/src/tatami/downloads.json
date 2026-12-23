@@ -25,8 +25,56 @@
       "size": 82792900,
       "sha256": "6a8af335105d39a89a4314b03d913e5e2d37a54301ba3c88e9d4a02b04fdced7",
       "keep": "bin",
-      "notices": ["LICENSE.txt"],
+      "notices": [
+        "LICENSE.txt"
+      ],
       "by": "tatami"
+    },
+    {
+      "id": "whisper-small",
+      "name": "Whisper small",
+      "version": "fp16 36050c4",
+      "purpose": "Names the language of sound tracks that don't say theirs, for Only these languages: it listens to a little of each such track on this PC. Tatami fetches it when Name sound tracks that have no language is turned on in Settings.",
+      "licence": "MIT",
+      "home": "https://github.com/openai/whisper",
+      "url": null,
+      "size": 486233536,
+      "sha256": null,
+      "keep": null,
+      "by": "tatami",
+      "when": "asked",
+      "files": [
+        {
+          "name": "config.json",
+          "url": "https://huggingface.co/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732/config.json",
+          "size": 2227,
+          "sha256": "457854d452f17661e197d74aee12b8e74fb75ba30ebfaa7426d0d61ea1e08a18"
+        },
+        {
+          "name": "generation_config.json",
+          "url": "https://huggingface.co/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732/generation_config.json",
+          "size": 3893,
+          "sha256": "f538b28220c6a6d6f1af1458d4141cacb4ef4963df3de98a19490440c412ddf0"
+        },
+        {
+          "name": "vocab.json",
+          "url": "https://huggingface.co/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732/vocab.json",
+          "size": 1036584,
+          "sha256": "50d6a919f0a0601d56a04eb583c780d18553aa388254ba3158eb6a00f13e2c1a"
+        },
+        {
+          "name": "encoder_model_fp16.onnx",
+          "url": "https://huggingface.co/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732/onnx/encoder_model_fp16.onnx",
+          "size": 176607756,
+          "sha256": "5549cd8666ff4b694ceb128bfa48b95bdcceec29075cf2c2212f90002cc058de"
+        },
+        {
+          "name": "decoder_model_merged_fp16.onnx",
+          "url": "https://huggingface.co/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732/onnx/decoder_model_merged_fp16.onnx",
+          "size": 308583076,
+          "sha256": "22aba6c7f5193701cbe1519051b6ef097eb530ad6887b7093065ec59b830f61d"
+        }
+      ]
     }
   ]
 }

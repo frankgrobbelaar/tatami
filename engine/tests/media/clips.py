@@ -122,6 +122,29 @@ class Clips:
             *("-disposition:s:0", "forced", "-disposition:s:1", "0"),
         )
 
+    def talking(self, container: str = "mkv") -> Path:
+        """A film in three languages: English and Spanish sound (Spanish the default) and sound
+        that doesn't say its language, with English, Spanish (the default) and French
+        subtitles."""
+        srt, _, _, _ = self._sidecars()
+        subtitles = "mov_text" if container == "mp4" else "srt"
+        return self._make(
+            f"Talking 2017.{container}",
+            *_picture("25"),
+            *_tone(440),
+            *_tone(550),
+            *_tone(660),
+            *("-i", str(srt), "-i", str(srt), "-i", str(srt)),
+            *("-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a"),
+            *("-map", "4:s", "-map", "5:s", "-map", "6:s"),
+            *("-c:v", "mpeg4", "-q:v", "2", "-g", "12", "-c:a", "aac", "-c:s", subtitles),
+            *("-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=spa"),
+            *("-metadata:s:a:2", "language=und", "-metadata:s:s:0", "language=eng"),
+            *("-metadata:s:s:1", "language=spa", "-metadata:s:s:2", "language=fre"),
+            *("-disposition:a:0", "0", "-disposition:a:1", "default", "-disposition:a:2", "0"),
+            *("-disposition:s:0", "0", "-disposition:s:1", "default", "-disposition:s:2", "0"),
+        )
+
     def turned(self) -> Path:
         """An MP4 filmed upright: turned 90 degrees, with a cover picture, mov_text subtitles,
         24-bit PCM and chapters."""

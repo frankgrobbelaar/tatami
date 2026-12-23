@@ -145,9 +145,13 @@ def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path:
     choices = client.get("/choices").json()
     assert choices == {
         "to": "replace", "originals": "keep", "folder": None, "quality": "same", "format": "hevc",
+        "languages": None,
     }  # fmt: skip
     changed = client.put("/choices", json={**choices, "quality": "smaller"}).json()
     assert changed["quality"] == "smaller"
+    only = client.put("/choices", json={**changed, "languages": ["en", "fre", "eng", "und"]})
+    assert only.json()["languages"] == ["eng", "fra"]  # as Tatami keeps them, each once
+    assert client.put("/choices", json={**changed, "languages": []}).json()["languages"] is None
 
     plan = client.get("/plan").json()
     assert (plan["videos"], plan["bytes"], plan["after"], plan["measured"]) == (4, 8 * MB, None, 0)

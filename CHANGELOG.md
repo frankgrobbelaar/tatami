@@ -8,6 +8,19 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+### Added
+- Shrink's Sound and subtitles can keep only the languages you tick, from those the ticked videos
+  have, Windows' own language first: sound and subtitles in other languages are left out of each
+  copy, which saves more, and the size it comes to follows. A copy is never silent (when none of a
+  video's sound is in a language you ticked, all of it is kept), tracks that don't say their
+  language are kept, and when the default sound or subtitles go, the first kept ones become the
+  default. A finished video's card says what was left out, and Keep all is still the default.
+- Settings › Shrinking can have Whisper, OpenAI's speech model, name the sound tracks that don't
+  say their language: it listens to a little of each such track on your PC, in the background,
+  and a track it names is kept or left out like the rest, its language written in the copy. It's
+  off unless you turn it on, which downloads it once (486 MB), and it runs on any graphics card or
+  the processor.
+
 ### Changed
 - A copy that falls short on its check is made again as much better as the check says it needs,
   not just a notch better: in Tatami's first real job, 6 of 66 episodes fell short twice and were
@@ -22,6 +35,8 @@ Tatami shows these notes when it offers the update.
   a video that went uncounted, so the time left came out short.
 - A video that averages a shade over 30 frames a second is timed with the others at 30, not with
   the 50s and 60s, and judged already small as they are.
+- A finished video's card now and then showed an error where its before picture should be, when
+  it asked for the same picture twice as it opened.
 
 ## 0.2.0 - 2026-12-22
 

@@ -29,6 +29,8 @@ class Settings(ApiModel):
     originals: Originals = "keep"  # kept 7 days, or deleted once the copy is checked
     quality: Quality = "same"  # the default quality: "Looks the same"
     format: Format = "hevc"  # the default format
+    # Whisper names sound tracks that don't say their language, for "Only these languages"
+    name_languages: bool = False
     # Settings > General
     notifications: bool = True
     # Settings > Your data: the jobs' records forgotten after so many days; None keeps them

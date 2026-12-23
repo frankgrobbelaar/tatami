@@ -4,7 +4,7 @@
 next to Tatami, and every release carries it (see docs/releasing.md). It lists what actually ships:
 
 - the engine: every file PyInstaller bundled, traced to the package it came from, Python, and
-  Microsoft's C++ runtime;
+  Microsoft's C++ runtime (and DirectML, inside ONNX Runtime);
 - the shell: the Rust standard library and the crates Cargo links into tatami.exe on Windows;
 - the interface: the packages Vite bundled (from its licence report), the styles and the fonts;
 - and the installer's own parts.
@@ -12,7 +12,8 @@ next to Tatami, and every release carries it (see docs/releasing.md). It lists w
 Every licence must be one Tatami can meet by shipping this file (`ALLOWED`). Anything else stops the
 build until someone has checked it, so Tatami never ships software it may not share. Apart, after
 them, it names what Tatami downloads to the PC (downloads.json): ffmpeg, which is LGPL and never
-inside Tatami, so a bundle holding one of its files stops the build too.
+inside Tatami, so a bundle holding one of its files stops the build too, and Whisper, the model
+that names sound tracks' languages when the owner turns that on.
 
     cd engine; uv run python tools/third_party_notices.py
 """
@@ -65,8 +66,8 @@ ALLOWED = frozenset(
 # Copyleft made fine by its exception: PyInstaller's lets its bootloader be part of any program.
 ALLOWED_WITH = frozenset({"GPL-2.0-or-later WITH Bootloader-exception"})
 # Not open source, but free to pass on: Microsoft's redistributable files, which programs may carry
-# unchanged. The engine carries the Visual C++ runtime, which Python needs and Windows doesn't
-# always have (DirectML, inside ONNX Runtime, would join it if Tatami ever carries an AI model).
+# unchanged. The engine carries two: the Visual C++ runtime, which Python and ONNX Runtime need and
+# Windows doesn't always have, and DirectML, inside ONNX Runtime.
 MICROSOFT = "LicenseRef-Microsoft-Redistributable"
 _CPP_RUNTIME_TERMS = (
     "Microsoft's Visual C++ runtime ships with the engine unchanged, as Microsoft allows for\n"
@@ -74,6 +75,13 @@ _CPP_RUNTIME_TERMS = (
     "https://learn.microsoft.com/visualstudio/releases/2022/redistribution). It is Microsoft's,\n"
     "copyright Microsoft Corporation, and stays under Microsoft's terms: Tatami's licence doesn't\n"
     "cover it."
+)
+_DIRECTML_TERMS = (
+    "DirectML.dll, in ONNX Runtime's folder, is Microsoft's DirectML Redistributable Library,\n"
+    "which runs Whisper on the graphics card. ONNX Runtime ships it unchanged, as Microsoft\n"
+    "allows (https://www.nuget.org/packages/Microsoft.AI.DirectML). It is Microsoft's, copyright\n"
+    "Microsoft Corporation, and stays under Microsoft's terms: neither the MIT licence above nor\n"
+    "Tatami's covers it."
 )
 # The runtime's files, and where the engine takes them from: Windows' own copy, which Microsoft's
 # Visual C++ Redistributable installs (tatami-engine.spec sees to it, with the same pattern).
@@ -95,9 +103,12 @@ PYTHON_LICENCES = {
     "colorama": "BSD-3-Clause",
     "markdown-it-py": "MIT",
     "mdurl": "MIT",
+    "onnxruntime-directml": f"MIT AND {MICROSOFT}",  # ONNX Runtime, and DirectML inside it
     "pyinstaller": "GPL-2.0-or-later WITH Bootloader-exception",
     "shellingham": "ISC",
 }
+# What a package carries that its own licence files don't speak for, said by hand.
+PYTHON_NOTES = {"onnxruntime-directml": _DIRECTML_TERMS}
 
 # Packages that ship as CSS and font files, which Vite's report (JavaScript only) doesn't list:
 # Tailwind, and the three themes' fonts (app/src/main.tsx).
@@ -390,12 +401,13 @@ def _python_package(dist: Distribution) -> Part:
         or _spdx_id(dist.metadata.get("License") or "")
     )
     files = [Path(str(dist.locate_file(file))) for file in dist.files or ()]
+    note = PYTHON_NOTES.get(_normalise(name))
     return Part(
         name,
         version,
         licence,
         f"https://pypi.org/project/{name}/{version}/",
-        _read(file for file in files if is_licence_file(file.name)),
+        _read(file for file in files if is_licence_file(file.name)) + ((note,) if note else ()),
     )
 
 

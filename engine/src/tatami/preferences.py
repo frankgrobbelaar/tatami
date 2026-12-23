@@ -55,6 +55,12 @@ def chosen_format(conn: sqlite3.Connection) -> Format:
     return _one_of(_stored(conn, "format"), FORMATS, "hevc")
 
 
+def name_languages(conn: sqlite3.Connection) -> bool:
+    """Whether Whisper names the sound tracks that don't say their language: off unless turned
+    on in Settings > Shrinking."""
+    return _stored(conn, "name_languages") is True
+
+
 def format_made(conn: sqlite3.Connection) -> Format:
     """The format a shrink makes with the owner's choices: AV1 whatever the format chosen when
     the processor does the work (it can't make HEVC)."""

@@ -42,8 +42,11 @@ from tatami.core.hardware import (
     guesses_for,
     keeps_hdr10,
 )
+from tatami.core.languages import chosen as chosen_languages
+from tatami.core.languages import name_of
 from tatami.core.plan import Item
 from tatami.core.progress import Step
+from tatami.core.sizes import in_copy
 from tatami.core.speeds import EXPECTED_PROBES, Speed, kind_of, work_of
 from tatami.core.ticks import key
 from tatami.ffmpeg import FfmpegError, Programs
@@ -72,6 +75,8 @@ class Choices:
     folder: str | None
     quality: Quality
     format: Format
+    # Sound and subtitles: the languages "Only these languages" keeps ("eng"); None keeps all.
+    languages: tuple[str, ...] | None = None
 
 
 def choices(conn: sqlite3.Connection) -> Choices:
@@ -96,17 +101,24 @@ def choices(conn: sqlite3.Connection) -> Choices:
         folder=folder if isinstance(folder, str) and folder else None,
         quality=quality if quality in ("same", "closer", "smaller") else preferences.quality(conn),
         format=format_ if format_ in ("hevc", "av1") else preferences.chosen_format(conn),
+        languages=chosen_languages(kept.get("languages")),
     )
 
 
-def keep_choices(conn: sqlite3.Connection, chosen_: Choices) -> None:
-    value = {
+def choices_json(chosen_: Choices) -> dict[str, object]:
+    """Choices as Shrink and each job keep them."""
+    return {
         "to": chosen_.to,
         "originals": chosen_.originals,
         "folder": chosen_.folder,
         "quality": chosen_.quality,
         "format": chosen_.format,
+        "languages": list(chosen_.languages) if chosen_.languages is not None else None,
     }
+
+
+def keep_choices(conn: sqlite3.Connection, chosen_: Choices) -> None:
+    value = choices_json(chosen_)
     with conn:
         conn.execute(
             "INSERT INTO settings (key, value) VALUES (?, ?) "
@@ -355,6 +367,8 @@ class Snapshot:
                 "SELECT target, copy_size FROM swaps WHERE state IN ('done', 'cleared')"
             )
         }
+        self.named = named_tracks(conn)
+        chosen_ = self.choices.languages
         self.videos: list[Video] = []
         for row in conn.execute(
             "SELECT id, path, folder, size, video_id, facts, problem FROM files ORDER BY path"
@@ -368,6 +382,10 @@ class Snapshot:
                     reason = best_fails(TARGETS[self.choices.quality])
                 else:
                     after = int(found["predicted_size"])
+                    if facts is not None and chosen_ is not None:
+                        named = self.named.get(row["video_id"], {})
+                        left_out = facts.left_out_bytes(chosen_, named)
+                        after = max(after - in_copy(left_out, _container(row["path"])), 0)
                     reason = not_worth(row["size"], after, least)
                 if reason is not None:
                     searched = (reason.why, reason.words)
@@ -423,6 +441,43 @@ class Snapshot:
                 break
             here = parent
         return found
+
+
+def languages_ticked(snapshot: Snapshot) -> list[tuple[str | None, int]]:
+    """The languages the ticked videos' sound and subtitles are in, each with how many of those
+    videos have it, the most first (then by name), and None (no language) last. A sound track
+    Whisper named counts as its language. A language chosen that none of them has is listed with
+    none."""
+    counts: dict[str | None, int] = dict.fromkeys(snapshot.choices.languages or (), 0)
+    for video in snapshot.ticked():
+        if video.facts is None:
+            continue
+        named = snapshot.named.get(video.video_id, {}) if video.video_id is not None else {}
+        found: set[str | None] = set()
+        for track in video.facts.tracks:
+            language = track.language
+            if language is None and track.kind == "audio":
+                language = named.get(track.index)
+            found.add(language)
+        for language in found:
+            counts[language] = counts.get(language, 0) + 1
+    return sorted(
+        counts.items(),
+        key=lambda item: (item[0] is None, -item[1], name_of(item[0])),
+    )
+
+
+def named_tracks(conn: sqlite3.Connection) -> dict[int, dict[int, str | None]]:
+    """The languages Whisper named for sound tracks that don't say their own, by video (its
+    probe's row) and track; None where it couldn't tell."""
+    found: dict[int, dict[int, str | None]] = {}
+    for row in conn.execute("SELECT video_id, track, language FROM named"):
+        found.setdefault(int(row["video_id"]), {})[int(row["track"])] = row["language"]
+    return found
+
+
+def _container(path: str) -> str:
+    return PureWindowsPath(path).suffix.lower().removeprefix(".")
 
 
 def _with_tick(video: Video) -> Video:

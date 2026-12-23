@@ -24,10 +24,11 @@ a = Analysis(
 # Windows 10 and 11 have the Universal C Runtime built in. Without this, PyInstaller copies it from
 # whichever folder on PATH happens to hold it (a JDK's, say), so builds would differ between PCs.
 a.binaries = [b for b in a.binaries if not b[0].lower().startswith(("api-ms-win-", "ucrtbase"))]
-# Microsoft's Visual C++ runtime, which Python needs, isn't on every PC, so the engine carries it:
-# Windows' own copy, which Microsoft's Visual C++ Redistributable installs, never one that another
-# program keeps on PATH (ImageMagick's, a JDK's), which could be any version. The notices list it
-# as Microsoft's (tools/third_party_notices.py matches the same names).
+# Microsoft's Visual C++ runtime, which Python and ONNX Runtime need, isn't on every PC, so the
+# engine carries it: Windows' own copy, which Microsoft's Visual C++ Redistributable installs, never
+# one that another program keeps on PATH (ImageMagick's, a JDK's), which could be any version. The
+# notices list it as Microsoft's (tools/third_party_notices.py matches the same names). ONNX
+# Runtime's own DLLs, DirectML.dll among them, come with it by PyInstaller's hook for it.
 CPP_RUNTIME = re.compile(
     r"(concrt140|msvcp140(_\w+)?|vccorlib140|vcruntime140(_\w+)?)\.dll", re.IGNORECASE
 )

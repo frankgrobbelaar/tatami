@@ -3,6 +3,7 @@ and what's done), the actions on a job, a finished video's card with its frames 
 back, and forgetting old records (docs/stack/jobs.md)."""
 
 import json
+import secrets
 import sqlite3
 import time
 from collections import defaultdict
@@ -16,6 +17,8 @@ from tatami import jobs, library, probe
 from tatami.api.common import ApiModel, Database, Paths, Toolbox, Working
 from tatami.core import moved, timeline
 from tatami.core.facts import label
+from tatami.core.keeping import left_out_from_json
+from tatami.core.languages import name_of
 from tatami.core.progress import STEPS, Step
 from tatami.ffmpeg import FfmpegError, Programs, run_checked
 from tatami.swap import SwapError
@@ -158,6 +161,17 @@ class Checks(ApiModel):
     name_and_dates: bool
 
 
+class LeftOut(ApiModel):
+    """What a copy left out with "Only these languages": how many sound tracks and subtitles,
+    their languages by name, and whether every sound track was kept as none was in a chosen
+    language."""
+
+    sound: int
+    subtitles: int
+    languages: list[str]
+    every_sound: bool
+
+
 class FileCard(ApiModel):
     id: int
     job_id: int
@@ -174,6 +188,7 @@ class FileCard(ApiModel):
     saved_percent: int
     duration: float
     tracks: Tracks
+    left_out: LeftOut | None
     checks: Checks
     moment: float
     can_compare: bool
@@ -330,7 +345,9 @@ def frame_of(
     stat = source.stat()
     made = folder / f"{file_id}-{which}-{round(at * 10)}-{stat.st_size}-{stat.st_mtime_ns}.jpg"
     if not made.exists():
-        part = made.with_suffix(".part.jpg")
+        # Its own half-made file: the same frame asked for twice at once (a card drawn again as
+        # it opens) would otherwise move one ask's file from under the other.
+        part = made.with_name(f"{made.stem}.{secrets.token_hex(4)}.part.jpg")
         try:
             run_checked(
                 programs,
@@ -715,6 +732,7 @@ def card_of(
         saved_percent=round((before - after) * 100 / before) if before else 0,
         duration=float(row["duration"] or 0.0),
         tracks=tracks,
+        left_out=_left_out(row["left_out"]),
         checks=Checks(length=True, tracks=True, plays_to_end=True, name_and_dates=True),
         moment=_opens_at(row),
         can_compare=original is not None and original.exists() and target.exists(),
@@ -746,6 +764,24 @@ def _tracks(conn: sqlite3.Connection, programs: Programs | None, path: Path) -> 
         subtitles=len(media.subtitles),
         chapters=bool(media.chapters),
         attachments=len(media.of("attachment")),
+    )
+
+
+def _left_out(kept: str | None) -> LeftOut | None:
+    """What a finished video's copy left out, as its job kept it."""
+    if not kept:
+        return None
+    try:
+        found = left_out_from_json(json.loads(kept))
+    except ValueError:
+        return None
+    if found is None:
+        return None
+    return LeftOut(
+        sound=found.sound,
+        subtitles=found.subtitles,
+        languages=[name_of(code) for code in found.languages],
+        every_sound=found.every_sound,
     )
 
 

@@ -1,0 +1,68 @@
+<!doctype html>
+<!-- Tatami's Only these languages, drawn after building (2026-12-23) from the app's own screens with
+     made-up data: app/src/features/shrink/languages-screens.test.tsx, shot by
+     scripts/readme-pictures.mjs in Sumi, dark and light (docs/design/README.md says how). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Only these languages · Tatami design</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body { margin: 0; background: #ebebe8; color: #151516; font-family: 'Inter Tight', system-ui, sans-serif; }
+main { max-width: 1520px; box-sizing: border-box; padding: 60px 56px 64px; display: flex; flex-direction: column; gap: 40px; }
+.kicker { margin: 0; font-family: 'Geist Mono', monospace; font-size: 13px; letter-spacing: .06em; color: #55555b; }
+h1 { margin: 0; font-size: 50px; line-height: 1.06; font-weight: 700; letter-spacing: -.02em; }
+h2 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+p { margin: 0; font-size: 17px; line-height: 1.5; color: #3d3d42; max-width: 980px; }
+section { display: flex; flex-direction: column; gap: 14px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+img { width: 100%; height: auto; border-radius: 12px; box-shadow: 0 10px 32px rgb(0 0 0 / .18), 0 1px 4px rgb(0 0 0 / .15); }
+figcaption { font-family: 'Geist Mono', monospace; font-size: 13px; color: #55555b; }
+@media (max-width: 900px) { .pair { grid-template-columns: 1fr; } main { padding: 32px 16px; } h1 { font-size: 36px; } }
+</style>
+</head>
+<body>
+<main>
+<header style="display: flex; flex-direction: column; gap: 12px">
+<p class="kicker">TATAMI · 畳 · ONLY THESE LANGUAGES · DRAWN AFTER BUILDING, 2026-12-23</p>
+<h1>Only these languages</h1>
+<p>Shrink's Sound and subtitles keeps every track, or only the languages ticked, from those the
+ticked videos have. Whisper can name the sound tracks that don't say their language, when it's
+turned on in Settings › Shrinking, and a finished video's card says what its copy left out. Built
+in Tatami's three themes; these are Sumi, dark and light. Every name is made up.</p>
+</header>
+
+<section>
+<h2>Shrink: Sound and subtitles</h2>
+<p>Keep all, or Only these languages, with each language the ticked videos have and how many of
+them have it. Windows' own language is ticked first, the last one ticked can't be taken away, and
+tracks that don't say their language are always kept. The pill says what's kept, and the size
+after follows.</p>
+<div class="pair">
+<figure><img src="languages/menu-dark.png" alt="Shrink with the Sound and subtitles menu open: Keep all or Only these languages, English and Japanese ticked, Spanish and French not, and No language always kept"><figcaption>Sumi, dark</figcaption></figure>
+<figure><img src="languages/menu-light.png" alt="The same in Sumi's light"><figcaption>Sumi, light</figcaption></figure>
+</div>
+</section>
+
+<section>
+<h2>Settings › Shrinking: naming sound tracks</h2>
+<p>Off unless turned on, which downloads Whisper small once; under it, where its download stands.</p>
+<div class="pair">
+<figure><img src="languages/settings-dark.png" alt="Settings › Shrinking with Name sound tracks that have no language on, and Whisper small downloading"><figcaption>Sumi, dark</figcaption></figure>
+<figure><img src="languages/settings-light.png" alt="The same in Sumi's light"><figcaption>Sumi, light</figcaption></figure>
+</div>
+</section>
+
+<section>
+<h2>A finished video's card</h2>
+<p>"The tracks chosen", and what was left out under the checks it passed.</p>
+<div class="pair">
+<figure><img src="languages/card-dark.png" alt="A finished video's card: its checks, the tracks chosen, and two sound tracks and three subtitles left out, Spanish and French"><figcaption>Sumi, dark</figcaption></figure>
+<figure><img src="languages/card-light.png" alt="The same in Sumi's light"><figcaption>Sumi, light</figcaption></figure>
+</div>
+</section>
+</main>
+</body>
+</html>

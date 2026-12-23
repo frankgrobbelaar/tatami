@@ -1,6 +1,7 @@
 """The checks a copy must pass before anything moves: it holds everything the original held, as the
-original held it, with the picture in the new format. Pure: tatami/verify.py reads both files with
-ffprobe, decodes the copy whole and scores it with VMAF on fresh windows, and asks these.
+original held it, with the picture in the new format (or, with "Only these languages", the tracks
+kept, the languages Whisper named and the default moved). Pure: tatami/verify.py reads both files
+with ffprobe, decodes the copy whole and scores it with VMAF on fresh windows, and asks these.
 
 Each check answers with a problem in plain words, or None.
 """
@@ -8,8 +9,9 @@ Each check answers with a problem in plain words, or None.
 from fractions import Fraction
 
 from tatami.core.decide import FLAC_CONTAINERS
+from tatami.core.languages import canonical
 from tatami.core.media import Media, Stream, Video
-from tatami.core.pieces import UNTAGGED, carried_tracks
+from tatami.core.pieces import UNTAGGED, Keeping, carried_tracks
 
 DURATION_FRAMES = 2  # the copy may differ in length by this many frames…
 DURATION_SECONDS = Fraction(1, 10)  # …or this, whichever is more
@@ -20,15 +22,18 @@ MASTERING_SHARE = 0.001  # its brightest, as a share
 MASTERING_DARKEST = 0.0002  # its darkest, in cd/m²
 
 
-def differences(original: Media, copy: Media, new_codec: str) -> list[str]:
-    """What the copy doesn't keep of the original, or is wrong in: an empty list when nothing."""
+def differences(
+    original: Media, copy: Media, new_codec: str, keeping: Keeping | None = None
+) -> list[str]:
+    """What the copy doesn't keep of the original, or is wrong in: an empty list when nothing.
+    `keeping` says which tracks it carries when not every one as it is."""
     problems: list[str] = []
     if copy.format_name != original.format_name:
         problems.append(
             f"The copy is a {copy.format_name} file, not {original.format_name} like the original."
         )
     problems += _picture(original, copy, new_codec)
-    problems += _tracks(original, copy)
+    problems += _tracks(original, copy, keeping)
     problems += _chapters(original, copy)
     problems += _duration(original, copy)
     if copy.tatami is None and original.container not in UNTAGGED:
@@ -93,11 +98,12 @@ def same_mastering(
     return True
 
 
-def _tracks(original: Media, copy: Media) -> list[str]:
+def _tracks(original: Media, copy: Media, keeping: Keeping | None) -> list[str]:
     """Every track the copy carries (an MP4's chapter track aside: its chapters are checked
     as chapters) is the original's, in order, as it was: only the picture new, and PCM FLAC
-    where the container holds FLAC."""
-    old_tracks, new_tracks = carried_tracks(original), carried_tracks(copy)
+    where the container holds FLAC; the tracks `keeping` says, when it says."""
+    old_tracks = list(keeping.tracks) if keeping is not None else carried_tracks(original)
+    new_tracks = carried_tracks(copy)
     if len(old_tracks) != len(new_tracks):
         return [f"The copy has {len(new_tracks)} tracks, not {len(old_tracks)}."]
     flac = original.container in FLAC_CONTAINERS
@@ -114,21 +120,26 @@ def _tracks(original: Media, copy: Media) -> list[str]:
                 problems.append(f"{where} is {after.codec} in the copy, not {wanted}.")
             if wanted == "flac" and after.bits != before.bits:
                 problems.append(f"{where} is {after.bits}-bit in the copy, not {before.bits}-bit.")
-        problems += _labels(where, before, after)
+        problems += _labels(where, before, after, keeping)
     return problems
 
 
-def _labels(place: str, before: Stream, after: Stream) -> list[str]:
+def _labels(place: str, before: Stream, after: Stream, keeping: Keeping | None) -> list[str]:
     problems: list[str] = []
-    if after.language != before.language:
+    named = keeping.named.get(before.index) if keeping is not None else None
+    if named is not None:  # Whisper's name for it, as the copy's container writes it
+        if canonical(after.language) != named:
+            problems.append(f"{place}'s language is {after.language} in the copy, not {named}.")
+    elif after.language != before.language:
         problems.append(
             f"{place}'s language is {after.language} in the copy, not {before.language}."
         )
     if after.title != before.title:
         problems.append(f"{place}'s title is {after.title!r} in the copy, not {before.title!r}.")
-    if after.dispositions != before.dispositions:
-        lost = ", ".join(sorted(before.dispositions - after.dispositions)) or "none"
-        added = ", ".join(sorted(after.dispositions - before.dispositions)) or "none"
+    marks = keeping.marks_of(before) if keeping is not None else before.dispositions
+    if after.dispositions != marks:
+        lost = ", ".join(sorted(marks - after.dispositions)) or "none"
+        added = ", ".join(sorted(after.dispositions - marks)) or "none"
         problems.append(f"{place}'s marks differ in the copy (lost: {lost}; added: {added}).")
     if after.filename != before.filename:
         problems.append(f"{place}'s file name is {after.filename!r}, not {before.filename!r}.")

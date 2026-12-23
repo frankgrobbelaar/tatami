@@ -4,6 +4,7 @@ takes. The quality search predicts a copy's size from these, and "already small"
 picture's bit rate. Pure.
 """
 
+from collections.abc import Collection
 from fractions import Fraction
 
 from tatami.core.media import Media, Stream
@@ -49,20 +50,35 @@ def video_bit_rate(media: Media) -> int | None:
     return round(rest) if rest > 0 else None
 
 
-def other_bytes(media: Media, *, flac: bool) -> int:
+def other_bytes(media: Media, *, flac: bool, without: Collection[int] = ()) -> int:
     """What the tracks other than the picture take in a copy: each as it is, PCM as FLAC when
-    `flac` (the container takes FLAC), fonts and covers as they are."""
+    `flac` (the container takes FLAC), fonts and covers as they are; the tracks `without` (by
+    index) left out."""
     video = media.video
-    seconds = media.duration or Fraction(0)
     total = Fraction(0)
     for stream in media.streams:
-        if video is not None and stream.index == video.index:
+        if (video is not None and stream.index == video.index) or stream.index in without:
             continue
-        size = Fraction(stream.size) if stream.size else _rate(stream) * seconds / 8
-        if flac and stream.integer_pcm:
-            size *= Fraction(FLAC_SHARE)
-        total += size
+        total += _bytes(media, stream, flac=flac)
     return round(total)
+
+
+def track_bytes(media: Media, stream: Stream, *, flac: bool) -> int:
+    """What one track other than the picture takes in a copy, as `other_bytes` counts it."""
+    return round(_bytes(media, stream, flac=flac))
+
+
+def in_copy(bytes_: int, container: str) -> int:
+    """Tracks' bytes as a copy in `container` takes them, its own share added."""
+    return round(bytes_ / (1 - _overhead(container)))
+
+
+def _bytes(media: Media, stream: Stream, *, flac: bool) -> Fraction:
+    seconds = media.duration or Fraction(0)
+    size = Fraction(stream.size) if stream.size else _rate(stream) * seconds / 8
+    if flac and stream.integer_pcm:
+        size *= Fraction(FLAC_SHARE)
+    return size
 
 
 def predict_size(media: Media, video_bits_per_second: float, *, flac: bool) -> int:

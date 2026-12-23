@@ -60,7 +60,7 @@ def downloaded(tools: Tools, tool: str = "ffmpeg") -> None:
 def test_the_list_says_what_each_download_is_and_where_it_comes_from():
     items = manifest()
 
-    assert [item.id for item in items] == ["webview2", "ffmpeg"]
+    assert [item.id for item in items] == ["webview2", "ffmpeg", "whisper-small"]
     for item in items:
         addresses = [each.url for each in item.files] if item.files else [item.url]
         assert all((address or "").startswith("https://") for address in addresses)
@@ -89,7 +89,7 @@ def test_ffmpeg_is_pinned_to_one_build_that_stays_online():
 def test_only_tatamis_own_downloads_are_offered_by_the_engine(paths: DataPaths):
     tools = Tools(paths, fetch=serving(BUILD))
 
-    assert [item.id for item, _ in tools.status()] == ["ffmpeg"]
+    assert [item.id for item, _ in tools.status()] == ["ffmpeg", "whisper-small"]
     with pytest.raises(KeyError):
         tools.start("webview2")
 

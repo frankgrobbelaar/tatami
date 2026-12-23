@@ -37,6 +37,7 @@ export const CHOICES: Choices = {
   folder: null,
   quality: "same",
   format: "hevc",
+  languages: null,
 };
 
 export function folder(
@@ -174,6 +175,13 @@ export const PLAN: Plan = {
   giveOrTake: 20 * 60,
   fits: true,
   problem: null,
+  languages: [
+    { code: "eng", name: "English", videos: 296 },
+    { code: "jpn", name: "Japanese", videos: 41 },
+    { code: "spa", name: "Spanish", videos: 38 },
+    { code: "fra", name: "French", videos: 12 },
+    { code: null, name: "No language", videos: 24 },
+  ],
 };
 
 /** The plan while the first samples are still being tried: nothing measured yet. */
@@ -528,6 +536,7 @@ export const CARD: FileCard = {
   savedPercent: 65,
   duration: 2 * 3600 + 41 * 60,
   tracks: { sound: 4, subtitles: 2, chapters: true, attachments: 0 },
+  leftOut: null,
   checks: { length: true, tracks: true, playsToEnd: true, nameAndDates: true },
   moment: 4360,
   canCompare: true,

@@ -26,6 +26,7 @@ from tatami.core import pieces as cut
 from tatami.core import speeds
 from tatami.core.choices import TARGETS, Format, Quality
 from tatami.core.decide import (
+    FLAC_CONTAINERS,
     LEAST_SAVING,
     LeftAlone,
     copy_differs,
@@ -34,6 +35,7 @@ from tatami.core.decide import (
     look_lost,
     no_room,
     no_smaller,
+    not_worth,
     offline,
 )
 from tatami.core.encode import (
@@ -44,13 +46,16 @@ from tatami.core.encode import (
     setting_words,
 )
 from tatami.core.fields import Json
+from tatami.core.keeping import LeftOut, keeping, left_out
 from tatami.core.manifest import Manifest, Source
 from tatami.core.media import Media
-from tatami.core.pieces import Piece
+from tatami.core.pieces import Keeping, Piece
 from tatami.core.plan import ROOM_SHARE, ROOM_SPARE
 from tatami.core.progress import Progress, Step, Tick
 from tatami.core.search import setting_again
+from tatami.core.sizes import in_copy, track_bytes
 from tatami.ffmpeg import FfmpegError, Programs, Stopped, run_checked, run_decoding
+from tatami.naming import Naming
 from tatami.places import Places
 from tatami.speeds import learn
 from tatami.swap import InUseError, Keep, Swap
@@ -83,6 +88,8 @@ class Choice:
     folder: Path | None = None  # save the copy to this folder instead of replacing
     inside: PurePath | None = None  # the copy's path under `folder`: its name, by default
     least: float = LEAST_SAVING
+    # Sound and subtitles: the languages "Only these languages" keeps ("eng"); None keeps all.
+    languages: frozenset[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +106,7 @@ class Outcome:
     swap: Swap | None = None
     seconds: dict[Step, float] = field(default_factory=dict[Step, float])  # each step's, as it went
     worst_at: float | None = None  # where the check's worst second is, in seconds after the start
+    left_out: LeftOut | None = None  # what the copy left out, with "Only these languages"
 
     @property
     def done(self) -> bool:
@@ -119,12 +127,14 @@ def shrink(
     stop: Callable[[], bool] = lambda: False,
     rest: Callable[[], bool] = lambda: False,
     every: float = cut.PIECE_SECONDS,
+    naming: Naming | None = None,
 ) -> Outcome:
     """Shrinks the video at `path` as `choice` says, with `encoder` (the PC check's for the
     format: `keeps_hdr10` says whether it keeps HDR10's details), in pieces of about `every`
     seconds. Raises Stopped when asked to stop (`stop`: at once, losing the piece being made;
     `rest`: once that piece is made, as at the night's end; the work so far is kept),
-    ShrinkError when something isn't the video's fault."""
+    ShrinkError when something isn't the video's fault. With "Only these languages", `naming`
+    names the sound tracks that don't say their language first (when the owner has it on)."""
     if not path.exists():
         if not Path(path.anchor).exists():
             return Outcome(path, offline(), 0)
@@ -140,6 +150,10 @@ def shrink(
         if reason is not None:  # before any of the work: all of it is left undone
             _tidy(work)
             return Outcome(path, reason, before)
+        named: dict[int, str | None] = {}
+        if choice.languages is not None and naming is not None:
+            named = naming.names(conn, programs, video_id, path, media, stop)
+        keep = keeping(media, choice.languages, named)
         found = search.remembered(
             conn, video_id, encoder, choice.quality, size=before, least=choice.least
         )
@@ -152,6 +166,7 @@ def shrink(
             measured = speeds.work("measuring", media, probes=len(found.probes))
             if found.seconds > 0:
                 _learn(conn, encoder, media, "measuring", measured / found.seconds, choice)
+        found = _without(found, media, keep, before, choice.least)
         seconds["measuring"] = time.monotonic() - began
         if found.left_alone is not None or found.setting is None or found.predicted is None:
             _tidy(work)
@@ -159,7 +174,7 @@ def shrink(
         return _make(
             conn, programs, path, media, choice, encoder, found,
             places=places, now=now, report=report, stop=stop, rest=rest, seconds=seconds,
-            before=before, every=every, accessed=accessed,
+            before=before, every=every, accessed=accessed, keep=keep,
         )  # fmt: skip
     except FfmpegError as error:
         raise ShrinkError(str(error), error.said) from error
@@ -198,6 +213,19 @@ def _left_alone(
     )
 
 
+def _without(
+    found: search.Found, media: Media, keep: Keeping, before: int, least: float
+) -> search.Found:
+    """A search's prediction with what the copy leaves out taken off, and whether it's worth
+    shrinking decided again: dropping tracks can make a video worth it."""
+    if not keep.left_out or found.setting is None or found.predicted is None:
+        return found
+    flac = media.container in FLAC_CONTAINERS
+    gone = sum(track_bytes(media, each, flac=flac) for each in keep.left_out)
+    predicted = max(found.predicted - in_copy(gone, media.container), 1)
+    return replace(found, predicted=predicted, left_alone=not_worth(before, predicted, least))
+
+
 def _make(
     conn: sqlite3.Connection,
     programs: Programs,
@@ -216,6 +244,7 @@ def _make(
     before: int,
     every: float,
     accessed: int | None,
+    keep: Keeping,
 ) -> Outcome:
     """The pieces, the copy, its checks and the swap."""
     video = media.video
@@ -232,6 +261,8 @@ def _make(
     plan = _manifest(work, source, encoder, found.setting)
     if plan is not None:
         plan = _as_made(work, plan, copy)
+    if plan is not None and plan.checked and plan.tracks != keep.signature:
+        plan = replace(plan, checked=False)  # checked with other tracks: put together anew
     if plan is None or not (plan.checked and copy.exists()):
         need = round(found.predicted * ROOM_SHARE) + ROOM_SPARE
         if shutil.disk_usage(work.parent).free < need:
@@ -264,7 +295,7 @@ def _make(
             )
             if rest():
                 raise Stopped  # the pieces are kept: the join and the check come next time
-            _join(programs, path, media, encoder, plan, work, copy, found, now(), stop=stop)
+            _join(programs, path, media, encoder, plan, work, copy, found, now(), keep, stop=stop)
             took = time.monotonic() - began
             seconds["shrinking"] = seconds.get("shrinking", 0) + took
             made = plan.frames - done_before
@@ -274,7 +305,7 @@ def _make(
             verdict = verify.verify(
                 programs, path, media, copy, encoder.format,
                 target=target_quality, frames=plan.frames, least=choice.least,
-                work=work / "check", report=report, stop=stop,
+                work=work / "check", report=report, stop=stop, keeping=keep,
             )  # fmt: skip
             took = time.monotonic() - began
             seconds["checking"] = seconds.get("checking", 0) + took
@@ -313,7 +344,7 @@ def _make(
                 )
             plan = replace(
                 plan, checked=True, mean=verdict.mean, worst=verdict.worst,
-                worst_at=verdict.worst_at,
+                worst_at=verdict.worst_at, tracks=keep.signature,
             )  # fmt: skip
             _write(work, plan)
         break
@@ -335,8 +366,9 @@ def _make(
     seconds["swapping"] = time.monotonic() - began
     _clear(work)
     return Outcome(
-        path, None, before, after, plan.setting, mean, worst, done, seconds, plan.worst_at
-    )
+        path, None, before, after, plan.setting, mean, worst, done, seconds, plan.worst_at,
+        left_out(keep),
+    )  # fmt: skip
 
 
 def _last_opened(path: Path) -> int | None:
@@ -413,10 +445,12 @@ def _join(
     copy: Path,
     found: search.Found,
     at: datetime,
+    keep: Keeping,
     *,
     stop: Callable[[], bool],
 ) -> None:
-    """Joins the pieces and muxes the copy, everything else the original holds with them."""
+    """Joins the pieces and muxes the copy, everything else the original holds with them (the
+    tracks `keep` says, with "Only these languages")."""
     names = [manifests.piece_name(piece) for piece in plan.pieces]
     (work / JOINED).write_text(
         cut.concat_list(plan.pieces, names, plan.time_base), encoding="utf-8", newline="\n"
@@ -424,8 +458,9 @@ def _join(
     first = Fraction(plan.first) * plan.time_base
     tag = _tag(encoder, plan, found, at)
     command = cut.mux_command(
-        programs.ffmpeg, work / JOINED, path, media, encoder, copy, first=first, tag=tag
-    )
+        programs.ffmpeg, work / JOINED, path, media, encoder, copy, first=first, tag=tag,
+        keeping=keep if keep.changed else None,
+    )  # fmt: skip
     try:
         run_checked(programs, command, "Putting the copy together", stop=stop)
     except Stopped, FfmpegError:

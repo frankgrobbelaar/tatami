@@ -155,10 +155,34 @@ Everything decided so far. Don't ask again; change only with the owner.
   processor's route is AV1 because x265 is GPL and isn't in Tatami's ffmpeg.
 - AI on the PC: VMAF (Netflix's machine-learned model of how people see quality,
   BSD-2-Clause-Patent, inside ffmpeg) picks each video's setting from short samples and checks the
-  finished copy.
-  Optional, later: Whisper (as in Kura) names audio tracks that have no language, for "keep only
-  these languages", off by default. Not wanted: AI "compression" formats nothing plays, and AI
-  denoising, which changes the picture.
+  finished copy. Whisper (as in Kura) names sound tracks that have no language, for "Only these
+  languages", off by default (built in 0.3.0: below). Not wanted: AI "compression" formats nothing
+  plays, and AI denoising, which changes the picture.
+- **Only these languages** (the owner, 2026-12-23: "Do all of this now", for the two features left
+  for later; decided for the owner, as below):
+  - Shrink's Sound and subtitles keeps every track ("Keep all", the default, exactly as before) or
+    "Only these languages": the languages the ticked videos' sound and subtitles have, by name,
+    each with how many of them have it, ticked to keep; Windows' display language ticked the first
+    time, and the last one ticked can't be taken away. The pill says the ones kept ("English,
+    Japanese", "English + 2"). It's a Shrink choice like Quality and Format, and a job keeps the
+    one it started with (a resume and Run again too).
+  - What's kept (`core/keeping.py`): the picture, chapters, fonts and other attachments, cover
+    images and data tracks always; sound in a ticked language, or with none unless Whisper named
+    it one that isn't ticked; subtitles in a ticked language, or with none. A copy is never
+    silent: when none of its sound would be kept, all of it is, and its card says so. When the
+    default sound or subtitle track goes, the first kept one of its kind becomes the default;
+    forced flags stay. A track Whisper named carries its language in the copy.
+  - The sizes follow (what's left out comes off the plan's "after" and the least saving's
+    decision), the check expects exactly the tracks kept, and a finished video's card says what
+    was left out ("2 sound tracks and 3 subtitles left out: Spanish, French"). Left alone stays as
+    it was: an already-small HEVC isn't remuxed only to drop tracks.
+  - Whisper: "Name sound tracks that have no language" in Settings › Shrinking, off by default;
+    turning it on downloads Whisper small once (Kura's pinned onnx-community files, 486 MB). It
+    hears three 30-second windows of each such track (a quarter, half and three quarters in),
+    averages its language shares and names the track when one holds 0.7 of them, else it's kept
+    as it is; in the background (ticked videos first, never while a job has the card), and in a
+    job before it decides what to keep. On the card through DirectML, else the processor
+    ([docs/stack/whisper.md](docs/stack/whisper.md)).
 - The layout (the owner's): "a source section on the left, destination on the right", and "the
   settings, required size, drive size etc, like all that info and settings under it with the start
   buttons"; then "in another section we have the jobs section (history) to see what has been done,
@@ -356,8 +380,10 @@ Everything decided so far. Don't ask again; change only with the owner.
    refused 11 of 66 good episodes); a copy that falls short made again as much better as its check
    says, not a notch (6 fell short twice); listing a video's frames counted in shrinking; a video
    a shade over 30 frames a second timed with those at 30; the estimates tested against that job.
-   And, being built beside it: keeping only chosen languages (Whisper naming unlabelled tracks),
-   and Dolby Vision and HDR10+.
+   Only these languages: keeping only the languages chosen, with Whisper naming the sound tracks
+   that don't say theirs (Decisions › Only these languages; drawn after building in
+   [docs/design/languages.html](docs/design/languages.html)). And, being built beside it: Dolby
+   Vision and HDR10+.
 
 Build each screen to its board in [docs/design/](docs/design/), with its empty, error and recovery
 states.

@@ -15,6 +15,7 @@ from tatami import probe, verify
 from tatami.core.choices import TARGETS
 from tatami.core.encode import Encoder, on_grid, picture_options
 from tatami.core.media import Media
+from tatami.core.pieces import Keeping
 from tatami.core.progress import Progress
 from tatami.core.search import setting_again
 from tatami.ffmpeg import Programs
@@ -192,10 +193,12 @@ class _FallsShort:
         work: Path,
         report: Callable[[Progress], None] = ignore,
         stop: Callable[[], bool] = never,
+        keeping: Keeping | None = None,
     ) -> Verdict:
         found = self._real(
             programs, original, media, copy, new_codec,
             target=target, frames=frames, least=least, work=work, report=report, stop=stop,
+            keeping=keeping,
         )  # fmt: skip
         self.asked += 1
         if self.asked <= self.times:

@@ -76,6 +76,7 @@ class Ran:
     last: Tick | None
     said: list[str]
     out: str  # its standard output, when progress wasn't read from it
+    data: bytes = b""  # and as it came: a sound's samples, say
 
 
 def run(
@@ -123,7 +124,7 @@ def run(
             process.kill()
             process.wait()
     out.join()
-    return Ran(process.returncode, out.last, said.lines(), out.text())
+    return Ran(process.returncode, out.last, said.lines(), out.text(), out.data())
 
 
 def run_checked(
@@ -227,4 +228,7 @@ class _Output:
         self._thread.join(timeout=10)
 
     def text(self) -> str:
-        return b"".join(self._chunks).decode("utf-8", "replace")
+        return self.data().decode("utf-8", "replace")
+
+    def data(self) -> bytes:
+        return b"".join(self._chunks)

@@ -11,6 +11,7 @@ Coding agents start at [AGENTS.md](../AGENTS.md); each area (`engine/`, `app/`, 
 | [conventions.md](conventions.md) | How we write code: Python, TypeScript, Rust, tests, commits |
 | [design.md](design.md) | UI and UX rules, Tatami's look and its tokens, patterns |
 | [stack/shrinking.md](stack/shrinking.md) | How one video is shrunk: the quality search, the pieces, the checks, the swap, and what was measured |
+| [stack/whisper.md](stack/whisper.md) | Whisper naming sound tracks that don't say their language, for Only these languages |
 | [releasing.md](releasing.md) | Versions, the installer, updates, third-party notices, the signing key |
 | [design/](design/) | Every screen from the design canvas, as pages you can open |
 | [readme/](readme/) | The README's pictures: Tatami's own screens, in Sumi, with made-up videos, taken by `scripts/readme-pictures.mjs` |
@@ -41,6 +42,8 @@ Every tool Tatami uses, its version on 2026-12-22, and the page that explains ho
 | SQLite | bundled with Python | Tatami's one database file | [sqlite.md](stack/sqlite.md) |
 | ffmpeg | 9.1 (downloaded on first run) | Reads, shrinks and checks the videos (with SVT-AV1 and VMAF inside) | [ffmpeg.md](stack/ffmpeg.md) |
 | VMAF | inside ffmpeg (libvmaf) | Measures how close a copy looks to its original: the quality search and the check | [shrinking.md](stack/shrinking.md) |
+| Whisper small | onnx-community fp16 36050c4 (downloaded when asked) | Names the language of sound tracks that don't say theirs, for Only these languages | [whisper.md](stack/whisper.md) |
+| ONNX Runtime, NumPy | 1.24 (DirectML), 2.5 | Run Whisper on the graphics card or the processor | [whisper.md](stack/whisper.md) |
 | PyInstaller | 6.22 | Bundles the engine with its own Python | [pyinstaller.md](stack/pyinstaller.md) |
 | Vitest, Testing Library, pytest | 5.1, 16.3, 9.2 | Tests | [testing.md](stack/testing.md) |
 | GitHub Actions | | CI and releases | [github-actions.md](stack/github-actions.md) |
