@@ -8,6 +8,8 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-23
+
 ### Added
 - Shrink's Sound and subtitles can keep only the languages you tick, from those the ticked videos
   have, Windows' own language first: sound and subtitles in other languages are left out of each
