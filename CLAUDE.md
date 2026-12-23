@@ -145,6 +145,12 @@ Everything decided so far. Don't ask again; change only with the owner.
   HDR10). Uncompressed audio (PCM, common in Blu-ray rips) becomes FLAC, which loses nothing; lossy
   audio is never re-encoded. The picture is re-encoded at the smallest setting that VMAF scores as
   looking identical to the original, judged on its worst moments, not its average.
+- Those worst moments are the measured windows' (about 30 seconds of a 22-minute episode), not
+  the whole video's. On three of the owner's episodes the whole video's worst second scored 85
+  to 88 against the 93 aimed at: the busiest seconds, which evenly spread windows seldom meet.
+  Measuring each video's busiest seconds too would hold 93 throughout, but its settings came out 3
+  to 5 notches finer, copies 40 to 80% bigger. Offered on 2026-12-23, the owner: "No leave it like
+  this for now".
 - A video that wouldn't save enough (about 10%; a setting) is left alone, with the reason; so is a
   file another program has open. A copy that comes out no smaller never replaces anything.
 - Dolby Vision and HDR10+ (the owner, 2026-12-23: "Do all of this now"; left alone at first, as a
