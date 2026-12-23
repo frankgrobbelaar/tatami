@@ -14,7 +14,7 @@ import pytest
 from tatami import hardware, jobs, library
 from tatami.config import DataPaths
 from tatami.core import timeline
-from tatami.core.decide import in_use, look_lost, no_room
+from tatami.core.decide import fetching, in_use, look_lost, no_room
 from tatami.core.encode import Encoder
 from tatami.core.facts import Facts, facts_to_json
 from tatami.core.hardware import GIB, Card, Checked, Tried
@@ -45,7 +45,8 @@ class Clock:
 
 class Stand:
     """Stands in for shrink.shrink: reports its steps, stops when asked, and does as `plan`
-    says for each video (by name): "done", "hold" (open elsewhere), "room", "wait" (till
+    says for each video (by name): "done", "hold" (open elsewhere), "room", "tools" (its extra
+    layer's tool not here yet), "wait" (till
     stopped), "lost" (left alone after its check, as its look fell short), "fail" (an error
     while shrinking) or "retry" (made again after its check, then waiting till stopped)."""
 
@@ -81,6 +82,8 @@ class Stand:
             return Outcome(path, in_use(), before)
         if action == "room":
             return Outcome(path, no_room("D:", 5 * MB), before)
+        if action == "tools":
+            return Outcome(path, fetching("dovi_tool"), before)
         report(Progress("shrinking", 50, 100, 9.1, 1, 2))
         if action == "fail":
             raise ShrinkError("ffmpeg stopped halfway.")
@@ -499,6 +502,37 @@ def test_a_drive_without_room_makes_the_job_wait_and_tells_once(
 
     assert job_state(conn, job_id) == "done"
     assert sum(1 for each in told if "needs room" in each) == 1
+
+
+def test_a_video_whose_extra_layers_tool_isnt_here_waits_while_its_fetched(
+    conn: sqlite3.Connection, videos: Path, paths: DataPaths, stand: Stand, tmp_path: Path
+):
+    del videos
+    clock = Clock(DAY)
+    fetched: list[bool] = []
+    found = jobs.Jobs(
+        paths, lambda: Programs(("ffmpeg",), ("ffprobe",)), now=clock, shrinker=stand,
+        places=Places(root_of=lambda _: tmp_path), fetch=lambda: fetched.append(True),
+    )  # fmt: skip
+    stand.plan["Concert 2018.mkv"] = ["tools", "done"]
+    job_id = found.add(conn, "now")
+    found.start()
+    try:
+        assert found.wait(10)
+        row = conn.execute("SELECT waiting_for FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        assert row["waiting_for"] == "the tools that keep its extra layer"
+        assert fetched == [True]
+        clock.moment += timedelta(seconds=31)
+        found.wake()
+        assert found.wait(10)
+
+        assert job_state(conn, job_id) == "done"
+        left = conn.execute(
+            "SELECT COUNT(*) FROM job_files WHERE job_id = ? AND state = 'left'", (job_id,)
+        ).fetchone()[0]
+        assert left == 0  # it waited, and was shrunk once its tool came
+    finally:
+        found.stop()
 
 
 def test_run_again_takes_only_what_is_not_shrunk(

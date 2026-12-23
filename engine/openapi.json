@@ -2131,6 +2131,17 @@
           "checks": {
             "$ref": "#/components/schemas/Checks"
           },
+          "layers": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layers"
+          },
           "moment": {
             "type": "number",
             "title": "Moment"
@@ -2174,6 +2185,7 @@
           "tracks",
           "leftOut",
           "checks",
+          "layers",
           "moment",
           "canCompare",
           "keptUntil",

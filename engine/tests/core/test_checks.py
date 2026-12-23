@@ -15,6 +15,7 @@ from tests.core.reports import (
     subtitle,
     video,
 )
+from tests.core.test_layers import HDR10_PLUS, dovi_record
 
 NEW: dict[str, Any] = {"codec_name": "hevc", "pix_fmt": "yuv420p10le", "profile": "Main 10"}
 TAG = {"TATAMI": "Tatami 1.0.0"}
@@ -86,6 +87,38 @@ def test_hdr10_details_compare_across_their_units():
 
     assert differences(original, kept, "hevc") == []
     assert differences(original, lost, "hevc")
+
+
+def test_a_layered_copy_keeps_its_dolby_vision_record_and_shows_hdr10_plus():
+    hdr: dict[str, Any] = {"color_transfer": "smpte2084"}
+    dolby: dict[str, Any] = {"side_data_list": [dovi_record()]}
+    original = media("mkv", video(**{**NEW, **hdr, **dolby}), frames=HDR10_PLUS, tags={})
+    kept = media("mkv", video(**{**NEW, **hdr, **dolby}), frames=HDR10_PLUS, tags=TAG)
+    other: dict[str, Any] = {"side_data_list": [dovi_record(dv_level=9)]}
+    moved = media("mkv", video(**{**NEW, **hdr, **other}), frames=HDR10_PLUS, tags=TAG)
+    lost = media("mkv", video(**{**NEW, **hdr}), tags=TAG)
+
+    assert differences(original, kept, "hevc") == []
+    assert differences(original, moved, "hevc") == [
+        "The copy doesn't hold the original's Dolby Vision record."
+    ]
+    assert differences(original, lost, "hevc") == [
+        "The copy doesn't hold the original's Dolby Vision record.",
+        "The copy doesn't show HDR10+ on its first frames.",
+    ]
+
+
+def test_a_profile_7_copy_holds_profile_8_1s_record():
+    def picture(record: dict[str, Any]) -> dict[str, Any]:
+        sides: dict[str, Any] = {"color_transfer": "smpte2084", "side_data_list": [record]}
+        return video(**{**NEW, **sides})
+
+    original = media("mkv", picture(dovi_record(7)), tags={})
+    copy = media("mkv", picture(dovi_record(8, dv_bl_signal_compatibility_id=1)), tags=TAG)
+    as_it_was = media("mkv", picture(dovi_record(7)), tags=TAG)
+
+    assert differences(original, copy, "hevc") == []
+    assert differences(original, as_it_was, "hevc")
 
 
 def test_a_missing_or_moved_track_fails():

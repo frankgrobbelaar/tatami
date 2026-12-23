@@ -26,6 +26,7 @@ from pathlib import PurePath
 from tatami.core.decide import FLAC_CONTAINERS
 from tatami.core.encode import Encoder
 from tatami.core.languages import written
+from tatami.core.layers import Layers, picture_tag
 from tatami.core.media import TATAMI_TAG, Media, Stream, Video
 
 PIECE_SECONDS = 180  # about how long a piece lasts
@@ -252,10 +253,12 @@ def mux_command(
     first: Fraction,
     tag: str,
     keeping: Keeping | None = None,
+    layers: Layers | None = None,
 ) -> list[str]:
-    """ffmpeg muxing the copy: the joined picture (`joined`, the concat list), put back at the
-    original's first frame's time (`first`, seconds), with every other track of the original in
-    its place and order, its tags, dispositions and chapters, all copied, but integer PCM made
+    """ffmpeg muxing the copy: the joined picture (`joined`, the concat list, or with `layers`,
+    the picture with its Dolby Vision or HDR10+ in, timed: tatami/core/matroska.py), put back at
+    the original's first frame's time (`first`, seconds), with every other track of the original
+    in its place and order, its tags, dispositions and chapters, all copied, but integer PCM made
     FLAC where the container holds it. The copy is in the original's container, tagged as
     Tatami's. `keeping` says which tracks it carries when not all ("Only these languages"), the
     languages Whisper named that it writes and the default moved."""
@@ -265,12 +268,13 @@ def mux_command(
     container = media.container
     flac = container in FLAC_CONTAINERS
     carried = list(keeping.tracks) if keeping is not None else carried_tracks(media)
+    picture = ["-i", str(joined)] if layers is not None else _joined(joined)
     command = [
         *ffmpeg,
         *QUIET_INPUT,
         *("-v", "error", "-y", "-copyts"),
         *_turn(video.rotation, flipped=video.flipped),
-        *("-itsoffset", _seconds(first), "-f", "concat", "-safe", "0", "-i", str(joined)),
+        *("-itsoffset", _seconds(first), *picture),
         *("-i", str(source)),
     ]
     for stream in carried:
@@ -284,7 +288,7 @@ def mux_command(
             command += [f"-disposition:{place}", "+".join(sorted(stream.dispositions)) or "0"]
             command += _forget(stream, place)
             if encoder.format == "hevc" and container in _MP4_FAMILY:
-                command += [f"-tag:{place}", "hvc1"]  # what Apple's players and TVs expect
+                command += [f"-tag:{place}", picture_tag(layers)]  # what players expect
         elif flac and stream.integer_pcm:
             command += [f"-c:{place}", "flac", *_forget(stream, place)]
         if keeping is not None and stream.index in keeping.marks:
@@ -293,7 +297,14 @@ def mux_command(
             spoken = written(keeping.named[stream.index], container)
             command += [f"-metadata:s:{place}", f"language={spoken}"]
     command += [*_tagged(container, tag), *_container_options(container, video)]
+    if layers is not None and layers.dovi is not None and container in _MP4_FAMILY:
+        command += ["-strict", "unofficial"]  # ffmpeg writes an MP4's Dolby Vision box only so
     return [*command, "-f", MUXERS[container], str(out)]
+
+
+def _joined(joined: PurePath) -> list[str]:
+    """The concat list joining the pieces, as an input."""
+    return ["-f", "concat", "-safe", "0", "-i", str(joined)]
 
 
 def _tagged(container: str, tag: str) -> list[str]:

@@ -145,9 +145,15 @@ Everything decided so far. Don't ask again; change only with the owner.
   HDR10). Uncompressed audio (PCM, common in Blu-ray rips) becomes FLAC, which loses nothing; lossy
   audio is never re-encoded. The picture is re-encoded at the smallest setting that VMAF scores as
   looking identical to the original, judged on its worst moments, not its average.
-- A video that wouldn't save enough (about 10%; a setting) is left alone, with the reason; so are,
-  at first, Dolby Vision and HDR10+ videos (a re-encode would lose their extra layer) and a file
-  another program has open. A copy that comes out no smaller never replaces anything.
+- A video that wouldn't save enough (about 10%; a setting) is left alone, with the reason; so is a
+  file another program has open. A copy that comes out no smaller never replaces anything.
+- Dolby Vision and HDR10+ (the owner, 2026-12-23: "Do all of this now"; left alone at first, as a
+  re-encode alone would lose their extra layer): the layer is taken out of the original and put
+  back into every frame of the copy, each frame at its time, and checked frame by frame
+  ([docs/stack/dolby-vision.md](docs/stack/dolby-vision.md)). HEVC copies only; Dolby Vision of
+  profiles 5, 8 and minimal 7 (made 8.1), in MKV, MP4 or M4V (ffmpeg writes its record in no MOV
+  or TS). What can't be kept (into AV1, a full enhancement layer, a MOV's Dolby Vision) is left
+  alone, with why.
 - The format: HEVC 10-bit on the graphics card by default (NVIDIA's NVENC, AMD's AMF or Intel's
   Quick Sync, whichever the PC check finds), which TVs and media server apps play and the owner's
   card decodes. AV1 is the choice for "Smallest": the card's own AV1 encoder where it has one
@@ -280,6 +286,13 @@ Everything decided so far. Don't ask again; change only with the owner.
   HEVC or AV1 encoder or SVT-AV1 shrinks, libvmaf measures, FLAC packs PCM. Checked on the owner's
   PC on 2026-12-22: hevc_nvenc, SVT-AV1 4.3 and libvmaf all run in that build
   ([docs/stack/ffmpeg.md](docs/stack/ffmpeg.md)).
+- dovi_tool 2.3.4 and hdr10plus_tool 1.7.2 (quietvoid's, MIT, fetched with ffmpeg) carry a Dolby
+  Vision or HDR10+ video's extra layer over, as no encoder in the LGPL ffmpeg writes it: out of the
+  original once, into the joined picture, which Tatami then writes as a Matroska file of its own
+  with every frame's time and the Dolby Vision record (ffmpeg can't time a raw picture with
+  B-frames, and its `dovi_rpu` filter would write every RPU anew). Proven on the owner's PC on
+  2026-12-23 with made-up videos: MKV and MP4, profiles 8.1 and 5, HDR10+, a varying frame rate,
+  B-frames, a stop part way ([docs/stack/dolby-vision.md](docs/stack/dolby-vision.md)).
 - Every PC, with a graphics card or without (the owner, 2026-12-22: "It wont just be for my pc
   with the 1660 super right, it will be ok for other pcs with and without gpus?"), as in Kura on
   any PC: Setup and Settings › About try each encoder ffmpeg has on that PC (NVIDIA's NVENC, AMD's
@@ -291,7 +304,7 @@ Everything decided so far. Don't ask again; change only with the owner.
 
 **Data**
 - `%LOCALAPPDATA%\Tatami`: tatami.db, nightly backups (keep 7), logs (30 days), and `tools\`
-  (ffmpeg, downloaded on first run; see docs/stack/ffmpeg.md).
+  (ffmpeg, dovi_tool and hdr10plus_tool, downloaded on first run; see docs/stack/ffmpeg.md).
 - Quarantine: on the original's own drive, so putting a copy in place is a move, not a copy.
 - Export: one zip (the database, settings and a manifest), growing with the schema.
 - Records damaged past use: as the engine starts, Tatami says so and offers the newest backup that
@@ -339,10 +352,12 @@ Everything decided so far. Don't ask again; change only with the owner.
   bundled and stops the build on a licence that isn't allowed. Apart, after them, it names what
   Tatami downloads (ffmpeg, LGPL 3.0 or later), whose licence file stays beside it.
 - **Every download is listed in the installer.** No one installs anything by hand. What isn't
-  inside the installer (WebView2 on a PC without it, ffmpeg) goes in one manifest,
-  `engine/src/tatami/downloads.json`: what it's for, version, size, licence, source and checksum.
-  The installer's first page lists it (`scripts/installer-notes.mjs`), Setup downloads Tatami's
-  part of it (`engine/src/tatami/tools.py`), and Tatami downloads nothing that isn't on it.
+  inside the installer (WebView2 on a PC without it, ffmpeg, dovi_tool and hdr10plus_tool) goes in
+  one manifest, `engine/src/tatami/downloads.json`: what it's for, version, size, licence, source
+  and checksum (and a licence the archive doesn't hold, fetched beside it from its source). The
+  installer's first page lists it (`scripts/installer-notes.mjs`), Setup downloads Tatami's part
+  of it in one click (`engine/src/tatami/tools.py`), a PC set up before fetches what an update
+  added as the engine starts, and Tatami downloads nothing that isn't on it.
 - Per-user install (no admin) into `%LOCALAPPDATA%\Programs\Tatami`, apart from the data.
 - The update-signing key is `%USERPROFILE%\.tauri\tatami-updater.key` (no password, made
   2026-12-22) and the `TAURI_SIGNING_PRIVATE_KEY` repo secret. Lose it and installed copies can't
@@ -382,8 +397,12 @@ Everything decided so far. Don't ask again; change only with the owner.
    a shade over 30 frames a second timed with those at 30; the estimates tested against that job.
    Only these languages: keeping only the languages chosen, with Whisper naming the sound tracks
    that don't say theirs (Decisions › Only these languages; drawn after building in
-   [docs/design/languages.html](docs/design/languages.html)). And, being built beside it: Dolby
-   Vision and HDR10+.
+   [docs/design/languages.html](docs/design/languages.html)). And Dolby Vision and HDR10+ kept
+   (Decisions › Dolby Vision and HDR10+): their extra layer taken out of the original and put
+   back into every frame of the copy by dovi_tool and hdr10plus_tool, fetched with ffmpeg; the
+   picture timed by Tatami's own Matroska writer; checked frame by frame; a MOV's Dolby Vision,
+   AV1 copies and a full enhancement layer left alone; and the tools Setup fetches that aren't
+   here fetched as the engine starts.
 
 Build each screen to its board in [docs/design/](docs/design/), with its empty, error and recovery
 states.

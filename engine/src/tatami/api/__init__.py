@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from tatami import __version__, db, swap
+from tatami import __version__, db, preferences, swap
 from tatami.api import backups, data, health, jobs, pc, records, settings, shrink, tools
 from tatami.backups import restore_asked
 from tatami.care import Care
@@ -90,8 +90,11 @@ def create_app(
             db.migrate(conn)
             if work:
                 swap.recover(conn, _now())  # swaps a crash cut short, before anything else
+            set_up = preferences.set_up(conn)
         care: Care = running.state.care
         if work:
+            if set_up:  # what Setup fetches that isn't here: a tool an update added
+                running.state.tools.start_missing()
             care.start()  # tonight's backup, and the daily clear-out
             running.state.pc.refresh()  # this PC checked when it needs to be
             running.state.jobs.start()  # what a stop cut short settled, then the jobs worked on
@@ -115,7 +118,10 @@ def create_app(
     programs = lambda: _programs(paths, app.state.tools)  # noqa: E731
     busy = lambda: app.state.jobs.has_card()  # noqa: E731 - a job has the card
     app.state.naming = Naming(paths, app.state.tools, programs, now=_now, busy=busy)
-    app.state.jobs = Jobs(paths, programs, now=_now, notify=notify, naming=app.state.naming)
+    app.state.jobs = Jobs(
+        paths, programs, now=_now, notify=notify, naming=app.state.naming,
+        fetch=app.state.tools.start_missing,
+    )  # fmt: skip
     app.state.pc = PcCheck(paths, programs, now=_now, busy=app.state.jobs.has_card)
     app.state.sampler = Sampler(paths, programs, now=_now, busy=app.state.jobs.has_card)
 

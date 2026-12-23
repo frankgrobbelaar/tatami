@@ -224,6 +224,7 @@ themselves. At each update, look for the newest release of each:
 | What | Pinned in | Where releases come from |
 | --- | --- | --- |
 | ffmpeg (an LGPL build) | `engine/src/tatami/downloads.json` | the source it names (BtbN's FFmpeg-Builds) |
+| dovi_tool, hdr10plus_tool | `engine/src/tatami/downloads.json` (each archive, and its licence at the same version) | quietvoid's releases on GitHub ([stack/dolby-vision.md](stack/dolby-vision.md)) |
 
 VMAF, the model that judges every copy, is inside that build (libvmaf with its models), so it
 moves with ffmpeg and is checked with it

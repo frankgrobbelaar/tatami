@@ -360,6 +360,21 @@ describe("JobsPage", () => {
     ]);
   });
 
+  it("says a Dolby Vision copy kept that layer on every frame", async () => {
+    engine({ "/jobs/6/files/41": { ...CARD, layers: "Dolby Vision and HDR10+" } });
+    renderJobs();
+
+    within(await screen.findByRole("region", { name: "Done" }))
+      .getAllByRole("button")[0]
+      ?.click();
+    (await screen.findByRole("button", { name: /^Concert 2015\.mkv/ })).click();
+    const card = await screen.findByRole("dialog", { name: "Concert 2015.mkv" });
+
+    expect(
+      await within(card).findByText("Dolby Vision and HDR10+ kept on every frame"),
+    ).toBeInTheDocument();
+  });
+
   it("compares before and after from the keyboard", async () => {
     engine();
     renderJobs();

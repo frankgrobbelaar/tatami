@@ -12,7 +12,7 @@ from typing import Literal, cast
 
 from tatami.core import fields
 from tatami.core.choices import FORMATS, Format
-from tatami.core.decide import FLAC_CONTAINERS, left_alone
+from tatami.core.decide import FLAC_CONTAINERS, PQ, left_alone
 from tatami.core.fields import Json
 from tatami.core.keeping import kept, spoken
 from tatami.core.media import Media
@@ -38,6 +38,9 @@ _CODECS = {
 }
 HDR10_WORDS = "This PC's encoder can't keep its HDR10 details, so a copy would lose them."
 SHRUNK_WORDS = "Already shrunk by Tatami."
+# Which facts a video's are: those an older Tatami worked out are worked out again (2: Dolby
+# Vision and HDR10+ carried over, and whether the picture is PQ).
+VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -63,6 +66,7 @@ class Facts:
     tatami: bool  # Tatami made it
     left: Mapping[str, tuple[str, str] | None]  # by format: why it's left alone (kind, words)
     tracks: tuple[Track, ...] = ()  # its sound and subtitles
+    pq: bool = False  # its picture is PQ: HDR10, or HDR10 under Dolby Vision or HDR10+
 
     @property
     def height_class(self) -> int:
@@ -108,6 +112,7 @@ def facts_of(media: Media) -> Facts:
         media.tatami is not None,
         left,
         tracks,
+        video.transfer == PQ,
     )
 
 
@@ -137,6 +142,8 @@ def facts_to_json(facts: Facts) -> dict[str, object]:
         "tracks": [
             [track.index, track.kind, track.language, track.bytes] for track in facts.tracks
         ],
+        "pq": facts.pq,
+        "version": VERSION,
     }
 
 
@@ -151,17 +158,20 @@ def facts_from_json(data: Json) -> Facts | None:
             left[key] = (str(why), str(words))
         else:
             left[key] = None
+    hdr = fields.text(data, "hdr") or "none"
+    pq = data.get("pq")
     return Facts(
         found,
         fields.text(data, "codec") or "",
         fields.whole(data, "width") or 0,
         fields.whole(data, "height") or 0,
         fields.decimal(data, "rate") or 0.0,
-        fields.text(data, "hdr") or "none",
+        hdr,
         fields.decimal(data, "duration") or 0.0,
         data.get("tatami") is True,
         left,
         _tracks(data.get("tracks")),
+        pq if isinstance(pq, bool) else hdr in ("hdr10", "hdr10plus"),
     )
 
 
@@ -206,7 +216,7 @@ def state_of(
     reason = facts.left.get(format_)
     if reason is not None:
         return ("small" if reason[0] == "small" else "left"), reason[1]
-    if facts.hdr == "hdr10" and not keeps_hdr10:
+    if facts.pq and not keeps_hdr10:
         return "left", HDR10_WORDS
     if searched is not None:
         return "left", searched[1]

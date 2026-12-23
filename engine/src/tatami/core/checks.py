@@ -10,6 +10,7 @@ from fractions import Fraction
 
 from tatami.core.decide import FLAC_CONTAINERS
 from tatami.core.languages import canonical
+from tatami.core.layers import layers_of
 from tatami.core.media import Media, Stream, Video
 from tatami.core.pieces import UNTAGGED, Keeping, carried_tracks
 
@@ -33,6 +34,7 @@ def differences(
             f"The copy is a {copy.format_name} file, not {original.format_name} like the original."
         )
     problems += _picture(original, copy, new_codec)
+    problems += _layers(original, copy)
     problems += _tracks(original, copy, keeping)
     problems += _chapters(original, copy)
     problems += _duration(original, copy)
@@ -76,6 +78,21 @@ def _colour(old: Video, new: Video) -> list[str]:
         problems.append("The copy doesn't keep the HDR10 mastering display.")
     if old.light is not None and new.light != old.light:
         problems.append("The copy doesn't keep the HDR10 light levels.")
+    return problems
+
+
+def _layers(original: Media, copy: Media) -> list[str]:
+    """A Dolby Vision copy holds the record it was given (the original's, or profile 8.1's from
+    7), and an HDR10+ copy shows it on its first frames. Whether every frame kept its metadata
+    is the tools' to tell (tatami/layers.py)."""
+    layered, new = layers_of(original), copy.video
+    if layered is None or new is None:
+        return []
+    problems: list[str] = []
+    if layered.dovi is not None and new.dovi != layered.dovi:
+        problems.append("The copy doesn't hold the original's Dolby Vision record.")
+    if layered.hdr10plus and not new.hdr10plus:
+        problems.append("The copy doesn't show HDR10+ on its first frames.")
     return problems
 
 

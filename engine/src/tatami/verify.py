@@ -1,7 +1,8 @@
 """The checks a copy passes before anything moves (tatami/core/checks.py says what each asks):
 ffprobe reads it and it's compared with the original, track by track; it's decoded whole, on the
-graphics card where it can be (`-hwaccel auto`), with no errors and every frame; VMAF scores it on
-fresh windows, not the search's; and it must be smaller by the least saving.
+graphics card where it can be (`-hwaccel auto`), with no errors and every frame; a Dolby Vision or
+HDR10+ copy keeps that layer on every frame, as the tools read it back (tatami/layers.py); VMAF
+scores it on fresh windows, not the search's; and it must be smaller by the least saving.
 """
 
 import json
@@ -11,9 +12,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tatami import probe
+from tatami import layers, probe
 from tatami.core import checks, search
 from tatami.core.encode import CARD_DECODING, decoding
+from tatami.core.layers import Layers
 from tatami.core.media import Media
 from tatami.core.pieces import Keeping
 from tatami.core.progress import Progress, Tick
@@ -53,9 +55,12 @@ def verify(
     report: Callable[[Progress], None] = lambda _: None,
     stop: Callable[[], bool] = lambda: False,
     keeping: Keeping | None = None,
+    layered: Layers | None = None,
+    kept_in: Path | None = None,
 ) -> Verdict:
     """Checks `copy` against `original` (`media`, with `frames` frames in its picture): with
-    "Only these languages", it holds the tracks `keeping` says."""
+    "Only these languages", it holds the tracks `keeping` says; with `layered`, it kept its
+    Dolby Vision or HDR10+ as taken out into `kept_in`."""
     video = media.video
     assert video is not None  # noqa: S101 - nothing without a picture is shrunk
     made = probe.read(programs, copy)
@@ -73,6 +78,8 @@ def verify(
         problem = _decoded(programs, copy, picture, frames, (), decoded, stop)
     if problem is not None:
         problems.append(problem)
+    if not problems and layered is not None and kept_in is not None:
+        problems += layers.kept(programs, copy, picture, layered, kept_in, stop)
     if problems:
         return Verdict(tuple(problems), None, None, True, True)
 

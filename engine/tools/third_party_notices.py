@@ -284,9 +284,12 @@ def downloaded_parts() -> list[Part]:
         checked = (
             f"Not inside Tatami: the PC downloads it from {where} {when}, uses it only when its"
         )
-        # Its licence files: an archive's own beside it (`notices`), or among a model's files.
-        licensed = bool(item.get("notices")) or any(
-            str(each["name"]).upper().startswith("LICENSE") for each in files
+        # Its licence files: an archive's own beside it (`notices`), its licence fetched from its
+        # source beside an archive that holds none (`notice`), or among a model's files.
+        licensed = (
+            bool(item.get("notices"))
+            or bool(item.get("notice"))
+            or any(str(each["name"]).upper().startswith("LICENSE") for each in files)
         )
         note = (
             f"{checked} size and SHA-256 match the list, and keeps its licence files beside it in "

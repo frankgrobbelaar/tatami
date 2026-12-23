@@ -76,5 +76,7 @@ def test_the_engine_offers_what_it_fetches_itself_and_not_the_installers(paths: 
 
     assert [(tool["id"], tool["when"]) for tool in listed] == [
         ("ffmpeg", "setup"),
+        ("dovi-tool", "setup"),
+        ("hdr10plus-tool", "setup"),
         ("whisper-small", "asked"),  # once "Name sound tracks that have no language" is on
     ]

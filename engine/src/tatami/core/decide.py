@@ -12,6 +12,7 @@ from typing import Literal
 
 from tatami.core import choices
 from tatami.core.choices import FORMAT_NAMES, Format
+from tatami.core.layers import NO_RECORD, PROFILES
 from tatami.core.media import Media, Video
 from tatami.core.sizes import video_bit_rate
 from tatami.core.speeds import FAST_RATE
@@ -36,6 +37,7 @@ type Why = Literal[
     "in_use",
     "offline",
     "room",
+    "fetching",
 ]
 
 LEAST_SAVING = choices.LEAST_SAVING / 100  # the least share a copy must save (a setting)
@@ -65,6 +67,8 @@ SMALL_RATES: tuple[tuple[int, int], ...] = (
     (2160, 14_000_000),
 )
 _SMALL_ABOVE_4K = 25_000_000
+PQ = "smpte2084"  # HDR10's transfer, under Dolby Vision's profile 8.1 and HDR10+ too
+_CODECS = {"h264": "H.264", "av1": "AV1", "vp9": "VP9"}
 _FAST_SHARE = Fraction(3, 2)
 
 
@@ -104,12 +108,8 @@ def left_alone(
             f"It has {media.pictures} pictures (angles or views), and Tatami shrinks videos "
             "with one.",
         )
-    if video.dolby_vision:
-        return LeftAlone(
-            "dolby_vision", "It's Dolby Vision: a re-encode would lose its extra layer."
-        )
-    if video.hdr10plus:
-        return LeftAlone("hdr10plus", "It's HDR10+: a re-encode would lose its extra layer.")
+    if (layer := _layer_kept(media, format_)) is not None:
+        return layer
     if video.interlaced or (video.interlaced is None and interlaced):
         return LeftAlone("interlaced", "It's interlaced: shrinking it would change the picture.")
     if (colour := _finer_colour(video)) is not None:
@@ -119,7 +119,7 @@ def left_alone(
             "data",
             f"It has a data track ({data_refused}) that a .{media.container} copy can't keep.",
         )
-    if video.hdr == "hdr10" and not keeps_hdr10:
+    if video.transfer == PQ and not keeps_hdr10:  # HDR10, or the HDR10 under Dolby Vision, HDR10+
         return LeftAlone(
             "hdr10",
             "This PC's encoder can't keep its HDR10 details, so a copy would lose them.",
@@ -127,6 +127,70 @@ def left_alone(
     if (small := already_small(media)) is not None:
         return small
     return None
+
+
+def _layer_kept(media: Media, format_: Format) -> LeftAlone | None:
+    """Why a Dolby Vision or HDR10+ video's extra layer couldn't be carried into its copy
+    (tatami/core/layers.py), or None when it can: in an HEVC copy of an HEVC picture, and for
+    Dolby Vision, a profile Tatami carries in a container that holds its record."""
+    video = media.video
+    if video is None:
+        return None
+    kinds: list[tuple[Why, str]] = []
+    if video.dolby_vision:
+        kinds.append(("dolby_vision", "Dolby Vision"))
+    if video.hdr10plus:
+        kinds.append(("hdr10plus", "HDR10+"))
+    for why, name in kinds:
+        if format_ != "hevc":
+            return LeftAlone(
+                why, f"It's {name}, which Tatami keeps in HEVC copies: choose HEVC for it."
+            )
+        if video.codec != "hevc":
+            codec = _codec_name(video.codec)
+            return LeftAlone(why, f"Its {name} is on {codec} video, which Tatami can't carry over.")
+    if not video.dolby_vision:
+        return None
+    dovi = video.dovi
+    if media.container in NO_RECORD:
+        return LeftAlone(
+            "dolby_vision",
+            f"A .{media.container} copy can't hold Dolby Vision's record, so it stays as it is.",
+        )
+    if (
+        dovi is None
+        or dovi.profile not in PROFILES
+        or not (dovi.rpu and dovi.bl)
+        or (dovi.el and dovi.profile != 7)
+    ):
+        profile = f" (profile {dovi.profile})" if dovi is not None and dovi.profile else ""
+        return LeftAlone(
+            "dolby_vision", f"Its Dolby Vision{profile} isn't a kind Tatami can carry over."
+        )
+    return None
+
+
+def full_enhancement_layer() -> LeftAlone:
+    """A profile 7 video whose enhancement layer is the full kind, which no copy keeps."""
+    return LeftAlone(
+        "dolby_vision",
+        "Its Dolby Vision has a full enhancement layer, which a copy would lose.",
+    )
+
+
+def layer_frames(words: str) -> LeftAlone:
+    """A video whose Dolby Vision or HDR10+ metadata isn't for each of its frames."""
+    return LeftAlone("dolby_vision" if "Dolby" in words else "hdr10plus", words)
+
+
+def fetching(tool: str) -> LeftAlone:
+    """A tool a video's extra layer needs that hasn't come yet: tried again in a moment."""
+    return LeftAlone(
+        "fetching",
+        f"Tatami is still fetching {tool}, which keeps its extra layer. It tries again in a "
+        "moment.",
+        final=False,
+    )
 
 
 def already_small(media: Media) -> LeftAlone | None:
@@ -236,6 +300,10 @@ def _finer_colour(video: Video) -> str | None:
             "would lose some."
         )
     return None
+
+
+def _codec_name(codec: str) -> str:
+    return _CODECS.get(codec, codec.upper())
 
 
 def _percent(share: float) -> str:

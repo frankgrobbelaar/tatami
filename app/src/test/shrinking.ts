@@ -538,6 +538,7 @@ export const CARD: FileCard = {
   tracks: { sound: 4, subtitles: 2, chapters: true, attachments: 0 },
   leftOut: null,
   checks: { length: true, tracks: true, playsToEnd: true, nameAndDates: true },
+  layers: null,
   moment: 4360,
   canCompare: true,
   keptUntil: "2026-12-27",

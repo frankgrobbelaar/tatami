@@ -33,6 +33,7 @@ from tatami.core import ticks as rules
 from tatami.core.choices import TARGETS, Format, Originals, Quality
 from tatami.core.decide import best_fails, not_worth
 from tatami.core.encode import ENCODERS, Encoder, recipe
+from tatami.core.facts import VERSION as FACTS_VERSION
 from tatami.core.facts import Facts, State, facts_from_json, facts_of, facts_to_json, state_of
 from tatami.core.hardware import (
     Checked,
@@ -259,9 +260,12 @@ def read_again(conn: sqlite3.Connection, path: str) -> None:
 
 
 def read_one(conn: sqlite3.Connection, programs: Programs, now: datetime) -> bool:
-    """Reads the next video not yet read, with ffprobe. False when none waits."""
+    """Reads the next video not yet read with ffprobe, or whose facts an older Tatami worked out
+    (from what was read then, unless the file changed). False when none waits."""
     row = conn.execute(
-        "SELECT id, path FROM files WHERE facts IS NULL AND problem IS NULL ORDER BY id LIMIT 1"
+        "SELECT id, path FROM files WHERE problem IS NULL AND (facts IS NULL OR "
+        "COALESCE(json_extract(facts, '$.version'), 1) < ?) ORDER BY id LIMIT 1",
+        (FACTS_VERSION,),
     ).fetchone()
     if row is None:
         return False
@@ -576,6 +580,7 @@ def items(conn: sqlite3.Connection, snapshot: Snapshot) -> list[Item]:
                 guess,
                 video.after,
                 video.measured,
+                facts is not None and facts.hdr in ("dolby_vision", "hdr10plus"),
             )
         )
     return found

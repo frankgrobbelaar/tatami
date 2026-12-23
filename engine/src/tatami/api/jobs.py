@@ -19,6 +19,7 @@ from tatami.core import moved, timeline
 from tatami.core.facts import label
 from tatami.core.keeping import left_out_from_json
 from tatami.core.languages import name_of
+from tatami.core.layers import layers_of
 from tatami.core.progress import STEPS, Step
 from tatami.ffmpeg import FfmpegError, Programs, run_checked
 from tatami.swap import SwapError
@@ -190,6 +191,8 @@ class FileCard(ApiModel):
     tracks: Tracks
     left_out: LeftOut | None
     checks: Checks
+    # The extra layer the copy kept on every frame: "Dolby Vision", "HDR10+", or both.
+    layers: str | None
     moment: float
     can_compare: bool
     kept_until: str | None
@@ -734,6 +737,7 @@ def card_of(
         tracks=tracks,
         left_out=_left_out(row["left_out"]),
         checks=Checks(length=True, tracks=True, plays_to_end=True, name_and_dates=True),
+        layers=_layers(conn, programs, target),
         moment=_opens_at(row),
         can_compare=original is not None and original.exists() and target.exists(),
         kept_until=jobs.kept_until(kept["done_at"]) if put_back_ok else None,
@@ -783,6 +787,18 @@ def _left_out(kept: str | None) -> LeftOut | None:
         languages=[name_of(code) for code in found.languages],
         every_sound=found.every_sound,
     )
+
+
+def _layers(conn: sqlite3.Connection, programs: Programs | None, path: Path) -> str | None:
+    """The Dolby Vision or HDR10+ the copy carries, which its checks proved on every frame."""
+    if programs is None or not path.exists():
+        return None
+    try:
+        _video_id, media = probe.remembered(conn, programs, path, _now())
+    except FfmpegError, OSError:
+        return None
+    found = layers_of(media)
+    return found.words if found is not None else None
 
 
 def _codec(codec: str | None) -> str:

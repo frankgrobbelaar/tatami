@@ -46,6 +46,8 @@ _MASTERING_KEYS = (
     "min_luminance",
     "max_luminance",
 )
+# How ffprobe names a Dolby Vision record's metadata compression, by its number.
+_COMPRESSIONS = {"none": 0, "limited": 1, "reserved": 2, "extended": 3}
 # Integer PCM that FLAC holds losslessly with its bit depth kept; 8-bit and 32-bit stay PCM.
 _FLAC_BITS = frozenset({16, 24})
 _NOT_INTEGER_PCM = ("pcm_f", "pcm_alaw", "pcm_mulaw", "pcm_vidc", "pcm_dvd", "pcm_bluray")
@@ -94,6 +96,25 @@ class Stream:
 
 
 @dataclass(frozen=True)
+class Dovi:
+    """A Dolby Vision configuration record, as the container holds it beside the picture: the
+    profile and level, whether the picture carries its per-frame metadata (the RPU), an
+    enhancement layer and a base layer, what else the base layer plays as (its compatibility:
+    1 HDR10, 2 SDR, 4 HLG, 0 nothing else, as profile 5's), and how the metadata is
+    compressed (0 none)."""
+
+    major: int
+    minor: int
+    profile: int
+    level: int
+    rpu: bool
+    el: bool
+    bl: bool
+    compatibility: int
+    compression: int = 0
+
+
+@dataclass(frozen=True)
 class Video:
     """The picture: the first video track that isn't a cover image."""
 
@@ -123,6 +144,7 @@ class Video:
     frames: int | None  # as the file says (MP4's count, MKV's statistics), or None
     time_base: Fraction | None
     bit_rate: int | None  # its own, when the file says
+    dovi: Dovi | None = None  # its Dolby Vision record, when it's Dolby Vision
 
     @property
     def hdr(self) -> Hdr:
@@ -261,6 +283,7 @@ def _video(data: Json, frames: list[Json]) -> Video:
     mastering = _side(side, _MASTERING) or _side(first, _MASTERING)
     light = _side(side, _LIGHT) or _side(first, _LIGHT)
     matrix = _side(side, _MATRIX)
+    dovi = _side(side, _DOLBY_VISION)
     return Video(
         index=fields.whole(data, "index") or 0,
         codec=fields.text(data, "codec_name") or "unknown",
@@ -278,7 +301,7 @@ def _video(data: Json, frames: list[Json]) -> Video:
         transfer=_known(fields.text(data, "color_transfer")),
         matrix=_known(fields.text(data, "color_space")),
         colour_range=_known(fields.text(data, "color_range")),
-        dolby_vision=_side(side, _DOLBY_VISION) is not None,
+        dolby_vision=dovi is not None,
         hdr10plus=_side(first, _HDR10_PLUS) is not None,
         mastering=_mastering(mastering) if mastering is not None else None,
         light=_light(light) if light is not None else None,
@@ -288,6 +311,28 @@ def _video(data: Json, frames: list[Json]) -> Video:
         frames=fields.whole(data, "nb_frames") or _number(tag(data, "NUMBER_OF_FRAMES")),
         time_base=fields.exact(data, "time_base"),
         bit_rate=fields.whole(data, "bit_rate") or _number(tag(data, "BPS")),
+        dovi=_dovi(dovi) if dovi is not None else None,
+    )
+
+
+def _dovi(data: Json) -> Dovi:
+    """The Dolby Vision record ffprobe reads from the container (a field it doesn't give reads
+    as 0)."""
+    compression = data.get("dv_md_compression")
+    return Dovi(
+        major=fields.whole(data, "dv_version_major") or 0,
+        minor=fields.whole(data, "dv_version_minor") or 0,
+        profile=fields.whole(data, "dv_profile") or 0,
+        level=fields.whole(data, "dv_level") or 0,
+        rpu=fields.whole(data, "rpu_present_flag") == 1,
+        el=fields.whole(data, "el_present_flag") == 1,
+        bl=fields.whole(data, "bl_present_flag") == 1,
+        compatibility=fields.whole(data, "dv_bl_signal_compatibility_id") or 0,
+        compression=(
+            _COMPRESSIONS.get(compression, 0)
+            if isinstance(compression, str)
+            else fields.whole(data, "dv_md_compression") or 0
+        ),
     )
 
 

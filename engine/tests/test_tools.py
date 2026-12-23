@@ -12,7 +12,7 @@ from urllib.error import URLError
 import pytest
 
 from tatami.config import DataPaths
-from tatami.tools import Download, File, Tools, manifest
+from tatami.tools import TOP, Download, File, Tools, manifest
 
 PROGRAM = "ffprobe.exe"
 
@@ -60,7 +60,13 @@ def downloaded(tools: Tools, tool: str = "ffmpeg") -> None:
 def test_the_list_says_what_each_download_is_and_where_it_comes_from():
     items = manifest()
 
-    assert [item.id for item in items] == ["webview2", "ffmpeg", "whisper-small"]
+    assert [item.id for item in items] == [
+        "webview2",
+        "ffmpeg",
+        "dovi-tool",
+        "hdr10plus-tool",
+        "whisper-small",
+    ]
     for item in items:
         addresses = [each.url for each in item.files] if item.files else [item.url]
         assert all((address or "").startswith("https://") for address in addresses)
@@ -73,6 +79,28 @@ def test_the_list_says_what_each_download_is_and_where_it_comes_from():
         assert item.size == sum(each.size for each in item.files)
         assert all(re.fullmatch(r"[0-9a-f]{64}", each.sha256) for each in item.files)
         assert all(each.size > 0 for each in item.files)
+    for item in items:  # a licence fetched beside its archive
+        if item.notice is None:
+            continue
+        assert item.notice.url.startswith("https://")
+        assert f"/{item.version}/" in item.notice.url  # the licence of the version fetched
+        assert re.fullmatch(r"[0-9a-f]{64}", item.notice.sha256)
+
+
+def test_the_tools_that_keep_dolby_vision_and_hdr10_plus_come_with_ffmpeg_pinned():
+    found = {item.id: item for item in manifest()}
+
+    for tool, program in (("dovi-tool", "dovi_tool"), ("hdr10plus-tool", "hdr10plus_tool")):
+        item = found[tool]
+        assert item.name == program
+        assert item.when == "setup"  # with ffmpeg, in Setup or once set up
+        assert item.licence == "MIT"
+        assert item.keep == TOP  # the program at the archive's top
+        assert item.url is not None
+        assert f"/releases/download/{item.version}/" in item.url
+        assert item.url.endswith("x86_64-pc-windows-msvc.zip")
+        assert item.notice is not None
+        assert item.notice.name == "LICENSE"
 
 
 def test_ffmpeg_is_pinned_to_one_build_that_stays_online():
@@ -89,7 +117,12 @@ def test_ffmpeg_is_pinned_to_one_build_that_stays_online():
 def test_only_tatamis_own_downloads_are_offered_by_the_engine(paths: DataPaths):
     tools = Tools(paths, fetch=serving(BUILD))
 
-    assert [item.id for item, _ in tools.status()] == ["ffmpeg", "whisper-small"]
+    assert [item.id for item, _ in tools.status()] == [
+        "ffmpeg",
+        "dovi-tool",
+        "hdr10plus-tool",
+        "whisper-small",
+    ]
     with pytest.raises(KeyError):
         tools.start("webview2")
 
@@ -387,3 +420,99 @@ def test_a_development_copy_of_a_model_can_stand_in(
     [(_, progress)] = tools.status()
     assert progress.state == "ready"
     assert tools.folder("model-test") == own
+
+
+# A tool at the top of its archive, its licence fetched from its source beside it
+
+TOOL = archive({"dovi_tool.exe": b"dovi"})
+LICENCE = b"MIT License\n\nCopyright (c) a made-up year\n"
+
+
+def small_tool(data: bytes = TOOL, licence: bytes = LICENCE) -> Download:
+    """A small tool as dovi_tool comes: its program at its archive's top, no licence inside."""
+    notice = File(
+        "LICENSE", "https://raw.test/tool/1.0/LICENSE", len(licence),
+        hashlib.sha256(licence).hexdigest(),
+    )  # fmt: skip
+    return Download(
+        "small-tool", "small_tool", "1.0", "Keeps a layer.", "MIT", "https://tool.test",
+        "https://tool.test/small_tool-1.0.zip", len(data), hashlib.sha256(data).hexdigest(),
+        TOP, "tatami", notice=notice,
+    )  # fmt: skip
+
+
+class Addresses:
+    """Each address's bytes, counting what's fetched."""
+
+    def __init__(self, served: dict[str, bytes]) -> None:
+        self.served = served
+        self.fetched: list[str] = []
+
+    def __call__(self, url: str) -> io.BytesIO:
+        self.fetched.append(url)
+        return io.BytesIO(self.served[url])
+
+
+def test_a_tool_at_its_archives_top_is_kept_with_its_licence_fetched_beside_it(paths: DataPaths):
+    item = small_tool()
+    serving_both = Addresses({item.url or "": TOOL, "https://raw.test/tool/1.0/LICENSE": LICENCE})
+    tools = Tools(paths, items=(item,), fetch=serving_both)
+
+    downloaded(tools, "small-tool")
+
+    folder = paths.tools / "small-tool"
+    assert tools.path("dovi_tool") == folder / "dovi_tool.exe"
+    assert (folder / "LICENSE").read_bytes() == LICENCE
+    assert sorted(file.name for file in folder.iterdir()) == [
+        "LICENSE",
+        "dovi_tool.exe",
+        "tatami-download.json",
+    ]
+    [(_, progress)] = tools.status()
+    assert progress.state == "ready"
+    (folder / "LICENSE").unlink()  # gone: fetched again, with its licence
+    assert tools.status_of("small-tool").state == "missing"
+
+
+def test_a_licence_that_doesnt_match_fails_the_tool(paths: DataPaths):
+    item = small_tool()
+    other = Addresses({item.url or "": TOOL, "https://raw.test/tool/1.0/LICENSE": b"changed"})
+    tools = Tools(paths, items=(item,), fetch=other)
+
+    downloaded(tools, "small-tool")
+
+    assert tools.status_of("small-tool").state == "failed"
+    assert tools.path("dovi_tool") is None
+    assert not (paths.tools / "small-tool").exists()
+
+
+def test_a_new_licence_in_the_list_fetches_the_tool_again(paths: DataPaths):
+    item = small_tool()
+    served = Addresses({item.url or "": TOOL, "https://raw.test/tool/1.0/LICENSE": LICENCE})
+    downloaded(Tools(paths, items=(item,), fetch=served), "small-tool")
+    newer = small_tool(licence=b"MIT License, a newer year")
+
+    assert Tools(paths, items=(newer,), fetch=served).status_of("small-tool").state == "missing"
+
+
+def test_once_set_up_whatever_setup_fetches_that_isnt_here_is_fetched(paths: DataPaths):
+    ffmpeg = listing(BUILD)
+    later = replace(model_listing(), when="asked")
+    item = small_tool()
+    served = Addresses(
+        {
+            ffmpeg.url or "": BUILD,
+            item.url or "": TOOL,
+            "https://raw.test/tool/1.0/LICENSE": LICENCE,
+        }
+    )
+    downloaded(Tools(paths, items=(ffmpeg,), fetch=served))  # ffmpeg came in Setup before
+    tools = Tools(paths, items=(ffmpeg, item, later), fetch=served)
+
+    started = tools.start_missing()
+    tools.wait("small-tool", timeout=10)
+
+    assert started == ["small-tool"]  # not ffmpeg (here), nor a model (fetched when asked for)
+    assert tools.status_of("small-tool").state == "ready"
+    assert tools.status_of("model-test").state == "missing"
+    assert tools.start_missing() == []

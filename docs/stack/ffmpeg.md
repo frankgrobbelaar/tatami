@@ -99,6 +99,7 @@ program starts).
 | A probe | its windows (`-noaccurate_seek -ss … -i`, one input each) trimmed, joined and encoded; then `libvmaf` against the original's windows, lined up with `setpts=N/TB` | `tatami/core/search.py` |
 | A piece | `-copyts -noautorotate -ss -t -i … -frames:v N -fps_mode passthrough -enc_time_base:v demux -output_ts_offset 10` into NUT | `tatami/core/pieces.py` |
 | The copy | the concat demuxer over the pieces (`inpoint`, `duration`), every other track copied from the original | `tatami/core/pieces.py` |
+| Dolby Vision, HDR10+ | the original's picture as it is to dovi_tool and hdr10plus_tool (`-c:v copy -bsf:v hevc_mp4toannexb -f hevc -`); the pieces joined raw (`hevc_mp4toannexb,dump_extra=freq=keyframe`); the copy from the timed picture Tatami writes, `-strict unofficial` in an MP4 for its `dvcC`/`dvvC` box ([dolby-vision.md](dolby-vision.md)) | `tatami/core/layers.py` |
 | The check | a whole decode (`-f null`), then `libvmaf` on fresh windows of the copy and the original | `tatami/verify.py`, `tatami/core/search.py` |
 | The PC check | each encoder on 24 frames of `testsrc2`, its HDR10 kept or not, its speed on 480 frames of 1080p; a 1080p decode and VMAF timed | `tatami/pc_check.py` |
 

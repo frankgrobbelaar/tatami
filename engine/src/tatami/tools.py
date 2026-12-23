@@ -1,13 +1,17 @@
-"""The tools Tatami downloads, as listed in downloads.json: ffmpeg on first run, and an AI model
-the first time the owner asks for what needs it.
+"""The tools Tatami downloads, as listed in downloads.json: ffmpeg on first run, with dovi_tool and
+hdr10plus_tool, and an AI model the first time the owner asks for what needs it.
 
 A download is used only when its size and SHA-256 match the list. An archive is unpacked into
 the data folder's tools folder, replacing an older build, keeping only the listed folder of the
-archive and, beside it, the licence files the list names (its `notices`, ffmpeg's LICENSE.txt);
-a download that comes as several files (a model's) is saved there file by file, each
-checked, a file fetched whole already kept when a download starts again. Downloads run on a
-background thread and say how far they are. In development, TATAMI_FFMPEG_DIR (or
-TATAMI_<TOOL>_DIR for another download) can point at a copy that's already on the PC instead.
+archive (or the files at its top, for one listed as "."), and, beside it, the licence files the
+list names: those inside it (its `notices`, ffmpeg's LICENSE.txt), or one fetched from its source
+at the same version when the archive holds none (its `notice`, checked the same way); a download
+that comes as several files (a model's) is saved there file by file, each checked, a file
+fetched whole already kept when a download starts again. Downloads run on a background thread
+and say how far they are. Once the PC is set up, the engine fetches whatever Setup would that
+isn't here (`start_missing`): a tool the list gained in an update, or a newer build of one. In
+development, TATAMI_FFMPEG_DIR (or TATAMI_<TOOL>_DIR for another download) can point at a copy
+that's already on the PC instead.
 """
 
 import errno
@@ -66,6 +70,11 @@ class Download:
     when: Literal["setup", "asked"] = "setup"
     files: tuple[File, ...] = ()
     notices: tuple[str, ...] = ()  # files at the archive's top kept beside it: its licence
+    # Its licence, fetched from its source beside an archive that doesn't hold one.
+    notice: File | None = None
+
+
+TOP = "."  # `keep`: the files at the archive's top, for one with no folder inside it
 
 
 def manifest() -> tuple[Download, ...]:
@@ -77,11 +86,15 @@ def manifest() -> tuple[Download, ...]:
 
 def _entry(item: dict[str, Any]) -> Download:
     """One entry of the list, with its files when it comes as several."""
-    listed = {key: value for key, value in item.items() if key not in ("files", "notices")}
+    listed = {
+        key: value for key, value in item.items() if key not in ("files", "notices", "notice")
+    }
+    notice = item.get("notice")
     return Download(
         **listed,
         files=tuple(File(**each) for each in item.get("files", [])),
         notices=tuple(item.get("notices", [])),
+        notice=File(**notice) if notice else None,
     )
 
 
@@ -160,6 +173,21 @@ class Tools:
             self._threads[tool] = thread
         thread.start()
 
+    def start_missing(self) -> list[str]:
+        """Starts every download Setup makes that isn't here: once the PC is set up, a tool the
+        list gained in an update, a newer build, or one that failed before. Which it started."""
+        started: list[str] = []
+        for item in self._items.values():
+            if item.when == "setup" and self.status_of(item.id).state in ("missing", "failed"):
+                self.start(item.id)
+                started.append(item.id)
+        return started
+
+    def status_of(self, tool: str) -> Progress:
+        item = self._items[tool]
+        with self._lock:
+            return self._now(item)
+
     def wait(self, tool: str, timeout: float | None = None) -> None:
         if thread := self._threads.get(tool):
             thread.join(timeout)
@@ -230,7 +258,7 @@ class Tools:
 
     def _download(self, item: Download) -> None:
         try:
-            if item.files:
+            if item.url is None:
                 self._fetch_files(item)
             else:
                 archive = self._fetch_checked(item)
@@ -278,7 +306,9 @@ class Tools:
         shutil.rmtree(final, ignore_errors=True)
         staging.rename(final)
 
-    def _fetch_file(self, item: Download, each: File, target: Path, before: int) -> None:
+    def _fetch_file(self, item: Download, each: File, target: Path, before: int | None) -> None:
+        """One file fetched to `target` and checked; `before` counts the download's bytes so far
+        (None: a licence fetched while unpacking, which doesn't move the bar)."""
         part = target.with_name(f"{target.name}.part")
         digest = hashlib.sha256()
         done = 0
@@ -288,7 +318,8 @@ class Tools:
                     out.write(chunk)
                     digest.update(chunk)
                     done += len(chunk)
-                    self._set(item, "downloading", before + done)
+                    if before is not None:
+                        self._set(item, "downloading", before + done)
             if done != each.size or digest.hexdigest() != each.sha256:
                 raise DownloadError(
                     f"The {item.name} download didn't match what Tatami expects, so Tatami didn't "
@@ -338,19 +369,18 @@ class Tools:
                             f"The {item.name} download holds an unsafe file name, so Tatami didn't "
                             "use it."
                         )
-                    # its licence, beside it: at the archive's top, or in a folder below it
-                    notice = "/".join(parts[1:]) in item.notices
-                    if member.is_dir() or not (
-                        notice or (len(parts) >= 3 and parts[1] == item.keep)
-                    ):
-                        continue  # only the listed folder, below the archive's top folder
-                    kept = parts[1:] if notice else parts[2:]
+                    kept = _kept(item, parts)
+                    if member.is_dir() or kept is None:
+                        continue  # only the listed folder, and the licence files beside it
                     target = staging.joinpath(*kept)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with zipped.open(member) as source, target.open("wb") as out:
                         shutil.copyfileobj(source, out)
                     files.append("/".join(kept))
-            marker = {"version": item.version, "sha256": item.sha256, "files": files}
+            if item.notice is not None:  # its licence, from its source: the archive has none
+                self._fetch_file(item, item.notice, staging / item.notice.name, None)
+                files.append(item.notice.name)
+            marker = {"version": item.version, "sha256": _identity(item), "files": files}
             (staging / _MARKER).write_text(json.dumps(marker), encoding="utf-8")
             final = self._folder(item)
             shutil.rmtree(final, ignore_errors=True)
@@ -360,10 +390,26 @@ class Tools:
             raise
 
 
+def _kept(item: Download, parts: tuple[str, ...]) -> tuple[str, ...] | None:
+    """Where an archive's file goes in the tool's folder, or None when it isn't kept: the listed
+    folder's files (below the archive's top folder), or the files at its top for one listed as
+    TOP; and its licence files (`notices`), at the top or in a folder below it."""
+    if item.keep == TOP:
+        return parts if len(parts) == 1 else None
+    if "/".join(parts[1:]) in item.notices:
+        return parts[1:]
+    if len(parts) >= 3 and parts[1] == item.keep:
+        return parts[2:]
+    return None
+
+
 def _identity(item: Download) -> str | None:
-    """What says which build of a tool is unpacked: its archive's SHA-256, or its files'."""
-    if item.files:
+    """What says which build of a tool is unpacked: its archive's SHA-256 (with its licence's,
+    when that's fetched beside it), or its files'."""
+    if item.url is None and item.files:
         return hashlib.sha256(" ".join(each.sha256 for each in item.files).encode()).hexdigest()
+    if item.notice is not None:
+        return hashlib.sha256(f"{item.sha256} {item.notice.sha256}".encode()).hexdigest()
     return item.sha256
 
 

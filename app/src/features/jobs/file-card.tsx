@@ -287,6 +287,7 @@ function Details({ card, replace }: { card: Card; replace: boolean }) {
     { passed: card.checks.tracks, words: trackWords(card.tracks, card.leftOut) },
     { passed: card.checks.playsToEnd, words: "Plays to the end" },
     { passed: card.checks.nameAndDates, words: "Same name and dates" },
+    ...(card.layers ? [{ passed: true, words: `${card.layers} kept on every frame` }] : []),
   ];
   const same = card.worst >= 93;
   return (
@@ -321,7 +322,7 @@ function Details({ card, replace }: { card: Card; replace: boolean }) {
         <ul className="flex flex-col gap-2.25">
           {checks.map((check, at) => (
             <li
-              // biome-ignore lint/suspicious/noArrayIndexKey: the four checks, always in this order
+              // biome-ignore lint/suspicious/noArrayIndexKey: the checks, always in this order
               key={at}
               className="flex items-center gap-2.25"
             >

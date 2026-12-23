@@ -789,6 +789,8 @@ export interface FileCard {
    * `everySound`, none of its sound was in a chosen language, so all of it was kept. */
   leftOut: { sound: number; subtitles: number; languages: string[]; everySound: boolean } | null;
   checks: { length: boolean; tracks: boolean; playsToEnd: boolean; nameAndDates: boolean };
+  /** The extra layer the copy kept on every frame: "Dolby Vision", "HDR10+", or both. */
+  layers: string | null;
   /** Seconds: the worst moment, where the compare opens. */
   moment: number;
   /** The original is still there to show. */

@@ -1,13 +1,16 @@
 """Shrinking one video, start to end (docs/stack/shrinking.md): read it and decide whether it's
 worth it; measure the setting that keeps its look; make the new picture a few minutes at a time,
 each piece a file of its own; join the pieces and mux in everything else the original holds;
-check the copy; and only then put it in the original's place (or in the folder chosen).
+check the copy; and only then put it in the original's place (or in the folder chosen). A Dolby
+Vision or HDR10+ video's extra layer is taken out of the original first and put into the joined
+picture before the copy is put together (tatami/layers.py, docs/stack/dolby-vision.md).
 
 A stop (pause, cancel, the night's end, the engine closing) kills ffmpeg and drops only the piece
 it was making: the next run finds the work folder's manifest and carries on from the next piece.
 """
 
 import contextlib
+import functools
 import json
 import logging
 import shutil
@@ -20,7 +23,7 @@ from fractions import Fraction
 from pathlib import Path, PurePath
 from typing import Literal, cast
 
-from tatami import __version__, probe, search, swap, verify
+from tatami import __version__, layers, probe, search, swap, verify
 from tatami.core import manifest as manifests
 from tatami.core import pieces as cut
 from tatami.core import speeds
@@ -30,7 +33,10 @@ from tatami.core.decide import (
     LEAST_SAVING,
     LeftAlone,
     copy_differs,
+    fetching,
+    full_enhancement_layer,
     in_use,
+    layer_frames,
     left_alone,
     look_lost,
     no_room,
@@ -47,10 +53,11 @@ from tatami.core.encode import (
 )
 from tatami.core.fields import Json
 from tatami.core.keeping import LeftOut, keeping, left_out
+from tatami.core.layers import Layers, layers_of
 from tatami.core.manifest import Manifest, Source
 from tatami.core.media import Media
 from tatami.core.pieces import Keeping, Piece
-from tatami.core.plan import ROOM_SHARE, ROOM_SPARE
+from tatami.core.plan import LAYERED_SHARE, ROOM_SHARE, ROOM_SPARE
 from tatami.core.progress import Progress, Step, Tick
 from tatami.core.search import setting_again
 from tatami.core.sizes import in_copy, track_bytes
@@ -208,9 +215,18 @@ def _left_alone(
             programs, path, replace(media, streams=tuple(carried_data)), trial
         )
         shutil.rmtree(trial, ignore_errors=True)
-    return left_alone(
+    found = left_alone(
         media, choice.format, interlaced=interlaced, data_refused=refused, keeps_hdr10=keeps_hdr10
     )
+    if found is not None or (layered := layers_of(media)) is None:
+        return found
+    if (tool := layers.missing(programs, layered)) is not None:
+        return fetching(tool)
+    if video.dovi is not None and video.dovi.profile == 7:
+        full = layers.full_enhancement(programs, path, media, work, lambda: False)
+        if full is not False:  # the full kind, or dovi_tool couldn't tell
+            return full_enhancement_layer()
+    return None
 
 
 def _without(
@@ -254,6 +270,7 @@ def _make(
     target = _target(path, choice)
     if choice.folder is None and open_elsewhere(path):
         return Outcome(path, in_use(), before, seconds=seconds)
+    layered = layers_of(media)
     work = places.work_folder(path, target)
     stat = path.stat()
     source = Source(str(path), stat.st_size, stat.st_mtime_ns)
@@ -264,7 +281,8 @@ def _make(
     if plan is not None and plan.checked and plan.tracks != keep.signature:
         plan = replace(plan, checked=False)  # checked with other tracks: put together anew
     if plan is None or not (plan.checked and copy.exists()):
-        need = round(found.predicted * ROOM_SHARE) + ROOM_SPARE
+        share = LAYERED_SHARE if layered is not None else ROOM_SHARE
+        need = round(found.predicted * share) + ROOM_SPARE
         if shutil.disk_usage(work.parent).free < need:
             return Outcome(
                 path, no_room(target.anchor or str(target.parent), need), before, seconds=seconds
@@ -285,6 +303,15 @@ def _make(
         )  # fmt: skip
         _write(work, plan)
         listed = time.monotonic() - began
+    if layered is not None and not plan.checked:
+        began = time.monotonic()
+        report(Progress("shrinking", plan.frames_done(), plan.frames))
+        layers.take_out(programs, path, media, layered, work, stop)
+        problem = layers.frames_problem(programs, layered, work, plan.frames, stop)
+        seconds["shrinking"] = seconds.get("shrinking", 0) + time.monotonic() - began
+        if problem is not None:
+            _clear(work)
+            return Outcome(path, layer_frames(problem), before, seconds=seconds)
     while True:
         if not plan.checked:
             began = time.monotonic() - listed
@@ -295,14 +322,20 @@ def _make(
             )
             if rest():
                 raise Stopped  # the pieces are kept: the join and the check come next time
-            _join(programs, path, media, encoder, plan, work, copy, found, now(), keep, stop=stop)
+            _join(
+                programs, path, media, encoder, plan, work, copy, found, now(), keep,
+                layered=layered, stop=stop,
+            )  # fmt: skip
             took = time.monotonic() - began
             seconds["shrinking"] = seconds.get("shrinking", 0) + took
             made = plan.frames - done_before
             if made > 0 and took > 0:
                 _learn(conn, encoder, media, "shrinking", made / float(video.rate) / took, choice)
             began = time.monotonic()
-            verdict = verify.verify(
+            check = verify.verify  # and with a layer, that the copy kept it, every frame
+            if layered is not None:
+                check = functools.partial(verify.verify, layered=layered, kept_in=work)
+            verdict = check(
                 programs, path, media, copy, encoder.format,
                 target=target_quality, frames=plan.frames, least=choice.least,
                 work=work / "check", report=report, stop=stop, keeping=keep,
@@ -447,25 +480,33 @@ def _join(
     at: datetime,
     keep: Keeping,
     *,
+    layered: Layers | None = None,
     stop: Callable[[], bool],
 ) -> None:
     """Joins the pieces and muxes the copy, everything else the original holds with them (the
-    tracks `keep` says, with "Only these languages")."""
+    tracks `keep` says, with "Only these languages"). With `layered`, the joined picture gets the
+    original's Dolby Vision or HDR10+ first."""
     names = [manifests.piece_name(piece) for piece in plan.pieces]
     (work / JOINED).write_text(
         cut.concat_list(plan.pieces, names, plan.time_base), encoding="utf-8", newline="\n"
     )
+    joined = work / JOINED
+    if layered is not None:
+        joined = layers.put_in(programs, layered, media, work, joined, plan.frames, stop)
     first = Fraction(plan.first) * plan.time_base
     tag = _tag(encoder, plan, found, at)
     command = cut.mux_command(
-        programs.ffmpeg, work / JOINED, path, media, encoder, copy, first=first, tag=tag,
-        keeping=keep if keep.changed else None,
+        programs.ffmpeg, joined, path, media, encoder, copy, first=first, tag=tag,
+        keeping=keep if keep.changed else None, layers=layered,
     )  # fmt: skip
     try:
         run_checked(programs, command, "Putting the copy together", stop=stop)
     except Stopped, FfmpegError:
         copy.unlink(missing_ok=True)
         raise
+    finally:
+        if layered is not None:
+            joined.unlink(missing_ok=True)  # the timed picture, now in the copy
 
 
 def _tag(encoder: Encoder, plan: Manifest, found: search.Found, at: datetime) -> str:

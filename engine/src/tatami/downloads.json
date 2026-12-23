@@ -31,6 +31,44 @@
       "by": "tatami"
     },
     {
+      "id": "dovi-tool",
+      "name": "dovi_tool",
+      "version": "2.3.4",
+      "purpose": "Keeps a Dolby Vision video's extra layer: Tatami takes it out of the original and puts it into the smaller copy, frame by frame. Tatami fetches it with ffmpeg.",
+      "licence": "MIT",
+      "home": "https://github.com/quietvoid/dovi_tool",
+      "url": "https://github.com/quietvoid/dovi_tool/releases/download/2.3.4/dovi_tool-2.3.4-x86_64-pc-windows-msvc.zip",
+      "size": 1346827,
+      "sha256": "0d9733d311dfe49f9dca0c350f7e6d978182673d333c6f07f7365daf9e6c81eb",
+      "keep": ".",
+      "notice": {
+        "name": "LICENSE",
+        "url": "https://raw.githubusercontent.com/quietvoid/dovi_tool/2.3.4/LICENSE",
+        "size": 1066,
+        "sha256": "e9d76c149b1176de4aa0202cfb6a4a266a0c4cb71959f429d670c3a857f95e52"
+      },
+      "by": "tatami"
+    },
+    {
+      "id": "hdr10plus-tool",
+      "name": "hdr10plus_tool",
+      "version": "1.7.2",
+      "purpose": "Keeps an HDR10+ video's extra layer: Tatami takes it out of the original and puts it into the smaller copy, frame by frame. Tatami fetches it with ffmpeg.",
+      "licence": "MIT",
+      "home": "https://github.com/quietvoid/hdr10plus_tool",
+      "url": "https://github.com/quietvoid/hdr10plus_tool/releases/download/1.7.2/hdr10plus_tool-1.7.2-x86_64-pc-windows-msvc.zip",
+      "size": 948827,
+      "sha256": "82b2d560073941b14c6511a431f429e33e134e5caefb60d7e8f6f6e6da8e16ba",
+      "keep": ".",
+      "notice": {
+        "name": "LICENSE",
+        "url": "https://raw.githubusercontent.com/quietvoid/hdr10plus_tool/1.7.2/LICENSE",
+        "size": 1066,
+        "sha256": "f35d4515dd8d81c7996af2b20e9605561d1af0c21bc12ba7cc4fa4c60aed2178"
+      },
+      "by": "tatami"
+    },
+    {
       "id": "whisper-small",
       "name": "Whisper small",
       "version": "fp16 36050c4",

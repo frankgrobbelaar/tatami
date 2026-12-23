@@ -5,15 +5,19 @@ import { Button } from "@/components/ui/button";
 import { type Tool, useDownloadTool, useTools } from "@/lib/engine";
 import { Panel } from "./parts";
 
-/** The tools Tatami needs in Setup (ffmpeg, which comes now), fetched once and checked against
- * the list it ships with. Whether they're all here: `useToolsReady`. */
+/** The tools Tatami needs in Setup (ffmpeg, with the two small tools that keep Dolby Vision and
+ * HDR10+), fetched together once and each checked against the list it ships with. Whether
+ * they're all here: `useToolsReady`. */
 export function ToolsStep() {
   const needed = useNeeded();
+  const download = useDownloadTool();
+  const waiting = needed?.filter((tool) => tool.state === "missing" || tool.state === "failed");
+  const failed = waiting?.some((tool) => tool.state === "failed") ?? false;
   return (
     <Panel
       title="Tools"
       labelledBy="tools-title"
-      intro="Tatami fetches ffmpeg once and checks it against the list it ships with, before using it."
+      intro="Tatami fetches ffmpeg, and two small tools that keep Dolby Vision and HDR10+, once, and checks each against the list it ships with before using it."
     >
       <ul className="flex flex-col gap-3">
         {needed?.map((tool) => (
@@ -22,9 +26,22 @@ export function ToolsStep() {
           </li>
         ))}
       </ul>
-      <p className="text-13 text-muted">
-        The installer's first page lists everything Tatami downloads.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-13 text-muted">
+          The installer's first page lists everything Tatami downloads.
+        </p>
+        {waiting && waiting.length > 0 && (
+          <Button
+            variant={failed ? "secondary" : "primary"}
+            disabled={download.isPending}
+            onClick={() => {
+              for (const tool of waiting) download.mutate({ path: `/tools/${tool.id}/download` });
+            }}
+          >
+            {failed ? "Try again" : "Download"}
+          </Button>
+        )}
+      </div>
     </Panel>
   );
 }
@@ -40,7 +57,6 @@ export function useToolsReady(): boolean {
 }
 
 function ToolRow({ tool }: { tool: Tool }) {
-  const download = useDownloadTool();
   const busy = tool.state === "downloading" || tool.state === "unpacking";
   const percent = tool.size ? Math.round((tool.done / tool.size) * 100) : 0;
 
@@ -62,15 +78,6 @@ function ToolRow({ tool }: { tool: Tool }) {
             Ready
           </span>
         )}
-        {(tool.state === "missing" || tool.state === "failed") && (
-          <Button
-            variant={tool.state === "missing" ? "primary" : "secondary"}
-            disabled={download.isPending}
-            onClick={() => download.mutate({ path: `/tools/${tool.id}/download` })}
-          >
-            {tool.state === "missing" ? "Download" : "Try again"}
-          </Button>
-        )}
         {busy && (
           <span className="font-mono text-12 text-muted">
             {tool.state === "unpacking" ? "Unpacking…" : `${percent}%`}
@@ -88,5 +95,5 @@ function ToolRow({ tool }: { tool: Tool }) {
 }
 
 function megabytes(bytes: number): string {
-  return `${Math.round(bytes / 1e6)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 }

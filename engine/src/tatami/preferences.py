@@ -20,6 +20,11 @@ from tatami.core.choices import (
 )
 
 
+def set_up(conn: sqlite3.Connection) -> bool:
+    """Whether Setup's steps are done on this PC."""
+    return _stored(conn, "set_up") is True
+
+
 def worker(conn: sqlite3.Connection) -> Worker:
     """What does the work: the graphics card (the default) or the processor."""
     return _one_of(_stored(conn, "worker"), WORKERS, "card")

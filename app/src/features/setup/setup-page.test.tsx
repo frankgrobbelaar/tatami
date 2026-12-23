@@ -100,12 +100,43 @@ describe("SetupPage", () => {
     expect(await screen.findByText("ffmpeg")).toBeInTheDocument();
     expect(screen.getByText("83 MB · LGPL-3.0-or-later")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Next: This PC" })).toHaveTextContent(
-      "Once ffmpeg is here, Tatami tries what this PC can do: a minute or two.",
+      "Once the tools are here, Tatami tries what this PC can do: a minute or two.",
     );
     expect(screen.queryByRole("button", { name: "Finish" })).toBeNull();
     screen.getByRole("button", { name: "Download" }).click();
 
     await waitFor(() => expect(sent(fetch, "POST", "/tools/ffmpeg/download")).toHaveLength(1));
+  });
+
+  it("fetches every tool Setup needs with one click: ffmpeg and the two small ones", async () => {
+    const small = (id: string, name: string): Tool => ({
+      ...FFMPEG,
+      id,
+      name,
+      version: "2.3.4",
+      purpose: "Keeps a video's extra layer.",
+      licence: "MIT",
+      size: 1_346_827,
+    });
+    const fetch = firstRun({
+      "/tools": [
+        FFMPEG,
+        small("dovi-tool", "dovi_tool"),
+        small("hdr10plus-tool", "hdr10plus_tool"),
+      ],
+      "POST /tools/dovi-tool/download": { ...FFMPEG, state: "downloading" },
+      "POST /tools/hdr10plus-tool/download": { ...FFMPEG, state: "downloading" },
+    });
+    renderSetup();
+
+    expect(await screen.findByText("dovi_tool")).toBeInTheDocument();
+    expect(screen.getAllByText("1 MB · MIT")).toHaveLength(2);
+    screen.getByRole("button", { name: "Download" }).click();
+
+    await waitFor(() => expect(sent(fetch, "POST", "/download")).toHaveLength(3));
+    for (const id of ["ffmpeg", "dovi-tool", "hdr10plus-tool"]) {
+      expect(sent(fetch, "POST", `/tools/${id}/download`)).toHaveLength(1);
+    }
   });
 
   it("shows how far a download has got", async () => {

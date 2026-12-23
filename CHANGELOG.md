@@ -20,6 +20,15 @@ Tatami shows these notes when it offers the update.
   and a track it names is kept or left out like the rest, its language written in the copy. It's
   off unless you turn it on, which downloads it once (486 MB), and it runs on any graphics card or
   the processor.
+- Dolby Vision and HDR10+ videos are shrunk now, their extra layer kept: Tatami takes it out of
+  the original and puts it back into every frame of the smaller copy, each frame at its time, and
+  checks the copy kept it before it takes the original's place. A finished video's card says so.
+  Profile 5, 8 and minimal profile 7 Dolby Vision is kept (profile 7 becomes 8.1) in MKV and MP4
+  copies made in HEVC, and HDR10+ in any; what can't be kept (into AV1, a MOV's or a transport
+  stream's Dolby Vision, a full enhancement layer) is left alone, with why.
+- Two small tools come with ffmpeg to do it: dovi_tool and hdr10plus_tool (MIT). Setup fetches
+  them in the same click, a PC that's already set up fetches them by itself, and the installer's
+  first page, the third-party notices and Settings › About list them.
 
 ### Changed
 - A copy that falls short on its check is made again as much better as the check says it needs,
@@ -37,6 +46,8 @@ Tatami shows these notes when it offers the update.
   the 50s and 60s, and judged already small as they are.
 - A finished video's card now and then showed an error where its before picture should be, when
   it asked for the same picture twice as it opened.
+- A tool Setup fetches that went missing later, or whose newer build an update lists, is fetched
+  again as Tatami starts, rather than waiting for a Setup that doesn't come again.
 
 ## 0.2.0 - 2026-12-22
 

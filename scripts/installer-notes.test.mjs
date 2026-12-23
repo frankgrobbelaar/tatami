@@ -26,6 +26,17 @@ describe("the installer's page before installing", () => {
     assert.match(page, /SHA-256: [0-9a-f]{64}/);
   });
 
+  it("lists the licence fetched beside a tool whose archive holds none", () => {
+    const tools = downloads.filter((item) => item.notice);
+    assert.deepEqual(
+      tools.map((item) => item.name),
+      ["dovi_tool", "hdr10plus_tool"],
+    );
+    for (const item of tools) {
+      assert.ok(page.includes(`Its licence, beside it: ${item.notice.url}\r\nSHA-256: ${item.notice.sha256}`));
+    }
+  });
+
   it("lists each file of a download that comes as several, and says when it's fetched", () => {
     const model = {
       name: "A model",

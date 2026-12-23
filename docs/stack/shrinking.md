@@ -11,6 +11,7 @@ the screens drive this; this page is the per-file pipeline under them.
 | Leaving alone | `tatami/core/decide.py` | The videos Tatami doesn't touch, each with its reason |
 | Measuring | `tatami/search.py`, `tatami/core/search.py` | The quality search: the setting, and the size it comes to |
 | Making | `tatami/shrink.py`, `tatami/core/pieces.py` | The pieces, the join and the final mux |
+| Keeping Dolby Vision, HDR10+ | `tatami/layers.py`, `tatami/core/layers.py`, `tatami/core/matroska.py` | The extra layer out of the original and into the copy ([dolby-vision.md](dolby-vision.md)) |
 | Checking | `tatami/verify.py`, `tatami/core/checks.py` | The copy against the original, before anything moves |
 | Swapping | `tatami/swap.py`, `tatami/places.py` | The copy in the original's place, journaled, and putting back |
 | Clearing out | `tatami/quarantine.py` | Originals deleted once their 7 days are up |
@@ -40,7 +41,9 @@ Each reason is a short kind for the records and the words shown (`LeftAlone`):
 - a container that can't hold the format (`.mpg`, `.avi`, `.wmv`…; a TS takes HEVC only, as AV1
   in MPEG-TS doesn't read back);
 - more than one real picture (angles; a cover isn't one);
-- Dolby Vision and HDR10+, whose extra layer a re-encode would lose;
+- Dolby Vision or HDR10+ whose extra layer a copy couldn't carry ([dolby-vision.md](dolby-vision.md)):
+  into AV1, from a picture that isn't HEVC, Dolby Vision in a MOV or a transport stream or of a
+  profile other than 5, 7 or 8, or profile 7's full enhancement layer;
 - colour finer than Tatami's formats keep (4:2:2, 4:4:4, RGB, or more than 10 bits);
 - interlaced, by the file's field order or, when it doesn't say, `idet` on three stretches;
 - a data track the container won't take again (a trial mux of it, an MP4's chapter track aside);
@@ -117,13 +120,16 @@ the shrink rather than lose one. A stop kills ffmpeg, deletes that `.part`, and 
 The join is ffmpeg's concat demuxer over a list giving each piece from its first frame's time
 (`inpoint`) for its exact length (`duration`), so the times run on without a gap or an overlap.
 The final mux takes the joined picture (`-itsoffset` back to the original's start) and every other
-track from the original, in the original's order, copied:
+track from the original, in the original's order, copied. A Dolby Vision or HDR10+ video's joined
+picture gets its extra layer first, and comes as a Matroska file Tatami writes with each frame's
+time ([dolby-vision.md](dolby-vision.md)):
 
 - each track's language, title and tags (`-map_metadata:s:N`), the dispositions, the chapters and
   the file's own tags; the picture's stale statistics (`BPS`, `ENCODER`…) are dropped;
 - integer PCM up to 24 bits becomes FLAC, bit for bit with its depth, in MKV, MP4 and M4V; float
   PCM and every other container keep PCM as it is;
-- HEVC in MP4, M4V and MOV is tagged `hvc1`, as Apple's players want;
+- HEVC in MP4, M4V and MOV is tagged `hvc1`, as Apple's players want (Dolby Vision profile 5,
+  which plays only as Dolby Vision, `dvh1`);
 - a picture turned by a display matrix is turned the same way (`-display_rotation`, and
   `-display_hflip` for a mirrored one), never rotated: `-noautorotate` throughout;
 - the container's own: an MP4's time scale as the original's (`-video_track_timescale`), a TS's

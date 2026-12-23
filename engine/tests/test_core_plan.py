@@ -42,6 +42,26 @@ def test_unmeasured_videos_shrink_as_the_measured_ones_of_their_kind():
     assert room.fits
 
 
+def test_a_dolby_vision_or_hdr10_plus_videos_work_needs_more_room():
+    layered = Item(
+        r"D:\Videos\Aurora.mkv", 4 * GB, "D:", HEVC4K, 600.0, guess=False, after=1 * GB,
+        measured=True, layered=True,
+    )  # fmt: skip
+
+    found = plan.numbers(
+        [layered, item("Hike.mkv", 4 * GB, after=1 * GB)], to="replace", originals="delete",
+        into=None, disks={"D:": (4000 * GB, 210 * GB)},
+    )  # fmt: skip
+    kept = plan.numbers(
+        [layered], to="replace", originals="keep", into=None, disks={"D:": (4000 * GB, 210 * GB)},
+    )  # fmt: skip
+
+    (room,) = found.rooms
+    assert room.needs == round(1 * GB * plan.LAYERED_SHARE) + plan.ROOM_SPARE
+    (beside,) = kept.rooms
+    assert beside.needs == 1 * GB + round(1 * GB * (plan.LAYERED_SHARE - 1)) + plan.ROOM_SPARE
+
+
 def test_keeping_originals_needs_room_for_every_copy():
     found = plan.numbers(
         [item("Beach.mkv", 4 * GB, after=1 * GB), item("Hike.mkv", 4 * GB, after=1 * GB)],

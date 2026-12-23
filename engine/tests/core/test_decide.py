@@ -1,5 +1,7 @@
 """Whether a video is worth shrinking, and why not, from what it holds."""
 
+from typing import Any
+
 import pytest
 
 from tatami.core.choices import Format
@@ -13,6 +15,13 @@ from tatami.core.decide import (
     offline,
 )
 from tests.core.reports import LIGHT, MASTERING_HEVC, attachment, audio, media, subtitle, video
+from tests.core.test_layers import HDR10_PLUS, dovi_record
+
+PQ_HEVC: dict[str, Any] = {
+    "codec_name": "hevc",
+    "pix_fmt": "yuv420p10le",
+    "color_transfer": "smpte2084",
+}
 
 
 def test_an_ordinary_video_is_shrunk():
@@ -83,24 +92,105 @@ def test_a_cover_isnt_a_second_picture():
     assert left_alone(media("mp4", video(), audio(1), cover), "hevc") is None
 
 
-def test_dolby_vision_is_left_alone():
-    dovi = video(side_data_list=[{"side_data_type": "DOVI configuration record"}])
+def test_dolby_vision_and_hdr10_plus_are_shrunk_their_layer_carried_over():
+    dolby = video(**PQ_HEVC, side_data_list=[dovi_record()])
+    plus = video(**PQ_HEVC)
 
-    found = left_alone(media("mkv", dovi, audio(1)), "hevc")
+    assert left_alone(media("mkv", dolby, audio(1)), "hevc") is None
+    assert left_alone(media("mp4", dolby, audio(1)), "hevc") is None
+    assert left_alone(media("mkv", plus, audio(1), frames=HDR10_PLUS), "hevc") is None
+    assert left_alone(media("ts", plus, audio(1), frames=HDR10_PLUS), "hevc") is None
+    assert (
+        left_alone(
+            media("mkv", video(**PQ_HEVC, side_data_list=[dovi_record(5)]), audio(1)), "hevc"
+        )
+        is None
+    )
+    # profile 7's kind (a full enhancement layer stays) is dovi_tool's to tell, as it's shrunk
+    assert (
+        left_alone(
+            media("mkv", video(**PQ_HEVC, side_data_list=[dovi_record(7)]), audio(1)), "hevc"
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("dolby", "words"),
+    [
+        (True, "It's Dolby Vision, which Tatami keeps in HEVC copies: choose HEVC for it."),
+        (False, "It's HDR10+, which Tatami keeps in HEVC copies: choose HEVC for it."),
+    ],
+)
+def test_a_layer_goes_into_hevc_copies_only(dolby: bool, words: str):
+    side = [dovi_record()] if dolby else []
+    found = left_alone(
+        media("mkv", video(**PQ_HEVC, side_data_list=side), audio(1), frames=HDR10_PLUS), "av1"
+    )
+
+    assert found is not None
+    assert found.why == ("dolby_vision" if dolby else "hdr10plus")
+    assert found.words == words
+
+
+def test_a_layer_on_another_codec_stays():
+    avc: dict[str, Any] = {**PQ_HEVC, "codec_name": "h264"}
+    vp9: dict[str, Any] = {**PQ_HEVC, "codec_name": "vp9"}
+    dolby = video(**avc, side_data_list=[dovi_record()])
+    plus = video(**vp9)
+
+    found = left_alone(media("mkv", dolby, audio(1)), "hevc")
+    other = left_alone(media("mkv", plus, audio(1), frames=HDR10_PLUS), "hevc")
+
+    assert found is not None
+    assert found.words == "Its Dolby Vision is on H.264 video, which Tatami can't carry over."
+    assert other is not None
+    assert other.why == "hdr10plus"
+
+
+@pytest.mark.parametrize("container", ["m2ts", "ts", "mov"])
+def test_dolby_vision_needs_a_container_that_holds_its_record(container: str):
+    dolby = video(**PQ_HEVC, side_data_list=[dovi_record()])
+
+    found = left_alone(media(container, dolby, audio(1)), "hevc")
 
     assert found is not None
     assert found.why == "dolby_vision"
-    assert "would lose its extra layer" in found.words
+    assert found.words == (
+        f"A .{container} copy can't hold Dolby Vision's record, so it stays as it is."
+    )
+    plus = media(container, video(**PQ_HEVC), audio(1), frames=HDR10_PLUS)
+    assert left_alone(plus, "hevc") is None  # HDR10+ is in the picture itself
 
 
-def test_hdr10_plus_is_left_alone():
-    hdr = video(codec_name="hevc", pix_fmt="yuv420p10le", color_transfer="smpte2084")
-    first = [{"side_data_list": [{"side_data_type": "HDR Dynamic Metadata SMPTE2094-40 (HDR10+)"}]}]
-
-    found = left_alone(media("mkv", hdr, audio(1), frames=first), "hevc")
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"side_data_type": "DOVI configuration record"},  # nothing in it
+        dovi_record(4),  # an old two-layer profile
+        dovi_record(8, el_present_flag=1),  # an enhancement layer where none belongs
+        dovi_record(8, rpu_present_flag=0),
+    ],
+)
+def test_dolby_vision_of_a_kind_tatami_cant_carry_stays(record: dict[str, Any]):
+    found = left_alone(media("mkv", video(**PQ_HEVC, side_data_list=[record]), audio(1)), "hevc")
 
     assert found is not None
-    assert found.why == "hdr10plus"
+    assert found.why == "dolby_vision"
+    assert found.words.endswith("isn't a kind Tatami can carry over.")
+
+
+def test_hdr10_under_a_layer_needs_an_encoder_that_keeps_hdr10():
+    dolby = media("mkv", video(**PQ_HEVC, side_data_list=[dovi_record()]), audio(1))
+    plus = media("mkv", video(**PQ_HEVC), audio(1), frames=HDR10_PLUS)
+    unknown: dict[str, Any] = {**PQ_HEVC, "color_transfer": "unknown"}
+    five = video(**unknown, side_data_list=[dovi_record(5)])
+
+    for found in (dolby, plus):
+        lost = left_alone(found, "hevc", keeps_hdr10=False)
+        assert lost is not None
+        assert lost.why == "hdr10"
+    assert left_alone(media("mkv", five, audio(1)), "hevc", keeps_hdr10=False) is None
 
 
 def test_hdr10_is_shrunk_by_an_encoder_that_keeps_it_and_left_alone_otherwise():

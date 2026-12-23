@@ -43,20 +43,31 @@ class FfmpegError(Exception):
 
 @dataclass(frozen=True)
 class Programs:
-    """ffmpeg and ffprobe, as commands (tests stand in for them), and whether they run at
-    below-normal priority."""
+    """ffmpeg and ffprobe, as commands (tests stand in for them), whether they run at
+    below-normal priority, and the tools that carry an HDR video's extra layer over, once
+    they're here: dovi_tool (Dolby Vision's) and hdr10plus_tool (HDR10+'s)."""
 
     ffmpeg: Sequence[str]
     ffprobe: Sequence[str]
     low: bool = True
+    dovi: Sequence[str] | None = None
+    hdr10plus: Sequence[str] | None = None
 
     @classmethod
     def found(cls, toolbox: Tools, *, low: bool = True) -> Programs | None:
-        """Tatami's own ffmpeg and ffprobe, once downloaded (or TATAMI_FFMPEG_DIR's)."""
+        """Tatami's own ffmpeg and ffprobe, once downloaded (or TATAMI_FFMPEG_DIR's), with
+        dovi_tool and hdr10plus_tool when they're here too."""
         ffmpeg, ffprobe = toolbox.path("ffmpeg"), toolbox.path("ffprobe")
         if ffmpeg is None or ffprobe is None:
             return None
-        return cls((str(ffmpeg),), (str(ffprobe),), low)
+        dovi, hdr10plus = toolbox.path("dovi_tool"), toolbox.path("hdr10plus_tool")
+        return cls(
+            (str(ffmpeg),),
+            (str(ffprobe),),
+            low,
+            (str(dovi),) if dovi is not None else None,
+            (str(hdr10plus),) if hdr10plus is not None else None,
+        )
 
     @classmethod
     def as_chosen(cls, toolbox: Tools, conn: sqlite3.Connection) -> Programs | None:

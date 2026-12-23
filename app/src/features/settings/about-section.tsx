@@ -22,8 +22,11 @@ export function AboutSection() {
   const update = useReadyUpdate();
   const install = useInstallUpdate();
   const [noNotices, setNoNotices] = useState<string | null>(null);
-  const ffmpeg = tools.data?.find((tool) => tool.id === "ffmpeg");
-  const whisper = tools.data?.find((tool) => tool.id === "whisper-small");
+  const tool = (id: string) => tools.data?.find((each) => each.id === id);
+  const ffmpeg = tool("ffmpeg");
+  const dovi = tool("dovi-tool");
+  const hdr10plus = tool("hdr10plus-tool");
+  const whisper = tool("whisper-small");
   return (
     <Section title="About">
       <Rows>
@@ -77,6 +80,18 @@ export function AboutSection() {
             version={ffmpeg?.version}
             text="Reads, shrinks and checks every video. Downloaded in Setup."
             licence={ffmpeg?.licence ?? "LGPL-3.0-or-later"}
+          />
+          <Part
+            name="dovi_tool"
+            version={dovi?.version}
+            text="Keeps a Dolby Vision video's extra layer in its copy, frame by frame. Downloaded with ffmpeg."
+            licence={dovi?.licence ?? "MIT"}
+          />
+          <Part
+            name="hdr10plus_tool"
+            version={hdr10plus?.version}
+            text="Keeps an HDR10+ video's extra layer in its copy, frame by frame. Downloaded with ffmpeg."
+            licence={hdr10plus?.licence ?? "MIT"}
           />
           <Part
             name="VMAF"

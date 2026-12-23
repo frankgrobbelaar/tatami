@@ -18,6 +18,9 @@ type Kind = tuple[str, int, bool]  # the picture's codec, height class and HDR
 
 SAMPLES = 24  # the most videos the background search measures for the plan
 ROOM_SHARE = 2.1  # free space a shrink wants over its copy's size: its pieces and the copy at once
+# A Dolby Vision or HDR10+ video's: its joined picture and that with its layer in beside them too
+# (tatami/layers.py lets each go as soon as the next is made).
+LAYERED_SHARE = 3.1
 ROOM_SPARE = 200_000_000  # and this much more, bytes
 UNMEASURED_SHARE = 0.5  # a copy's size beside its original, for room, before any is measured
 
@@ -34,6 +37,7 @@ class Item:
     guess: bool  # its speeds are the PC check's, not yet this PC's own
     after: int | None = None  # its copy's size, as its quality search predicted
     measured: bool = False  # its quality search has run
+    layered: bool = False  # it's Dolby Vision or HDR10+: its work wants more room
 
 
 @dataclass(frozen=True)
@@ -131,7 +135,8 @@ def _rooms(
     folder takes every copy on its drive, and gives nothing back on the originals'."""
     comes: dict[str, int] = defaultdict(int)
     copies: dict[str, int] = defaultdict(int)
-    biggest: dict[str, int] = defaultdict(int)
+    alone: dict[str, int] = defaultdict(int)  # the most one video's work wants, its copy too
+    beside: dict[str, int] = defaultdict(int)  # the most it wants beside its copy
     for item, after in zip(items, afters, strict=True):
         if to == "replace":
             comes[item.drive] += max(item.bytes - after, 0)
@@ -140,16 +145,18 @@ def _rooms(
             comes[item.drive] += 0
             target = into or item.drive
         copies[target] += after
-        biggest[target] = max(biggest[target], after)
+        share = LAYERED_SHARE if item.layered else ROOM_SHARE
+        alone[target] = max(alone[target], round(after * share))
+        beside[target] = max(beside[target], round(after * (share - 1)))
     found: list[Room] = []
     for drive in sorted(set(comes) | set(copies)):
         size, free = disks.get(drive, (0, 0))
         if drive not in copies:
             needs = 0
         elif to == "replace" and originals == "delete":
-            needs = round(biggest[drive] * ROOM_SHARE) + ROOM_SPARE
-        else:  # every copy stays, and the biggest's pieces beside it while it's made
-            needs = copies[drive] + round(biggest[drive] * (ROOM_SHARE - 1)) + ROOM_SPARE
+            needs = alone[drive] + ROOM_SPARE
+        else:  # every copy stays, and the biggest work beside them while it's made
+            needs = copies[drive] + beside[drive] + ROOM_SPARE
         found.append(Room(drive, size, free, comes[drive], needs, free >= needs))
     return tuple(found)
 

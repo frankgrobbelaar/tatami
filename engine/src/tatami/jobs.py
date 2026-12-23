@@ -120,12 +120,16 @@ class Jobs:
         places: Places | None = None,
         connected: Callable[[str], bool] = library.connected,
         naming: Naming | None = None,
+        fetch: Callable[[], object] = lambda: None,
     ) -> None:
         """`shrinker` shrinks one video (tests pass a stand-in); `connected` says whether a
-        path's drive is there; `naming` names sound tracks that don't say their language."""
+        path's drive is there; `naming` names sound tracks that don't say their language;
+        `fetch` starts fetching the tools Setup fetches that aren't here (tatami/tools.py), for
+        a video whose extra layer waits for one."""
         self._paths = paths
         self._naming = naming
         self._programs = programs
+        self._fetch = fetch
         self._now = now
         self._notify = notify
         self._shrink = shrinker
@@ -491,6 +495,12 @@ class Jobs:
         spent = dict(outcome.seconds)
         if reason.why == "offline":
             self._back(conn, file_id, began, seconds=spent)
+        elif reason.why == "fetching":  # a tool its extra layer needs: fetched, then again
+            self._fetch()
+            self._back(
+                conn, file_id, began, until=now + ROOM_EVERY,
+                why="the tools that keep its extra layer", seconds=spent,
+            )  # fmt: skip
         elif reason.why == "room":
             drive = library.drive_of(str(outcome.path))
             self._back(

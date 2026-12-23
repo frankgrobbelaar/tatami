@@ -122,12 +122,14 @@ This PC lists each way of shrinking that Tatami found here, tested and timed on 
 - **Only the languages you want, if you ask.** Keep only some languages, and the sound and
   subtitles in the others are left out of each copy. A copy is never silent, and a track that
   doesn't say its language is kept, unless Whisper names it (when you turn that on).
+- **Dolby Vision and HDR10+ kept.** Their extra layer, which tells a TV how to show each scene,
+  is taken out of the original and put back into every frame of the smaller copy, and the copy is
+  checked frame by frame before it takes the original's place.
 - **The picture, checked.** The picture is made again at the smallest setting that VMAF scores as
   looking the same as the original. It's judged on its worst moments, not its average, and every
   finished copy is scored again.
 - **Left alone when it doesn't pay.** A video that wouldn't save at least 10% is left as it is,
-  with the reason. So, for now, are Dolby Vision and HDR10+ videos, whose extra layer a re-encode
-  would lose.
+  with the reason.
 - **Shrunk once.** A tag inside each copy marks it as done, so Tatami never shrinks it twice.
 
 ## Safe by design
@@ -183,9 +185,10 @@ with what changed ([CHANGELOG.md](CHANGELOG.md)).
 - Tatami installs just for you, without asking for an administrator, and updates itself.
 - It isn't code-signed, so SmartScreen warns the first time: More info › Run anyway.
 - The installer's first page lists everything Tatami downloads: ffmpeg, about 83 MB, on the first
-  run, from where it's published and under its own licence (LGPL), and Whisper small, 486 MB, only
-  if you turn on naming sound tracks' languages. Neither ships inside Tatami, and nothing is
-  installed by hand.
+  run, from where it's published and under its own licence (LGPL), and with it two small tools
+  that keep Dolby Vision and HDR10+ (dovi_tool and hdr10plus_tool, 2 MB, MIT); and Whisper small,
+  486 MB, only if you turn on naming sound tracks' languages. None of them ships inside Tatami,
+  and nothing is installed by hand.
 
 ### What your PC needs
 

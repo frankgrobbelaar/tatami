@@ -37,7 +37,7 @@ export function SetupPage() {
   );
 }
 
-/** The step that comes once ffmpeg is here, drawn dashed till then. */
+/** The step that comes once the tools are here, drawn dashed till then. */
 function NextStep() {
   return (
     <section
@@ -46,7 +46,7 @@ function NextStep() {
     >
       <h2 className="type-heading text-muted">This PC</h2>
       <p className="text-14 text-faint">
-        Once ffmpeg is here, Tatami tries what this PC can do: a minute or two.
+        Once the tools are here, Tatami tries what this PC can do: a minute or two.
       </p>
     </section>
   );

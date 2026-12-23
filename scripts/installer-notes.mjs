@@ -34,6 +34,10 @@ export function beforeYouInstall(downloads, licence) {
       lines.push(`From: ${file.url}`);
       if (file.sha256) lines.push(`SHA-256: ${file.sha256}`);
     }
+    if (item.notice) {
+      lines.push(`Its licence, beside it: ${item.notice.url}`);
+      lines.push(`SHA-256: ${item.notice.sha256}`);
+    }
     lines.push("");
   });
   lines.push(

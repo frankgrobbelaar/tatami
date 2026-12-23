@@ -149,7 +149,7 @@ def test_what_tatami_downloads_is_told_apart_from_what_it_ships():
     found = {part.name: part for part in downloaded_parts()}
 
     # WebView2 is the installer's to fetch, not Tatami's
-    assert list(found) == ["ffmpeg", "Whisper small"]
+    assert list(found) == ["ffmpeg", "dovi_tool", "hdr10plus_tool", "Whisper small"]
     ffmpeg = found["ffmpeg"]
     assert (ffmpeg.version, ffmpeg.licence) == ("9.1", "LGPL-3.0-or-later")
     assert ffmpeg.source == "https://ffmpeg.org"
@@ -159,6 +159,14 @@ def test_what_tatami_downloads_is_told_apart_from_what_it_ships():
     assert "the first time it starts" in note
     assert "size and SHA-256 match the list" in note
     assert "keeps its licence files beside it in Tatami's tools folder" in note
+    for name in ("dovi_tool", "hdr10plus_tool"):  # their licence fetched beside them
+        tool = found[name]
+        assert tool.licence == "MIT"
+        assert allowed(tool.licence)
+        assert tool.source == f"https://github.com/quietvoid/{name}"
+        told = " ".join(tool.texts[0].split())
+        assert "the first time it starts" in told
+        assert "keeps its licence files beside it in Tatami's tools folder" in told
 
     whisper = found["Whisper small"]
     assert (whisper.licence, whisper.source) == ("MIT", "https://github.com/openai/whisper")
@@ -167,9 +175,9 @@ def test_what_tatami_downloads_is_told_apart_from_what_it_ships():
     assert note.startswith("Not inside Tatami: the PC downloads it from https://huggingface.co/")
     assert "the first time it's needed" in note
 
-    text = render("0.2.0", {"The installer": []}, [ffmpeg])
+    text = render("0.2.0", {"The installer": []}, list(found.values()))
 
-    assert "  2. Downloaded to the PC, never shipped: 1\n" in text
+    assert "  2. Downloaded to the PC, never shipped: 4\n" in text
     assert text.index("Downloaded to the PC, never shipped") > text.index("1. The installer")
     assert "ffmpeg 9.1\nLicence: LGPL-3.0-or-later\nSource: https://ffmpeg.org\n" in text
     assert "None of them ships inside" in " ".join(text.split())
