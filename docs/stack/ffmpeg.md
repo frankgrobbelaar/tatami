@@ -70,8 +70,10 @@ More that the siblings learnt, which holds for Tatami's checks:
 - **A test play keeps the file's own times.** By default ffmpeg rounds the frames' times to the
   frame rate for its output, and an MKV's millisecond times can round two frames to one: then it
   complains ("non monotonically increasing dts to muxer") at points of files that play well,
-  originals too. That threw 42 of Kura's good results away on 2026-10-14. So a decode that checks
-  a copy keeps the times as the file has them (`-enc_time_base:v demux`), and what fails it is
+  originals too. That threw 42 of Kura's good results away on 2026-10-14, and 11 of the owner's
+  66 episodes in Tatami's first real job (2026-12-22: 480p at 30.02 frames a second, read at 30,
+  two frames 33 ms apart on one tick). So a decode that checks a copy passes every frame on at the
+  time the file gives it (`-fps_mode passthrough -enc_time_base:v demux`), and what fails it is
   what ffmpeg says at `-v error` with that in place.
 - **A run that fails says ffmpeg's last line** ("Invalid data found when processing input"), kept
   with the video, so Jobs can say why in a sentence.

@@ -8,6 +8,21 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+### Changed
+- A copy that falls short on its check is made again as much better as the check says it needs,
+  not just a notch better: in Tatami's first real job, 6 of 66 episodes fell short twice and were
+  left as they were.
+
+### Fixed
+- A copy whose frames come a shade over 30 a second, timed to the millisecond, is no longer
+  refused as not playing cleanly. The check decoded it at a rounded 30 a second, which put two
+  frames on one tick, and left about one in six of some 480p episodes as they were ("The copy
+  didn't match the original"). Shrink them again to have them done.
+- The time left counts the seconds a video's frames take to list before it's made, a few seconds
+  a video that went uncounted, so the time left came out short.
+- A video that averages a shade over 30 frames a second is timed with the others at 30, not with
+  the 50s and 60s, and judged already small as they are.
+
 ## 0.2.0 - 2026-12-22
 
 ### Added

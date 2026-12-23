@@ -46,7 +46,8 @@ Each reason is a short kind for the records and the words shown (`LeftAlone`):
 - a data track the container won't take again (a trial mux of it, an MP4's chapter track aside);
 - HDR10 on an encoder the PC check didn't see keep it;
 - already small: HEVC or AV1 at or under 1, 2, 4, 7 or 14 Mbps for 576p, 720p, 1080p, 1440p or
-  2160p (half again above 30 frames a second);
+  2160p (half again above 31 frames a second: 50 or 60, not a 30-a-second video that averages a
+  shade over 30);
 - after measuring: even the best setting fails the target, or the copy would save less than the
   least saving (10% unless Settings says otherwise);
 - after checking: the copy differs, its look fell short twice, or it came out no smaller;
@@ -141,11 +142,15 @@ Before anything moves (`verify.py`; each check in `core/checks.py`):
    mastering display and light levels, as near as their units tell (HEVC's 50000ths, AV1's
    65536ths).
 2. It's decoded whole, on the graphics card where it can be, with no errors and every frame (where
-   the card complains, the processor decodes it again and decides).
+   the card complains, the processor decodes it again and decides), each frame at its own time
+   (docs/stack/ffmpeg.md says why).
 3. VMAF scores it on fresh windows, a quarter of the way into each share of the video where the
    search's sat halfway, so the check isn't the search marking its own work. The worst moment must
-   stay within 1 point of the target. If it doesn't, the copy is made once more one notch better
-   and checked again; then the video is left alone.
+   stay within 1 point of the target. If it doesn't, the copy is made once more, as many notches
+   better as the encoder's usual slope says those windows need to come within half a point of the
+   target (one at least, eight at most), and checked again; then the video is left alone. One
+   notch, as it was, left 6 of the owner's 66 episodes short again (2026-12-22): they were 2 to 7
+   points short, and a notch gained them 1 to 2.
 4. It's smaller by at least the least saving; otherwise the original stays ("came out no smaller").
 
 ## Swapping
@@ -214,9 +219,10 @@ count.
 ## This PC's speeds
 
 `tatami/speeds.py` keeps a speed for each kind of video and step: the encoder, the format, the
-height class (576, 720, 1080, 1440, 2160, by the shorter side), up to or over 30 frames a second,
-SDR or HDR, and the step. A step's time is its work over its speed: measuring's work is the
-windows' seconds times the probes (3 before a search has run), shrinking's the video's seconds,
+height class (576, 720, 1080, 1440, 2160, by the shorter side), up to or over 31 frames a second
+(some 30-a-second videos average 30.02), SDR or HDR, and the step. A step's time is its work over
+its speed: measuring's work is the windows' seconds times the probes (3 before a search has run),
+shrinking's the video's seconds (listing its frames, which reads the whole file, counts in it),
 checking's the video's seconds plus its fresh windows' seconds three times over (VMAF is about that
 much slower than a decode), and swapping's the megabytes copied when the copy goes to another drive.
 Before a kind is measured, its speed comes from the PC check's timings scaled by the picture's

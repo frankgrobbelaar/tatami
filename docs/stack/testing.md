@@ -45,8 +45,12 @@ The family's patterns, from Kura's and Mado's tests:
   looks.
 - **Another program's hold** is a file the test opens with Python's `open()`: Windows then won't
   let it be moved, as with a player that has it open.
-- **Estimates against what happened**: a job's estimates are checked against recorded runs (what a
-  real job said and took, kept as data in the tests, its names made up).
+- **Estimates against what happened**: `tests/test_estimates.py` sets what Tatami reckons for a
+  recorded run beside what its videos took: the PC check's guess for the job within a quarter, each
+  step's within half again, and the time left as the job runs within a third till its last fifth.
+  A run is a JSON file in `tests/recorded/` (the PC check's timings, and each video's picture,
+  length and step times, names left out); the owner's first real job (2026-12-22) is the first.
+  A run added there is checked too.
 
 ## UI (Vitest and Testing Library)
 

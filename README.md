@@ -196,7 +196,8 @@ with what changed ([CHANGELOG.md](CHANGELOG.md)).
 - **Room on each drive** for the copies while they're made.
 
 Tatami tests your PC when it's set up, times each way of shrinking on it, and says what each does
-there in Settings › This PC.
+there in Settings › This PC. On the PC it was built on, with a GTX 1660 Super and a six-core
+processor, a 22-minute 480p episode took about a minute and a half: measured, shrunk and checked.
 
 ## Its siblings
 

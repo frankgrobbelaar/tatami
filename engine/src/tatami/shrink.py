@@ -49,6 +49,7 @@ from tatami.core.media import Media
 from tatami.core.pieces import Piece
 from tatami.core.plan import ROOM_SHARE, ROOM_SPARE
 from tatami.core.progress import Progress, Step, Tick
+from tatami.core.search import setting_again
 from tatami.ffmpeg import FfmpegError, Programs, Stopped, run_checked, run_decoding
 from tatami.places import Places
 from tatami.speeds import learn
@@ -238,7 +239,9 @@ def _make(
                 path, no_room(target.anchor or str(target.parent), need), before, seconds=seconds
             )
     target_quality = TARGETS[choice.quality]
+    listed = 0.0  # listing the frames reads the whole file: it's part of making the copy
     if plan is None:
+        began = time.monotonic()
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True, exist_ok=True)
         frames = probe.frames(programs, path, media)
@@ -250,9 +253,11 @@ def _make(
             frames.time_base, frames.times[0], frames.count, planned, accessed=accessed,
         )  # fmt: skip
         _write(work, plan)
+        listed = time.monotonic() - began
     while True:
         if not plan.checked:
-            began = time.monotonic()
+            began = time.monotonic() - listed
+            listed = 0.0
             done_before = plan.frames_done()
             plan = _pieces(
                 programs, path, media, encoder, plan, work, report=report, stop=stop, rest=rest
@@ -281,7 +286,12 @@ def _make(
                 _clear(work)
                 return Outcome(path, copy_differs(verdict.problems[0]), before, seconds=seconds)
             if not verdict.look_kept:
-                better = on_grid(encoder, plan.setting - encoder.notch)
+                # as much better as its fresh windows need, by the encoder's usual slope
+                better = (
+                    setting_again(encoder, plan.setting, verdict.worst, target_quality)
+                    if verdict.worst is not None
+                    else on_grid(encoder, plan.setting - encoder.notch)
+                )
                 if plan.retried or better >= plan.setting:
                     _clear(work)
                     return Outcome(

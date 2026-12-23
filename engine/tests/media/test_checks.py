@@ -1,7 +1,7 @@
 """The checks refuse a copy that isn't right, so it never takes its original's place: one a track
 short, cut short, without its chapters, with a label changed, damaged, worse to look at, or no
-smaller. A copy that falls short on the check's fresh windows is made once more a notch better,
-then the video is left alone."""
+smaller. A copy that falls short on the check's fresh windows is made once more, as much better
+as they need, then the video is left alone."""
 
 import shutil
 import sqlite3
@@ -12,9 +12,11 @@ from pathlib import Path
 import pytest
 
 from tatami import probe, verify
+from tatami.core.choices import TARGETS
 from tatami.core.encode import Encoder, on_grid, picture_options
 from tatami.core.media import Media
 from tatami.core.progress import Progress
+from tatami.core.search import setting_again
 from tatami.ffmpeg import Programs
 from tatami.places import WORK, Places
 from tatami.shrink import Choice
@@ -81,6 +83,24 @@ def test_a_good_copy_passes(
     assert verdict.passed, verdict
     assert verdict.worst is not None
     assert verdict.worst >= 92.0
+
+
+def test_a_copy_timed_to_the_millisecond_plays_cleanly(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    encoder: Encoder,
+    clips: Clips,
+    drive: Path,
+    places: Places,
+):
+    """Frames 33 and 34 ms apart in a video that says 30 a second: decoding the copy whole at
+    30 a second put two frames on one tick ("non monotonically increasing dts"), which left
+    a sixth of the owner's 480p episodes alone. Each frame is decoded at its own time."""
+    video = on_drive(clips.by_the_millisecond(), drive)
+
+    outcome = shrunk(conn, programs, video, encoder, places)
+
+    assert outcome.done, outcome.left_alone
 
 
 @pytest.mark.parametrize(
@@ -183,7 +203,7 @@ class _FallsShort:
         return found
 
 
-def test_a_copy_short_on_fresh_windows_is_made_once_more_a_notch_better(
+def test_a_copy_short_on_fresh_windows_is_made_once_more_as_much_better_as_they_need(
     conn: sqlite3.Connection,
     programs: Programs,
     encoder: Encoder,
@@ -200,7 +220,9 @@ def test_a_copy_short_on_fresh_windows_is_made_once_more_a_notch_better(
 
     (found,) = conn.execute("SELECT setting FROM searches").fetchone()
     assert outcome.done, outcome.left_alone
-    assert outcome.setting == on_grid(encoder, found - encoder.notch)
+    better = setting_again(encoder, found, 80.0, TARGETS["same"])
+    assert outcome.setting == better
+    assert better < on_grid(encoder, found - encoder.notch)  # more than a notch
     assert short.asked == 2
 
 

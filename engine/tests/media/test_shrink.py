@@ -6,14 +6,18 @@ chosen; and put back on asking."""
 import itertools
 import sqlite3
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from tatami import probe, swap
+from tatami import probe, shrink, swap
 from tatami.core.encode import Encoder
+from tatami.core.media import Media
+from tatami.core.pieces import Frames
 from tatami.core.progress import STEPS, Progress
-from tatami.ffmpeg import Programs
+from tatami.ffmpeg import Programs, Ran
 from tatami.places import QUARANTINE, WORK, Places
 from tatami.shrink import Choice
 from tatami.system import HIDDEN, Times, attributes, file_times, set_file_times
@@ -88,6 +92,43 @@ def test_progress_is_told_step_by_step_from_the_frames_made(
     assert shrinking[-1].pieces > 1
     assert shrinking[-1].piece == shrinking[-1].pieces
     assert told[-1] == Progress("swapping", 1, 1)
+
+
+def test_listing_the_frames_counts_as_shrinking(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    encoder: Encoder,
+    clips: Clips,
+    drive: Path,
+    places: Places,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Listing the picture's frames reads the whole file, about 6 s of each of the owner's
+    22-minute episodes, and was counted in no step: the time left came out that much short."""
+    video = on_drive(clips.holiday(), drive)
+    listed, run = probe.frames, shrink.run_decoding
+    spent: list[float] = []
+
+    def slow(programs: Programs, path: Path, media: Media) -> Frames:
+        began = time.monotonic()
+        time.sleep(1.5)
+        found = listed(programs, path, media)
+        spent.append(time.monotonic() - began)
+        return found
+
+    def timed(*args: Any, **kwargs: Any) -> Ran:  # each piece's ffmpeg
+        began = time.monotonic()
+        ran = run(*args, **kwargs)
+        spent.append(time.monotonic() - began)
+        return ran
+
+    monkeypatch.setattr(probe, "frames", slow)
+    monkeypatch.setattr(shrink, "run_decoding", timed)
+
+    outcome = shrunk(conn, programs, video, encoder, places)
+
+    assert outcome.done, outcome.left_alone
+    assert outcome.seconds["shrinking"] >= sum(spent)  # the listing and the pieces, and the join
 
 
 def test_the_original_is_deleted_once_the_copy_is_checked_when_chosen(

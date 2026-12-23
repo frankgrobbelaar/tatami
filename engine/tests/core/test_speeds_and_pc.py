@@ -141,6 +141,15 @@ def test_kinds_by_the_shorter_side_and_frame_rate():
     assert kind.key == "hevc_nvenc/hevc/1080/60/sdr/shrinking"
 
 
+def test_a_video_a_shade_over_30_a_second_is_timed_with_those_at_30():
+    # Some of the owner's 30-a-second episodes average 30.02 frames a second: they were kept
+    # apart as fast (50 or 60 a second), with a few videos of their own to learn from.
+    kind = kind_of("hevc_nvenc", "hevc", 640, 480, 30.02, False, "shrinking")
+
+    assert kind.key == "hevc_nvenc/hevc/576/30/sdr/shrinking"
+    assert kind_of("hevc_nvenc", "hevc", 640, 480, 50.0, False, "shrinking").fast
+
+
 def test_a_prior_scales_the_pc_checks_speed_by_pixels_a_second():
     assert prior(240.0, 1920, 1080, 24.0) == pytest.approx(10.0)
     assert prior(240.0, 3840, 2160, 24.0) == pytest.approx(2.5)

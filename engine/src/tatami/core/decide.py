@@ -14,6 +14,7 @@ from tatami.core import choices
 from tatami.core.choices import FORMAT_NAMES, Format
 from tatami.core.media import Media, Video
 from tatami.core.sizes import video_bit_rate
+from tatami.core.speeds import FAST_RATE
 
 type Why = Literal[
     "no_picture",
@@ -64,7 +65,6 @@ SMALL_RATES: tuple[tuple[int, int], ...] = (
     (2160, 14_000_000),
 )
 _SMALL_ABOVE_4K = 25_000_000
-_FAST_RATE = 30  # frames a second above which a small rate is half as big again
 _FAST_SHARE = Fraction(3, 2)
 
 
@@ -144,7 +144,7 @@ def small_rate(video: Video) -> int:
     """The bit rate that's small for a picture of this size and frame rate."""
     tall = min(video.width, video.height) if video.width and video.height else video.height
     rate = next((bits for height, bits in SMALL_RATES if tall <= height), _SMALL_ABOVE_4K)
-    if video.rate > _FAST_RATE:
+    if video.rate > FAST_RATE:  # 50 or 60 a second: half as big again
         rate = round(rate * _FAST_SHARE)
     return rate
 

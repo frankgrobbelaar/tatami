@@ -21,6 +21,7 @@ from tatami.core.search import (
     score,
     scores_from,
     seconds_at,
+    setting_again,
     subsample,
     vmaf_command,
     window_seconds,
@@ -191,6 +192,29 @@ def test_it_tries_no_more_than_six_settings():
     probes = [_probe(20 + n, 99.0 - n * 0.1) for n in range(MOST_PROBES)]
 
     assert next_setting(NVENC, 93.0, probes) is None
+
+
+@pytest.mark.parametrize(
+    ("worst", "setting"),
+    [
+        (91.96, 24),  # just short: one notch, as before
+        (90.86, 23),  # the owner's episodes made again one notch better, then short again:
+        (89.7, 22),  # these came 1 to 1.7 points nearer a notch, as the line says
+        (87.2, 20),
+        (85.86, 19),
+        (60.0, 17),  # never more than the search's widest jump at once
+    ],
+)
+def test_a_copy_short_on_the_checks_windows_is_made_again_as_much_better_as_they_need(
+    worst: float, setting: float
+):
+    # its fresh windows scored `worst` at 25; made again, they should come within half a point
+    # of 93, not just a notch nearer
+    assert setting_again(NVENC, 25, worst, 93.0) == setting
+
+
+def test_made_again_never_past_the_best_setting():
+    assert setting_again(NVENC, NVENC.lowest + 1, 80.0, 93.0) == NVENC.lowest
 
 
 def test_a_probe_reads_each_window_from_the_keyframe_before_it():

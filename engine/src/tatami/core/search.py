@@ -34,6 +34,7 @@ WHOLE = 40  # seconds: a video this short is measured whole, in one window
 MOST_PROBES = 6
 MOST_JUMP = 8  # notches a probe moves at most from the nearest tried
 MARGIN = 0.3  # VMAF points the next notch must be predicted to miss by, to stop a probe early
+AGAIN_UNDER = 0.5  # a copy made again aims its check's worst moment this close under the target
 FLOOR = 0.5  # added to 100 - worst before its log, so a perfect score has one
 SEARCH_SHIFT = Fraction(1, 2)  # where in its share of the video each search window sits
 CHECK_SHIFT = Fraction(1, 4)  # and each of the check's fresh windows, apart from the search's
@@ -301,6 +302,17 @@ def _line(
 
 def _level(worst: float) -> float:
     return math.log(max(100.0 - worst, 0.0) + FLOOR)
+
+
+def setting_again(encoder: Encoder, setting: float, worst: float, target: float) -> float:
+    """The setting a copy is made again at, once, when its check's fresh windows fell short
+    (their worst moment `worst` at `setting`): as many notches better as the encoder's usual
+    slope says those windows need to come within `AGAIN_UNDER` of the target, one at least and
+    `MOST_JUMP` at most. One notch, as it was, left 6 of the owner's 66 episodes short again
+    after two makes (2026-12-22): they were 2 to 7 points short, and a notch gains 1 to 2."""
+    need = (_level(worst) - _level(target - AGAIN_UNDER)) / encoder.slope
+    notches = min(max(math.ceil(need - _SAME), 1), MOST_JUMP)
+    return on_grid(encoder, setting - notches * encoder.notch)
 
 
 def predicted_bits(answer: Probe) -> float:

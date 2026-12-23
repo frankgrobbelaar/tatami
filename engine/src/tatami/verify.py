@@ -120,11 +120,15 @@ def _decoded(
     told: Callable[[Tick], None],
     stop: Callable[[], bool],
 ) -> str | None:
-    """What's wrong with decoding the copy's picture whole (`decode` says where), or None."""
+    """What's wrong with decoding the copy's picture whole (`decode` says where), or None.
+    Every frame goes on at its own time (`-fps_mode passthrough`, in the file's time base):
+    at a rate ffmpeg rounds (a video 30.02 a second read at 30), two frames 33 ms apart could
+    fall on one tick, which ffmpeg reports as a fault the file doesn't have."""
     command = [
         *programs.ffmpeg,
-        *("-nostdin", "-v", "error", *decode, "-i", str(copy)),
-        *("-map", f"0:{picture}", "-progress", "pipe:1", "-nostats", "-f", "null", "-"),
+        *("-nostdin", "-v", "error", *decode, "-i", str(copy), "-map", f"0:{picture}"),
+        *("-fps_mode", "passthrough", "-enc_time_base:v", "demux"),
+        *("-progress", "pipe:1", "-nostats", "-f", "null", "-"),
     ]
     ran = run(programs, command, progress=told, stop=stop)
     decoded = ran.last.frame if ran.last is not None else None

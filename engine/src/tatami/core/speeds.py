@@ -38,6 +38,9 @@ CHECK_WEIGHT = 3  # a second scored with VMAF is worth this many decoded, about
 # it saves. The owner's 480p episodes shrank 2.7 times as fast as the 1080p check on a GTX 1660
 # Super, and checked 2.4 times as fast, not 6.75 (2026-12-22). VMAF's scoring goes by pixels.
 MAKING = 0.5
+# Frames a second above which a video is fast (50 or 60 a second): a 30-a-second video can
+# average a shade over 30 (some of the owner's episodes, 30.02).
+FAST_RATE = 31
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,7 @@ class Kind:
     encoder: str
     format: str
     height: int  # the class: 576, 720, 1080, 1440 or 2160
-    fast: bool  # more than 30 frames a second
+    fast: bool  # more than FAST_RATE frames a second
     hdr: bool
     step: Step
 
@@ -80,7 +83,7 @@ def height_class(width: int, height: int) -> int:
 def kind_of(
     encoder: str, format_: str, width: int, height: int, rate: float, hdr: bool, step: Step
 ) -> Kind:
-    return Kind(encoder, format_, height_class(width, height), rate > 30, hdr, step)
+    return Kind(encoder, format_, height_class(width, height), rate > FAST_RATE, hdr, step)
 
 
 def prior(fps_1080: float, width: int, height: int, rate: float, *, smaller: float = 1.0) -> float:

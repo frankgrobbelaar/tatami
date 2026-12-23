@@ -165,6 +165,13 @@ def test_a_fast_picture_may_carry_more_before_its_small():
     assert left_alone(media("mkv", fast, audio(1)), "hevc") is not None  # 6 Mbps at 60
 
 
+def test_a_shade_over_30_a_second_isnt_fast():
+    shade = video(codec_name="av1", pix_fmt="yuv420p10le", bit_rate="5000000",
+                  avg_frame_rate="3002/100")  # fmt: skip
+
+    assert left_alone(media("mkv", shade, audio(1)), "hevc") is None  # 4 Mbps at 30
+
+
 def test_not_worth_under_the_least_saving():
     assert not_worth(1000, 850, 0.10) is None
     found = not_worth(1000, 950, 0.10)

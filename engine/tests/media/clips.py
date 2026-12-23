@@ -83,6 +83,20 @@ class Clips:
             *("-c:v", "mpeg4", "-q:v", "2", "-g", "10", "-c:a", "flac"),
         )
 
+    def by_the_millisecond(self) -> Path:
+        """An MKV whose frames come a shade over 30 a second, timed to the millisecond (33 and
+        34 ms apart), with B-frames, as the owner's 480p episodes were (theirs 30.02 a second,
+        this 30.2 so it shows within seconds). Its rate rounds to 30, and read at 30 a second,
+        two of its frames fall on one tick now and then."""
+        return self._make(
+            "Cartoon 1998.mkv",
+            *_picture("30"),
+            *_tone(440),
+            *("-vf", "settb=1/1000,setpts=round(N*1000/30.2)", "-fps_mode", "passthrough"),
+            *("-enc_time_base:v", "1/1000"),
+            *("-c:v", "mpeg4", "-q:v", "2", "-g", "15", "-bf", "2", "-c:a", "aac"),
+        )
+
     def concert(self) -> Path:
         """An MKV with everything: two sounds (one 24-bit PCM), SRT and ASS subtitles, a font,
         chapters, languages, titles, default and forced tracks, and the file's own tags."""

@@ -186,7 +186,8 @@ Everything decided so far. Don't ask again; change only with the owner.
   minutes at a time, so a stop, a crash or the night's end loses one piece at most and the next
   night carries on mid-film. Progress shows on Jobs, the rail's badge, the taskbar button and the
   tray, with a notification when a job ends. Every estimate is kept beside what happened ("said
-  3 h 10, took 3 h 02"), and tests check the estimates against recorded runs.
+  3 h 10, took 3 h 02"), and tests check the estimates against recorded runs
+  (`engine/tests/test_estimates.py`, each run in `engine/tests/recorded/`, names left out).
 - Jobs: now (the file, its steps, speed and time left), the night timeline (a row a night: done
   solid, now pulsing, planned dotted), next and done (before → after, what was left alone and why),
   with "Saved so far". A job opens to its files: before → after, the quality in plain words, a card
@@ -350,8 +351,13 @@ Everything decided so far. Don't ask again; change only with the owner.
    work on a video counts, a pause's or a night's too); why the finish moved and last night's
    score; a finished video's card opening at its worst moment; Shrink reading a video again once
    a job shrinks it or puts it back.
-4. Later, if the owner wants them: keeping only chosen languages (Whisper naming unlabelled
-   tracks), and Dolby Vision and HDR10+.
+4. Tatami 0.3.0 (the owner, 2026-12-23: "Do all of this now"), from the owner's first real job:
+   the check's whole decode taking each frame at its own time (at a rounded 30 a second it had
+   refused 11 of 66 good episodes); a copy that falls short made again as much better as its check
+   says, not a notch (6 fell short twice); listing a video's frames counted in shrinking; a video
+   a shade over 30 frames a second timed with those at 30; the estimates tested against that job.
+   And, being built beside it: keeping only chosen languages (Whisper naming unlabelled tracks),
+   and Dolby Vision and HDR10+.
 
 Build each screen to its board in [docs/design/](docs/design/), with its empty, error and recovery
 states.
