@@ -1,6 +1,6 @@
 [project]
 name = "tatami"
-version = "0.3.0"
+version = "0.4.0"
 description = "Tatami's engine: makes videos smaller without changing what you see and hear."
 requires-python = ">=3.14"
 license = "MIT"

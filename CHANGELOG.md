@@ -8,6 +8,8 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-25
+
 ### Added
 - Jobs' waiting jobs can be put in any order: drag one by its handle, press the up and down
   arrows on its handle, or use its menu (move to the top, up or down). The time each starts and
