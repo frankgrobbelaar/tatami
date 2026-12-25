@@ -423,7 +423,7 @@ Everything decided so far. Don't ask again; change only with the owner.
    here fetched as the engine starts. Released 2026-12-23.
 5. Tatami 0.4.0 (the owner, 2026-12-25): Jobs' Next across the page and Done under it, jobs moved
    in line by their handles, Run now in place of the job running with Swap back, and a cancelled
-   job's sizes as they came out (Decisions › Next and Done).
+   job's sizes as they came out (Decisions › Next and Done). Released 2026-12-25.
 
 Build each screen to its board in [docs/design/](docs/design/), with its empty, error and recovery
 states.
