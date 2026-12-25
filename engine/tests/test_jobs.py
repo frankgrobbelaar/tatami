@@ -435,6 +435,122 @@ def test_a_job_put_ahead_goes_first(
     assert len(stand.order) == 3
 
 
+def line(conn: sqlite3.Connection) -> list[int]:
+    """The jobs not yet over, in the order they'll run."""
+    return [
+        int(row["id"])
+        for row in conn.execute(
+            "SELECT id FROM jobs WHERE state IN ('waiting', 'running', 'paused') "
+            "ORDER BY position, id"
+        )
+    ]
+
+
+def test_a_waiting_job_moves_to_another_place_in_line(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    del videos
+    found, _clock, _told = worker
+    first = found.add(conn, "now")
+    second, third, fourth = (found.add(conn, "tonight") for _ in range(3))
+
+    found.move(conn, fourth, 0)  # next after the job now
+    assert line(conn) == [first, fourth, second, third]
+    found.move(conn, fourth, 9)  # past the end: last
+    assert line(conn) == [first, second, third, fourth]
+    found.move(conn, second, 1)
+    assert line(conn) == [first, third, second, fourth]
+    with pytest.raises(jobs.JobError):
+        found.move(conn, first, 1)  # the job now isn't in line behind itself
+
+
+def test_run_now_puts_a_waiting_job_in_place_of_the_one_running(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    del videos
+    found, _clock, _told = worker
+    stand.plan["Concert 2018.mkv"] = ["wait", "done"]
+    running = found.add(conn, "now")
+    waiting = found.add(conn, "tonight")
+    found.start()
+    assert stand.started.wait(10)
+
+    found.run_now(conn, waiting)
+    assert found.wait(10)
+
+    assert job_state(conn, waiting) == "done"  # a job for tonight runs now when asked to
+    assert job_state(conn, running) == "done"  # then the one it stood in for carried on
+    starts = conn.execute("SELECT starts FROM jobs WHERE id = ?", (waiting,)).fetchone()[0]
+    assert starts == "now"
+    assert stand.order[0] == "Concert 2018.mkv"  # stopped at once, then the other job's three
+    assert len(stand.order) == 7
+    tried = conn.execute(
+        "SELECT attempts FROM job_files WHERE job_id = ? AND path LIKE '%Concert 2018.mkv'",
+        (running,),
+    ).fetchone()[0]
+    assert tried == 1  # stopping for another job didn't count as a try
+
+
+def test_run_now_resumes_a_paused_job_and_the_job_now_waits_next(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    del videos
+    found, _clock, _told = worker
+    now = found.add(conn, "now")
+    later = found.add(conn, "tonight")
+    found.pause(conn, later)
+
+    found.run_now(conn, later)
+
+    assert line(conn) == [later, now]
+    assert job_state(conn, later) == "waiting"
+    found.run_now(conn, later)  # it's the job now already: nothing changes
+    assert line(conn) == [later, now]
+    with pytest.raises(jobs.JobError):
+        found.run_now(conn, 999)
+
+
+def test_swapping_back_puts_the_line_and_each_jobs_hours_as_they_were(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    del videos
+    found, _clock, _told = worker
+    first = found.add(conn, "tonight")  # waiting for its night
+    second, third = found.add(conn, "tonight"), found.add(conn, "tonight")
+
+    found.run_now(conn, third)
+    assert line(conn) == [third, first, second]
+    assert found.swapped_from(conn) == first
+
+    found.swap_back(conn)
+    assert line(conn) == [first, third, second]
+    starts = dict(conn.execute("SELECT id, starts FROM jobs").fetchall())
+    assert starts == {first: "tonight", second: "tonight", third: "tonight"}
+    assert found.swapped_from(conn) is None
+    with pytest.raises(jobs.JobError):
+        found.swap_back(conn)  # nothing to swap back now
+
+
+def test_a_swap_is_forgotten_once_the_line_changes_otherwise(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    del videos
+    found, _clock, _told = worker
+    first = found.add(conn, "tonight")
+    second, third = found.add(conn, "tonight"), found.add(conn, "tonight")
+    found.run_now(conn, third)
+
+    found.move(conn, second, 0)  # the job swapped out isn't next any more
+
+    assert found.swapped_from(conn) is None
+    with pytest.raises(jobs.JobError):
+        found.swap_back(conn)
+    assert line(conn) == [third, second, first]
+
+
 def test_a_drive_not_connected_waits(
     conn: sqlite3.Connection, videos: Path, paths: DataPaths, stand: Stand
 ):

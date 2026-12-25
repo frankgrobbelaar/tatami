@@ -1012,6 +1012,33 @@
         ]
       }
     },
+    "/jobs/swap-back": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Swap Back",
+        "description": "Undoes Run now: the job it stood in for is the job now again.",
+        "operationId": "swap_back_jobs_swap_back_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/jobs/{job_id}/pause": {
       "post": {
         "tags": [
@@ -1113,6 +1140,111 @@
         ],
         "summary": "Cancel",
         "operationId": "cancel_jobs__job_id__cancel_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/move": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Move",
+        "operationId": "move_jobs__job_id__move_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Moving"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/run-now": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Run Now",
+        "description": "The job put in place of the job now, which waits next in line.",
+        "operationId": "run_now_jobs__job_id__run_now_post",
         "security": [
           {
             "HTTPBearer": []
@@ -3114,6 +3246,17 @@
             },
             "type": "array",
             "title": "Done"
+          },
+          "swappedFrom": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swappedfrom"
           }
         },
         "type": "object",
@@ -3168,6 +3311,20 @@
           "when"
         ],
         "title": "Making"
+      },
+      "Moving": {
+        "properties": {
+          "to": {
+            "type": "integer",
+            "title": "To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "to"
+        ],
+        "title": "Moving",
+        "description": "Where a job in line goes: its place among the jobs after the job now, 0 being next."
       },
       "Night": {
         "properties": {

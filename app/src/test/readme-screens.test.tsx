@@ -31,8 +31,14 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 
 /** The job as the README tells of it, with how last night's time came out ("said 8 h 00, took
- * 7 h 52"); its finish hasn't moved, so there's no word on why. */
-const README_JOBS: Jobs = { ...JOBS, now: { ...NOW, why: null } };
+ * 7 h 52"); its finish hasn't moved, so there's no word on why. Two jobs wait and two are done,
+ * so what's done shows under what's next in the window. */
+const README_JOBS: Jobs = {
+  ...JOBS,
+  now: { ...NOW, why: null },
+  next: JOBS.next.slice(0, 2),
+  done: JOBS.done.slice(0, 2),
+};
 
 describe.runIf(SHOTS)("The README's screens", () => {
   afterEach(() => {

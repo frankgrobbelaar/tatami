@@ -704,6 +704,8 @@ export interface Jobs {
   next: JobSummary[];
   /** Newest day first; day "2026-12-20". */
   done: { day: string; jobs: JobSummary[] }[];
+  /** The job Run now put the job now in place of, while it still waits next: Swap back's. */
+  swappedFrom: number | null;
 }
 
 /**

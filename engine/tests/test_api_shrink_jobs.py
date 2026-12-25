@@ -93,6 +93,39 @@ def test_a_job_for_tonight_says_how_last_nights_estimate_went(
     assert last == {"said": pytest.approx(130.0), "took": pytest.approx(192.0)}
 
 
+def test_jobs_in_line_move_and_one_runs_now_in_place_of_the_job_now(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    first = a_job(client, conn, tmp_path / "Videos", "now")
+    second, third = (client.post("/jobs", json={"when": "tonight"}).json()["id"] for _ in range(2))
+
+    def order() -> list[int]:
+        screen = client.get("/jobs").json()
+        return [screen["now"]["id"], *(job["id"] for job in screen["next"])]
+
+    assert order() == [first, second, third]
+    assert client.post(f"/jobs/{third}/move", json={"to": 0}).status_code == 200
+    assert order() == [first, third, second]
+    assert client.post(f"/jobs/{first}/move", json={"to": 1}).status_code == 409
+
+    moved = client.post(f"/jobs/{second}/run-now").json()
+    assert (moved["id"], moved["when"]) == (second, "now")
+    assert order() == [second, first, third]
+    assert client.get("/jobs").json()["swappedFrom"] == first
+    assert client.post("/jobs/swap-back").json()["id"] == first
+    assert order() == [first, second, third]
+    assert client.get("/jobs").json()["swappedFrom"] is None
+    assert client.post("/jobs/swap-back").status_code == 409
+    client.post(f"/jobs/{second}/run-now")
+    assert client.post("/jobs/99/run-now").status_code == 404
+
+    client.post(f"/jobs/{third}/cancel")
+    assert client.post(f"/jobs/{third}/run-now").status_code == 409
+    over = client.get("/jobs").json()["done"][0]["jobs"][0]
+    assert over["id"] == third
+    assert over["bytesAfter"] == over["bytesBefore"]  # cancelled before any was shrunk
+
+
 def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path: Path):
     folder = tmp_path / "Videos"
     (folder / "Holidays").mkdir(parents=True)

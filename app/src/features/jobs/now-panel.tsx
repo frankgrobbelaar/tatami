@@ -1,4 +1,4 @@
-import { Play, Video } from "lucide-react";
+import { ArrowLeftRight, Play, Video } from "lucide-react";
 import { Arrow } from "@/components/arrow";
 import { Panel } from "@/components/panel";
 import { Problem } from "@/components/problem";
@@ -6,10 +6,16 @@ import { ProgressBar } from "@/components/progress-bar";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import { MenuItem, MenuSeparator, RowMenu } from "@/components/ui/menu";
-import { type FileNow, type JobNow, useJobAction, useNightHours } from "@/lib/engine";
+import {
+  type FileNow,
+  type JobNow,
+  type JobSummary,
+  useJobAction,
+  useNightHours,
+} from "@/lib/engine";
 import { dayAt, finishParts, giveOrTake, hoursAndMinutes, span, videoBytes } from "@/lib/figures";
 import { cn } from "@/lib/utils";
-import { afterColon, JobTitle, stepName } from "./words";
+import { afterColon, JobTitle, Roots, stepName } from "./words";
 
 /** How far a video has got, out of 100, by its steps' work: done ones as they took, the one now
  * as far as ffmpeg has got, the rest as they're expected to take. The step's own share when the
@@ -34,9 +40,17 @@ export function fileProgress(file: FileNow): number {
 /**
  * The job running now (or paused, or waiting for its night): when it'll be done, how sure that
  * is and why it moved, how far it has got by work, and the video it's on, step by step. Pause and
- * Resume are always there; Cancel… asks first.
+ * Resume are always there; Cancel… asks first. Just after Run now put it in place of another job,
+ * it says so, with Swap back.
  */
-export function NowPanel(props: { job: JobNow; onVideos: () => void; onCancel: () => void }) {
+export function NowPanel(props: {
+  job: JobNow;
+  onVideos: () => void;
+  onCancel: () => void;
+  /** The job it was run in place of, just now. */
+  swappedFrom?: JobSummary | null;
+  onSwapBack?: () => void;
+}) {
   const { job } = props;
   const act = useJobAction();
   const hours = useNightHours();
@@ -93,6 +107,8 @@ export function NowPanel(props: { job: JobNow; onVideos: () => void; onCancel: (
           </RowMenu>
         </div>
       </div>
+
+      {props.swappedFrom && <Swapped from={props.swappedFrom} onSwapBack={props.onSwapBack} />}
 
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -295,5 +311,32 @@ function FileBox({ file, folder, working }: { file: FileNow; folder: boolean; wo
       </ol>
       <ProgressBar value={fileProgress(file)} label={file.name} />
     </section>
+  );
+}
+
+/** What Run now just did: the job running now stands in for `from`, which waits first in Next. */
+function Swapped({ from, onSwapBack }: { from: JobSummary; onSwapBack?: () => void }) {
+  const begun = from.startedAt !== null;
+  return (
+    <div
+      role="status"
+      className="flex animate-fade-in items-center justify-between gap-4 rounded-card bg-accent-soft px-3 py-2 text-13 text-soft"
+    >
+      <p className="flex min-w-0 items-center gap-2">
+        <ArrowLeftRight size={15} aria-hidden="true" className="shrink-0 text-accent-fg" />
+        <span>
+          {begun ? "Swapped in for " : "Running now, ahead of "}
+          <Roots title={from.title} />
+          {begun
+            ? ", which waits first in Next. What it has done is kept, and it carries on where it stopped."
+            : ", which waits first in Next."}
+        </span>
+      </p>
+      {onSwapBack && (
+        <Button size="sm" className="shrink-0" onClick={onSwapBack}>
+          Swap back
+        </Button>
+      )}
+    </div>
   );
 }

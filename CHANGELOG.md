@@ -8,6 +8,24 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+### Added
+- Jobs' waiting jobs can be put in any order: drag one by its handle, press the up and down
+  arrows on its handle, or use its menu (move to the top, up or down). The time each starts and
+  ends follows at once.
+- Run now puts a waiting job in place of the job running. The job running stops at once (losing
+  one piece at most, as a pause does) and waits first in line, carrying on where it stopped when
+  its turn comes; a job for tonight runs now when asked to. Jobs says what was swapped, with Swap
+  back to undo it.
+
+### Changed
+- Jobs lists what's next across the page, each job with its place in line, and what's done under
+  it, left-aligned, with how many videos each had.
+
+### Fixed
+- A job cancelled before any of its videos was done showed the size its plan predicted ("453 GB
+  → 51 GB") as if it had saved it. It says "none shrunk" now, and a job over counts each video it
+  didn't shrink as it was.
+
 ## 0.3.0 - 2026-12-23
 
 ### Added

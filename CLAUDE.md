@@ -229,6 +229,18 @@ Everything decided so far. Don't ask again; change only with the owner.
   with "Saved so far". A job opens to its files: before → after, the quality in plain words, a card
   with the same frame before and after, Put back while the original is kept. "Run again" takes
   only new videos.
+- Next and Done (the owner, 2026-12-25, on a screenshot of Jobs: "a list full width of the
+  upcoming/next jobs", "what is done must be under as a list with a divider above it", "We should
+  be able to swop next for the current job, and also arrange the jobs", then "Left align the
+  done"; drawn first on the Tatami Looks canvas's Jobs board, "Looks great, build it"): one panel
+  across the page, Next as a list (each job's place, what it does, its videos, work, hours and
+  when it starts and ends), then under a rule Done as a list, left-aligned (the day, the job, its
+  videos, before → after, how it ended; a job cancelled before any video was done says "none
+  shrunk"). A job waiting moves by its handle (dragged, or the arrow keys on it) or its menu (to
+  the top, up, down), every time after it following at once. Run now puts it in place of the job
+  running, which stops at once (one piece lost at most, as a pause loses it) and waits first in
+  Next, carrying on where it stopped; a job for tonight runs now when asked to. Jobs says what Run
+  now did, with Swap back, while the line stands so.
 - Kura's care carries over: a copy is checked (its length, every stream, a full decode, VMAF)
   before it takes an original's place; the room on a drive is checked first; a file keeps its name,
   extension and dates (so media server apps keep their watched marks and nothing shows as new); a
@@ -408,7 +420,10 @@ Everything decided so far. Don't ask again; change only with the owner.
    back into every frame of the copy by dovi_tool and hdr10plus_tool, fetched with ffmpeg; the
    picture timed by Tatami's own Matroska writer; checked frame by frame; a MOV's Dolby Vision,
    AV1 copies and a full enhancement layer left alone; and the tools Setup fetches that aren't
-   here fetched as the engine starts.
+   here fetched as the engine starts. Released 2026-12-23.
+5. Tatami 0.4.0 (the owner, 2026-12-25): Jobs' Next across the page and Done under it, jobs moved
+   in line by their handles, Run now in place of the job running with Swap back, and a cancelled
+   job's sizes as they came out (Decisions › Next and Done).
 
 Build each screen to its board in [docs/design/](docs/design/), with its empty, error and recovery
 states.

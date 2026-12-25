@@ -19,6 +19,11 @@ has its own row of boards ([looks/](looks/), such as `Sumi-Shrink.html`). The se
 screens", has each screen once (`Shrink.html`, `Jobs.html`, `FileCard.html`, `Settings.html`),
 drawn in Sumi; on the canvas, Tweaks switch it to any look, in light or dark.
 
+Jobs was drawn again on 2026-12-25, before it was built (the owner: "Update the design first for
+me", then "Looks great, build it"): Next across the page, each job waiting with its handle, place,
+Run now and menu, and Done under it below a rule, left-aligned. The board is taller (1280 × 1080)
+and can be played on the canvas: drag a job, move it from its menu, Run now and Swap back.
+
 Every name on the boards is made up. The only real name is the graphics card in Settings › This PC.
 
 To refresh a canvas's pages, read the canvas with Claude's Artifact tool (it saves it as a folder

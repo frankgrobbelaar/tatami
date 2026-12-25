@@ -437,14 +437,67 @@ export const CAMERA = summary({
   endedAt: at(19, 11, 3),
 });
 
+/** Waiting after the tapes, its videos replaced and kept 7 days. */
+export const CONCERTS_JOB = summary({
+  id: 10,
+  title: "G:\\Concerts",
+  when: "now",
+  state: "waiting",
+  videos: 22,
+  bytesBefore: 180 * GB,
+  bytesAfter: 64 * GB,
+  work: 6 * 3600,
+  workLeft: 6 * 3600,
+  finish: at(26, 11, 8),
+  giveOrTake: 20 * 60,
+  createdAt: at(22, 10, 0),
+  startedAt: null,
+  endedAt: null,
+});
+
+/** Waiting last, its originals deleted once checked. */
+export const FAMILY_JOB = summary({
+  id: 11,
+  title: "E:\\Family",
+  originals: "delete",
+  when: "now",
+  state: "waiting",
+  videos: 96,
+  bytesBefore: 120 * GB,
+  bytesAfter: 41 * GB,
+  work: 14 * 3600,
+  workLeft: 14 * 3600,
+  finish: at(27, 1, 8),
+  giveOrTake: 30 * 60,
+  createdAt: at(22, 11, 0),
+  startedAt: null,
+  endedAt: null,
+});
+
+/** Cancelled before any of its videos was done. */
+export const SERIES_JOB = summary({
+  id: 4,
+  title: "E:\\Series",
+  state: "cancelled",
+  videos: 680,
+  bytesBefore: 453 * GB,
+  bytesAfter: 453 * GB,
+  work: 120 * 3600,
+  createdAt: at(18, 9, 0),
+  startedAt: at(18, 9, 1),
+  endedAt: at(18, 9, 20),
+});
+
 export const JOBS: Jobs = {
   savedSoFar: 741 * GB,
   now: NOW,
-  next: [TAPES],
+  next: [TAPES, CONCERTS_JOB, FAMILY_JOB],
   done: [
     { day: "2026-12-20", jobs: [RECORDINGS] },
     { day: "2026-12-19", jobs: [CAMERA] },
+    { day: "2026-12-18", jobs: [SERIES_JOB] },
   ],
+  swappedFrom: null,
 };
 
 export const NOTHING_RUNNING: Jobs = { ...JOBS, now: null, next: [] };

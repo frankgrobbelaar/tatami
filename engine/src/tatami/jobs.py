@@ -7,7 +7,9 @@ for each video, with each step's estimate, reckoned as it was made. "Now" jobs g
 waits (the video being worked on finishes its piece first); jobs for tonight work only in the
 night's hours (Settings > Shrinking), and the piece being made at the night's end finishes, then
 the work stops till the next night. While a video is worked on, Windows doesn't sleep (with "Keep
-the PC awake" on), and ffmpeg runs at low priority unless that's turned off.
+the PC awake" on), and ffmpeg runs at low priority unless that's turned off. A job waiting can be
+moved in line, or run now in place of the job now, which stops at once and waits next, carrying
+on where it stopped (Swap back undoes that).
 
 Pausing and cancelling stop ffmpeg at once and lose one piece at most; neither counts as a try.
 Only a crash does: a video a crash cut short twice is marked as not working. A video whose drive
@@ -70,6 +72,10 @@ _WENT_WRONG = (
     "Something went wrong inside Tatami, so the original is as it was. Run again tries it; "
     "Tatami's log says what happened."
 )
+
+
+class JobError(Exception):
+    """A change to the line the job can't take, in plain words."""
 
 
 @dataclass
@@ -145,6 +151,7 @@ class Jobs:
         self._live: Live | None = None
         self._pausing: set[int] = set()
         self._cancelling: set[int] = set()
+        self._yielding: set[int] = set()  # stopping at once for a job run in its place
         self._floor: dict[int, float] = {}  # each job's bar so far: it never moves back
         self._told_room: set[str] = set()
 
@@ -263,6 +270,74 @@ class Jobs:
             self._pausing.discard(job_id)
         self._told_room.clear()
         self.wake()
+
+    def move(self, conn: sqlite3.Connection, job_id: int, to: int) -> None:
+        """A job in line moved to place `to` among those after the job now (0 is next), the
+        others keeping their order. The job now stays where it is: Run now puts another in its
+        place."""
+        order = _line(conn)
+        if job_id not in order[1:]:
+            raise JobError(
+                "Only a job waiting its turn moves in line."
+                if job_id in order
+                else "That job is over, or isn't there."
+            )
+        rest = [each for each in order[1:] if each != job_id]
+        rest.insert(max(0, min(to, len(rest))), job_id)
+        _renumber(conn, [order[0], *rest])
+        self.wake()
+
+    def run_now(self, conn: sqlite3.Connection, job_id: int) -> None:
+        """A job in line put in place of the job now: it goes to the head of the line and runs
+        straight through (a job for tonight runs now when asked to), resumed if it was paused.
+        The job that was running stops at once, losing the piece being made as a pause does,
+        and waits next in line, to carry on where it stopped when its turn comes."""
+        order = _line(conn)
+        if job_id not in order:
+            raise JobError("That job is over, or isn't there.")
+        if order[0] == job_id:
+            return  # it's the job now already
+        self.resume(conn, job_id)
+        starts = conn.execute("SELECT starts FROM jobs WHERE id = ?", (job_id,)).fetchone()[0]
+        swap = {"in": job_id, "out": order[0], "starts": starts}
+        with conn:
+            conn.execute("UPDATE jobs SET starts = 'now' WHERE id = ?", (job_id,))
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (_SWAP, json.dumps(swap)),
+            )
+        _renumber(conn, [job_id, *(each for each in order if each != job_id)])
+        self._yield(order[0])
+        self.wake()
+
+    def swapped_from(self, conn: sqlite3.Connection) -> int | None:
+        """The job Run now put the job now in place of, while it still waits next."""
+        swap = _swap(conn)
+        return swap["out"] if swap is not None else None
+
+    def swap_back(self, conn: sqlite3.Connection) -> int:
+        """Undoes Run now: the job it stood in for goes back at the head of the line, and the
+        job that was run now waits next, with its hours as they were (a job for tonight goes
+        back to nights only). Returns the job that's now first."""
+        swap = _swap(conn)
+        if swap is None:
+            raise JobError("There's nothing to swap back: the line has changed since.")
+        order = _line(conn)
+        with conn:
+            conn.execute("UPDATE jobs SET starts = ? WHERE id = ?", (swap["starts"], swap["in"]))
+            conn.execute("DELETE FROM settings WHERE key = ?", (_SWAP,))
+        _renumber(conn, [swap["out"], swap["in"], *order[2:]])
+        self._yield(swap["in"])
+        self.wake()
+        return swap["out"]
+
+    def _yield(self, job_id: int) -> None:
+        """The job's video stops at once, if it's being worked on, for a job put in its place:
+        its piece being made is dropped, as a pause drops it, and the rest is kept."""
+        with self._lock:
+            if self._live is not None and self._live.job_id == job_id:
+                self._yielding.add(job_id)
 
     def cancel(self, conn: sqlite3.Connection, job_id: int) -> None:
         """Ends a job: the video being worked on stops at once (one being put in place finishes
@@ -413,7 +488,11 @@ class Jobs:
 
         def stop() -> bool:
             with self._lock:
-                asked = job_id in self._pausing or job_id in self._cancelling
+                asked = (
+                    job_id in self._pausing
+                    or job_id in self._cancelling
+                    or job_id in self._yielding
+                )
                 step = live.step
             return asked or self._stopping.is_set() or (step != "shrinking" and rest())
 
@@ -441,6 +520,7 @@ class Jobs:
             with self._lock:
                 self._live = None
                 self._pausing.discard(job_id)
+                self._yielding.discard(job_id)
                 cancelled = job_id in self._cancelling
                 self._cancelling.discard(job_id)
             if cancelled:
@@ -772,6 +852,45 @@ def _choice(
         least=preferences.least_saving(conn),
         languages=frozenset(languages) if languages is not None else None,
     )
+
+
+_SWAP = "last_swap"  # the settings row: what Run now last did, for Swap back
+
+
+def _swap(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """What Run now last did ({"in", "out", "starts"}), while it still stands: the job it ran is
+    the job now, and the one it stood in for waits next."""
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (_SWAP,)).fetchone()
+    if row is None:
+        return None
+    swap = cast("dict[str, Any]", json.loads(row["value"]))
+    order = _line(conn)
+    if order[:2] != [swap.get("in"), swap.get("out")]:
+        return None
+    return swap
+
+
+def _line(conn: sqlite3.Connection) -> list[int]:
+    """The jobs not yet over, in the order they run: the job now first."""
+    return [
+        int(row["id"])
+        for row in conn.execute(
+            "SELECT id FROM jobs WHERE state IN ('waiting', 'running', 'paused') "
+            "ORDER BY position, id"
+        )
+    ]
+
+
+def _renumber(conn: sqlite3.Connection, order: Sequence[int]) -> None:
+    """The jobs in line given places in `order`, from the first's place on: a job for now still
+    goes ahead of them all, and one for tonight behind."""
+    with conn:
+        first = conn.execute(
+            "SELECT MIN(position) FROM jobs WHERE state IN ('waiting', 'running', 'paused')"
+        ).fetchone()[0]
+        start = int(first) if first is not None else 0
+        for place, job_id in enumerate(order):
+            conn.execute("UPDATE jobs SET position = ? WHERE id = ?", (start + place, job_id))
 
 
 def _head(conn: sqlite3.Connection) -> sqlite3.Row | None:

@@ -74,6 +74,15 @@ for the bar.
 - **Order.** The worker works on the first job not over, in its order. "Now" goes ahead of what
   waits, and the video being worked on finishes its piece first (`shrink`'s `rest`); "tonight"
   goes behind. A paused job at the head holds the line.
+- **Moving and Run now** (the owner, 2026-12-25). A job waiting moves to any place behind the job
+  now (`Jobs.move`, `POST /jobs/{id}/move` with its place, 0 being next), the others keeping their
+  order. Run now (`Jobs.run_now`, `POST /jobs/{id}/run-now`) puts a job waiting at the head: it
+  runs straight through (a job for tonight runs now when asked to) and is resumed if paused. The
+  job that was running stops at once, its piece being made dropped as a pause drops it and the
+  rest kept, and waits next, to carry on where it stopped when its turn comes. What Run now did is
+  kept (the settings' `last_swap`: the job run, the one it stood in for and the hours it had) while
+  the two stand so in line, so Jobs says so and Swap back (`POST /jobs/swap-back`) undoes it, each
+  job's hours as they were; any other change to the head of the line forgets it.
 - **Nights.** A job for tonight starts only in Settings › Shrinking's hours (23:00 till 07:00
   unless chosen) and waits for "the night (23:00)" by day. At the night's end the piece being made
   finishes, measuring or checking stops at once, and the work carries on the next night. With
@@ -92,7 +101,9 @@ for the bar.
   copy makes the video wait ("room on D:") and the owner is told once; the job carries on by
   itself when there's room, looked at every 30 s.
 - **The end.** The owner is told what it came to ("312 videos shrunk · 1.5 TB back"), unless
-  notifications are off. Run again makes a new job from the same ticks and choices, of the videos
+  notifications are off. A job over (done or cancelled) comes to what its videos came to: a video
+  it didn't shrink counts as it was, so a job cancelled before any was done saved nothing, whatever
+  its plan said. Run again makes a new job from the same ticks and choices, of the videos
   not yet shrunk: a folder ticked whole takes in what's been added.
 
 ## The bar, the time left and the finish

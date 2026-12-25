@@ -7,6 +7,8 @@ import { EngineProvider, type EngineStatus, type JobNow } from "@/lib/engine";
 import { fakeEngine, READY, SETTINGS } from "@/test/engine";
 import {
   CARD,
+  CONCERTS_JOB,
+  FAMILY_JOB,
   JOBS,
   JOBS_NOW,
   NOTHING_RUNNING,
@@ -14,6 +16,7 @@ import {
   PAUSED,
   RECORDINGS_VIDEOS,
   SHRINK_NOW,
+  TAPES,
   WAITING,
 } from "@/test/shrinking";
 import { leftOutWords } from "./file-card";
@@ -48,6 +51,16 @@ function sent(fetch: Mock<typeof globalThis.fetch>, method: string, path: string
     ([input, init]) =>
       (init?.method ?? "GET") === method && new URL(String(input)).pathname === path,
   ).length;
+}
+
+/** The bodies sent with `method path`, read as JSON. */
+function sentBodies(fetch: Mock<typeof globalThis.fetch>, method: string, path: string): unknown[] {
+  return fetch.mock.calls
+    .filter(
+      ([input, init]) =>
+        (init?.method ?? "GET") === method && new URL(String(input)).pathname === path,
+    )
+    .map(([, init]) => JSON.parse(String(init?.body ?? "null")));
 }
 
 function Providers({ children }: { children: ReactNode }) {
@@ -185,24 +198,126 @@ describe("JobsPage", () => {
     );
   });
 
-  it("lists what's next and what's done, by day", async () => {
+  it("lists what's next across the page, and what's done under it, by day", async () => {
     engine();
     renderJobs();
 
     const next = await screen.findByRole("region", { name: "Next" });
-    expect(next).toHaveTextContent("H:\\Old tapes to E:\\Smaller");
-    expect(next).toHaveTextContent("done Sat about 05:10");
-    expect(next).toHaveTextContent("48 videos · about 9 h of work · starts as this one ends");
+    const waiting = within(next).getAllByRole("listitem");
+    expect(waiting).toHaveLength(3);
+    expect(waiting[0]).toHaveTextContent("H:\\Old tapes to E:\\Smaller");
+    expect(waiting[0]).toHaveTextContent("done Sat about 05:10");
+    expect(waiting[0]).toHaveTextContent(
+      "48 videos · about 9 h of work · straight through · starts as this one ends",
+    );
+    expect(waiting[1]).toHaveTextContent("G:\\Concerts to replace, kept 7 days");
+    expect(waiting[1]).toHaveTextContent("starts Sat about 05:10");
+    expect(waiting[1]).toHaveTextContent("done Sat about 11:10");
+    expect(waiting[2]).toHaveTextContent("E:\\Family to replace, deleted once checked");
+    expect(next).toHaveTextContent("Next · 3 jobs");
 
     const done = screen.getByRole("region", { name: "Done" });
     const rows = within(done).getAllByRole("button");
     expect(rows[0]).toHaveTextContent("Sunday");
     expect(rows[0]).toHaveTextContent("G:\\Recordings to replace, kept 7 days");
+    expect(rows[0]).toHaveTextContent("64 videos");
     expect(rows[0]).toHaveTextContent("210 GB to 74 GB");
     expect(rows[0]).toHaveTextContent("2 left alone");
     expect(rows[1]).toHaveTextContent("Saturday");
     expect(rows[1]).toHaveTextContent("F:\\Camera to E:\\Smaller");
     expect(rows[1]).toHaveTextContent("none left alone");
+    // A job cancelled before any video was done shrank nothing, whatever its plan said.
+    expect(rows[2]).toHaveTextContent("Friday");
+    expect(rows[2]).toHaveTextContent("453 GB, none shrunk");
+    expect(rows[2]).toHaveTextContent("cancelled · 0 of 680 done");
+  });
+
+  it("moves a job in line by its handle's arrow keys, at once", async () => {
+    const fetch = engine({ "POST /jobs/8/move": TAPES });
+    renderJobs();
+
+    const handle = await screen.findByRole("button", { name: "Move H:\\Old tapes, number 1 of 3" });
+    fireEvent.keyDown(handle, { key: "ArrowDown" });
+
+    await waitFor(() => expect(sentBodies(fetch, "POST", "/jobs/8/move")).toEqual([{ to: 1 }]));
+    const waiting = within(screen.getByRole("region", { name: "Next" })).getAllByRole("listitem");
+    expect(waiting[0]).toHaveTextContent("G:\\Concerts"); // shown at once, before the engine
+    expect(waiting[1]).toHaveTextContent("H:\\Old tapes");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Move H:\\Old tapes, number 2 of 3" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("moves a job in line from its menu", async () => {
+    const fetch = engine({ "POST /jobs/11/move": FAMILY_JOB });
+    renderJobs();
+
+    press(await screen.findByRole("button", { name: "More for E:\\Family" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Move to the top" }));
+
+    await waitFor(() => expect(sentBodies(fetch, "POST", "/jobs/11/move")).toEqual([{ to: 0 }]));
+    const waiting = within(screen.getByRole("region", { name: "Next" })).getAllByRole("listitem");
+    expect(waiting[0]).toHaveTextContent("E:\\Family");
+  });
+
+  it("moves a job in line by dragging its handle onto another", async () => {
+    const fetch = engine({ "POST /jobs/8/move": TAPES });
+    renderJobs();
+
+    const handle = await screen.findByRole("button", { name: "Move H:\\Old tapes, number 1 of 3" });
+    const rows = within(screen.getByRole("region", { name: "Next" })).getAllByRole("listitem");
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: "" };
+    fireEvent.dragStart(handle, { dataTransfer });
+    fireEvent.dragOver(rows[2] as HTMLElement, { dataTransfer });
+    fireEvent.drop(rows[2] as HTMLElement, { dataTransfer });
+
+    await waitFor(() => expect(sentBodies(fetch, "POST", "/jobs/8/move")).toEqual([{ to: 2 }]));
+    const waiting = within(screen.getByRole("region", { name: "Next" })).getAllByRole("listitem");
+    expect(waiting.map((row) => row.textContent?.includes("Old tapes"))).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it("runs a job now in place of the job running, and swaps back", async () => {
+    let screenNow = JOBS;
+    const swapped: typeof JOBS = {
+      ...JOBS,
+      now: { ...NOW, ...CONCERTS_JOB, startedAt: null, done: 0, file: null, nights: [] },
+      next: [{ ...NOW, finish: null }, TAPES, FAMILY_JOB],
+      swappedFrom: NOW.id,
+    };
+    const fetch = engine({
+      "/jobs": () => screenNow,
+      "POST /jobs/10/run-now": () => {
+        screenNow = swapped;
+        return CONCERTS_JOB;
+      },
+      "POST /jobs/swap-back": () => {
+        screenNow = JOBS;
+        return NOW;
+      },
+    });
+    renderJobs();
+
+    const next = await screen.findByRole("region", { name: "Next" });
+    const concerts = within(next).getAllByRole("listitem")[1] as HTMLElement;
+    fireEvent.click(within(concerts).getByRole("button", { name: "Run now" }));
+
+    const note = await screen.findByRole("status");
+    expect(note).toHaveTextContent(
+      "Swapped in for D:\\Videos, F:\\Phone, which waits first in Next. What it has done is kept, and it carries on where it stopped.",
+    );
+    expect(sent(fetch, "POST", "/jobs/10/run-now")).toBe(1);
+    const first = within(screen.getByRole("region", { name: "Next" })).getAllByRole("listitem")[0];
+    expect(first).toHaveTextContent("128 of 312 done · about 19 h left · nights only");
+
+    fireEvent.click(screen.getByRole("button", { name: "Swap back" }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(sent(fetch, "POST", "/jobs/swap-back")).toBe(1);
   });
 
   it("pauses the job", async () => {

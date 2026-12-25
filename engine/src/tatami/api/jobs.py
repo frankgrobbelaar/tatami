@@ -38,6 +38,12 @@ class Making(ApiModel):
     when: When
 
 
+class Moving(ApiModel):
+    """Where a job in line goes: its place among the jobs after the job now, 0 being next."""
+
+    to: int
+
+
 class JobSummary(ApiModel):
     id: int
     title: str
@@ -123,6 +129,8 @@ class JobsNow(ApiModel):
     now: JobNow | None
     next: list[JobSummary]
     done: list[Day]
+    # The job Run now put the job now in place of, while it still waits next: Swap back's.
+    swapped_from: int | None = None
 
 
 class FileRow(ApiModel):
@@ -229,6 +237,7 @@ def get_jobs(conn: Database, worker: Working) -> JobsNow:
         now=view.now(unfinished[0]["id"]) if unfinished else None,
         next=[view.summary(row["id"]) for row in unfinished[1:]],
         done=[Day(day=day, jobs=found) for day, found in days.items()],
+        swapped_from=worker.swapped_from(conn),
     )
 
 
@@ -270,6 +279,16 @@ def clear_jobs(body: Clearing, conn: Database) -> Forgotten:
     )
 
 
+@router.post("/jobs/swap-back")
+def swap_back(conn: Database, worker: Working) -> JobSummary:
+    """Undoes Run now: the job it stood in for is the job now again."""
+    try:
+        first = worker.swap_back(conn)
+    except jobs.JobError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    return _view(conn, worker).summary(first)
+
+
 @router.post("/jobs/{job_id}/pause")
 def pause(job_id: int, conn: Database, worker: Working) -> JobSummary:
     _job(conn, job_id)
@@ -288,6 +307,27 @@ def resume(job_id: int, conn: Database, worker: Working) -> JobSummary:
 def cancel(job_id: int, conn: Database, worker: Working) -> JobSummary:
     _job(conn, job_id)
     worker.cancel(conn, job_id)
+    return _view(conn, worker).summary(job_id)
+
+
+@router.post("/jobs/{job_id}/move")
+def move(job_id: int, body: Moving, conn: Database, worker: Working) -> JobSummary:
+    _job(conn, job_id)
+    try:
+        worker.move(conn, job_id, body.to)
+    except jobs.JobError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    return _view(conn, worker).summary(job_id)
+
+
+@router.post("/jobs/{job_id}/run-now")
+def run_now(job_id: int, conn: Database, worker: Working) -> JobSummary:
+    """The job put in place of the job now, which waits next in line."""
+    _job(conn, job_id)
+    try:
+        worker.run_now(conn, job_id)
+    except jobs.JobError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
     return _view(conn, worker).summary(job_id)
 
 
@@ -468,7 +508,7 @@ class _View:
             left_alone=sum(1 for each in rows if each["state"] == "left"),
             failed=sum(1 for each in rows if each["state"] == "failed"),
             bytes_before=sum(each["bytes_before"] for each in rows),
-            bytes_after=_after(rows),
+            bytes_after=_after(rows, over=not unfinished),
             work=sum(each.work for each in works),
             work_left=left if unfinished else 0.0,
             finish=finish.isoformat() if unfinished and finish is not None else None,
@@ -639,9 +679,17 @@ def _view(conn: sqlite3.Connection, worker: jobs.Jobs) -> _View:
     return _View(conn, worker)
 
 
-def _after(rows: list[sqlite3.Row]) -> int | None:
+def _after(rows: list[sqlite3.Row], *, over: bool = False) -> int | None:
     """The size after: what the done ones came to, the rest as predicted (by how those known
-    shrank when a video has no prediction of its own); None while nothing is known."""
+    shrank when a video has no prediction of its own); None while nothing is known. Once the
+    job is over (a cancelled one too), what wasn't shrunk is as it was."""
+    if over:
+        return sum(
+            row["bytes_after"]
+            if row["state"] == "done" and row["bytes_after"] is not None
+            else row["bytes_before"]
+            for row in rows
+        )
     known_after = known_before = 0
     for row in rows:
         if row["bytes_after"] is not None and row["state"] not in ("left", "failed", "put_back"):
