@@ -1,7 +1,7 @@
 """Looking after Tatami while it's open, on a background thread: tonight's backup of its records,
 from 03:00 or the first chance after (tatami/backups.py), and each day's clear-out of the
-originals whose days are up (tatami/quarantine.py). The engine's log keeps its last 30 days by
-itself (tatami/cli.py).
+originals whose days are up (tatami/quarantine.py) and of the work nothing will carry on from
+(tatami/leftovers.py). The engine's log keeps its last 30 days by itself (tatami/cli.py).
 """
 
 import logging
@@ -10,9 +10,10 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import date, datetime, timedelta
 
-from tatami import backups, db, jobs, quarantine
+from tatami import backups, db, jobs, leftovers, quarantine
 from tatami.backups import BackupError
 from tatami.config import DataPaths
+from tatami.places import Places
 
 log = logging.getLogger(__name__)
 
@@ -21,9 +22,12 @@ _REST = timedelta(hours=1)  # after a backup fails, before it's tried again
 
 
 class Care:
-    def __init__(self, paths: DataPaths, *, now: Callable[[], datetime]) -> None:
+    def __init__(
+        self, paths: DataPaths, *, now: Callable[[], datetime], places: Places | None = None
+    ) -> None:
         self._paths = paths
         self._now = now
+        self._places = places  # where each drive's work is; tests give a folder of their own
         self._resting_until: datetime | None = None  # after a backup failed
         self._cleared_on: date | None = None  # the day the clear-out last ran
         self._wake = threading.Event()
@@ -57,11 +61,12 @@ class Care:
                 self._resting_until = now + _REST
 
     def _clear_out(self, now: datetime) -> None:
-        """Deletes the originals whose days are up, and forgets the jobs' records older than
-        Settings keeps, once a day."""
+        """Deletes the originals whose days are up and the work nothing will carry on from,
+        and forgets the jobs' records older than Settings keeps, once a day."""
         try:
             with closing(db.connect(self._paths.database)) as conn:
                 quarantine.clear_out(conn, now)
+                leftovers.clear(conn, now, self._places)
                 jobs.forget_old(conn, now)
         except Exception:  # the backup still runs
             log.exception("The clear-out hit a problem")

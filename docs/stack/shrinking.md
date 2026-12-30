@@ -119,6 +119,14 @@ when it's for the same original made the same way (the encoder, its setting and 
 for); a piece whose file is gone or another size is made again. Tatami deletes only its own
 files: its work folders, pieces and copies.
 
+Work nothing will carry on from is cleared out daily (`tatami/leftovers.py`, with the clear-out):
+a video moved or renamed part way, one that failed for good, or one whose job is over, leaves its
+pieces behind, on the drives Tatami is there to make room on. A work folder goes once nothing in
+it was written for 7 days and no job in line holds its video (so a job paused for a month keeps
+its pieces, and Run again within the week carries on from them). Only a folder in a
+`.tatami-work` that holds a manifest of Tatami's is touched, at the top of the drives Tatami has
+videos on and beside the videos themselves; a drive that isn't connected waits.
+
 Each piece is one ffmpeg:
 
 ```

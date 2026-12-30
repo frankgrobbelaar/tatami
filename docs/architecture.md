@@ -100,8 +100,8 @@ made in pieces, checked (`verify.py`) and swapped (`swap.py`). The pure parts ar
 `hardware.py` (the encoder each format uses), `speeds.py` and `progress.py`. `pc_check.py` and
 `hardware.py` find what this PC can do; `speeds.py` keeps how fast it does each step;
 `preferences.py` reads Settings for the engine; `places.py` says where Tatami's folders go on each
-drive; `quarantine.py` clears out originals whose days are up. See
-[stack/shrinking.md](stack/shrinking.md).
+drive; `quarantine.py` clears out originals whose days are up, and `leftovers.py` the work
+nothing will carry on from. See [stack/shrinking.md](stack/shrinking.md).
 
 Shrink and Jobs sit around it (`library.py` reads the sources in the background and keeps the
 ticks, `naming.py` has Whisper name sound tracks that don't say their language when that's on,

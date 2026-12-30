@@ -271,6 +271,9 @@ Everything decided so far. Don't ask again; change only with the owner.
   - An original that changed while its copy was made is left as it is now, and the copy goes.
   - The clear-out waits for a drive that isn't connected: an original kept 7 days is deleted on
     the first day its drive is there, and can be put back till then.
+  - Work nothing will carry on from (the pieces of a video moved away part way, failed for good,
+    or whose job is over) is cleared out daily once it's 7 days old and no job in line holds its
+    video (0.5.1): Tatami's own files only, as a cancel clears them.
 - Kura's care carries over: a copy is checked (its length, every stream, a full decode, VMAF)
   before it takes an original's place; the room on a drive is checked first; a file keeps its name,
   extension and dates (so media server apps keep their watched marks and nothing shows as new); a
@@ -460,8 +463,8 @@ Everything decided so far. Don't ask again; change only with the owner.
    review of the whole app found: times learnt from all the time a video took, the card's
    decoding of old formats, an original changed while its copy was made, the clear-out and
    drives that aren't connected, Put back with a file held open, dragging jobs in the window,
-   and the smaller faults in CHANGELOG.md. What the review found that's still open is listed
-   under it.
+   and the smaller faults in CHANGELOG.md. Released 2026-12-30. What the review found that's
+   still open is listed under it.
 
 **Still open from that review** (each seen in the code or measured, none built yet):
 - A copy's tracks: an MKV with a cover picture is refused after the whole shrink ("The copy has
@@ -469,9 +472,9 @@ Everything decided so far. Don't ask again; change only with the owner.
   `.mkv`, and MP4 chapters with no length or that overlap. A trial mux of every carried track
   before any encoding would turn each into a reason given up front.
 - Transport streams fail the look check after two full encodes (the windows' seeking in a TS).
-- A swap that fails comes out as Windows' own words and leaves the checked copy and its work
-  folder behind; a "Save to a new folder" target that's already there isn't seen up front;
-  nothing sweeps `.tatami-work` folders left by videos that were moved away.
+- A swap that fails comes out as Windows' own words and leaves the checked copy behind (its
+  work is cleared out a week on, as below); a "Save to a new folder" target that's already there
+  isn't seen up front.
 - A video that doesn't start on a keyframe gets past the frame-count guard; a `#` in a path when
   the work folder sits beside the video.
 - The check doesn't notice hidden MKV chapters or IETF language tags lost in a copy.

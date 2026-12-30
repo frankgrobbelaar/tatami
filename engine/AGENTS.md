@@ -107,6 +107,9 @@ changes, in Tatami's terms. Build Jobs to them.
   for a full drive). The clear-out takes only lines that are `done`, so never one still `moving`
   or being put back, deletes only inside a quarantine's day folder, and waits for a drive that
   isn't connected rather than write its originals off.
+- **Work left behind** (`leftovers.py`) goes with the day's clear-out once it's a week old and no
+  job in line holds its video: only folders in a `.tatami-work` that hold Tatami's manifest. A
+  test never looks at a real drive's top (`conftest.py` gives it a folder of its own).
 - **Another program has it open.** Ask Windows before the work starts whether the original can be
   moved (its sharing rules), so a film isn't shrunk for hours only to stay as it was. One that's
   open waits while the others go and is tried again once they're done; still open then, it's left

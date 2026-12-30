@@ -31,6 +31,13 @@ def no_development_tools(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name)
 
 
+@pytest.fixture(autouse=True)
+def no_real_drives_top(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The day's clear-out looks for leftover work at the top of each drive Tatami has videos on
+    (tatami/leftovers.py): in a test that's a folder of the test's own, never a real drive's."""
+    monkeypatch.setattr("tatami.leftovers.Places", lambda: Places(root_of=lambda _: tmp_path))
+
+
 @pytest.fixture
 def paths(tmp_path: Path) -> DataPaths:
     return DataPaths(tmp_path / "Tatami")

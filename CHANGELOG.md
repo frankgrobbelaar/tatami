@@ -8,6 +8,12 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+### Fixed
+- The pieces of a video that was moved, renamed or deleted part way through its shrink, or that
+  failed, stayed on its drive for good, in Tatami's hidden work folder. Tatami clears out such
+  work each day once it's a week old and no job in line holds its video: a paused job keeps its
+  pieces however long it waits, and Run again within the week carries on from them.
+
 ## 0.5.0 - 2026-12-30
 
 ### Added

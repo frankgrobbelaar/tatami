@@ -1,7 +1,8 @@
-"""Looking after Tatami in the background: tonight's backup."""
+"""Looking after Tatami in the background: tonight's backup, and the day's clear-out."""
 
 import sqlite3
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +10,10 @@ from tatami import backups
 from tatami.backups import BackupError
 from tatami.care import Care
 from tatami.config import DataPaths
+from tatami.places import Places
+from tests.test_leftovers import OLD
+from tests.test_leftovers import _work as work_left  # pyright: ignore[reportPrivateUsage]
+from tests.working import DAY
 
 NIGHT = datetime(2026, 10, 11, 3, 5).astimezone()
 
@@ -16,6 +21,17 @@ NIGHT = datetime(2026, 10, 11, 3, 5).astimezone()
 def look_after(paths: DataPaths, at: list[datetime]) -> Care:
     """Tatami's care, at the time `at` holds (a test moves it on)."""
     return Care(paths, now=lambda: at[0])
+
+
+def test_the_days_clear_out_takes_the_work_nothing_will_carry_on_from(
+    paths: DataPaths, conn: sqlite3.Connection, videos: Path, tmp_path: Path
+):
+    left = work_left(tmp_path, videos / "Moved away.mkv", age=OLD)
+    care = Care(paths, now=lambda: DAY, places=Places(root_of=lambda _: tmp_path))
+
+    care.look_after()
+
+    assert not left.exists()
 
 
 def test_tonights_backup_is_made_once_from_three(paths: DataPaths, conn: sqlite3.Connection):
