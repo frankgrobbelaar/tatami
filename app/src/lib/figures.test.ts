@@ -35,6 +35,15 @@ describe("sizes", () => {
     expect(bytes(0)).toBe("0 KB");
   });
 
+  it("moves up a unit when rounding reaches a thousand of the one below", () => {
+    expect(bytes(999.6e9)).toBe("1 TB"); // never "1000 GB"
+    expect(bytes(999.4e9)).toBe("999 GB");
+    expect(bytes(999.6e6)).toBe("1 GB");
+    expect(bytes(999.6e3)).toBe("1 MB");
+    expect(videoBytes(999.6e9)).toBe("1 TB");
+    expect(videoBytes(999.96e6)).toBe("1 GB");
+  });
+
   it("keeps a video's decimal under 100 GB", () => {
     expect(videoBytes(38.2e9)).toBe("38.2 GB");
     expect(videoBytes(8.7e9)).toBe("8.7 GB");

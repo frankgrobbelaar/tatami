@@ -15,19 +15,28 @@ function decimal(value: number): string {
   return value.toFixed(1).replace(/\.0$/, "");
 }
 
-/** A size of many videos or a drive: "2.4 TB", "210 GB", "6 GB", "4 TB", "650 MB". */
+/**
+ * A size of many videos or a drive: "2.4 TB", "210 GB", "6 GB", "4 TB", "650 MB". One that rounds
+ * to a thousand of its unit is written in the next: "1 TB", never "1000 GB".
+ */
 export function bytes(n: number): string {
   if (n >= TB) return `${decimal(n / TB)} TB`;
-  if (n >= 10 * GB) return `${Math.round(n / GB)} GB`;
+  if (n >= 10 * GB) return whole(n, GB, "GB");
   if (n >= GB) return `${decimal(n / GB)} GB`;
-  if (n >= MB) return `${Math.round(n / MB)} MB`;
-  return `${n > 0 ? Math.max(1, Math.round(n / KB)) : 0} KB`;
+  if (n >= MB) return whole(n, MB, "MB");
+  return n > 0 ? whole(Math.max(n, KB), KB, "KB") : "0 KB";
+}
+
+/** A size in whole units, or in the unit above once it rounds to a thousand of them. */
+function whole(n: number, unit: number, name: string): string {
+  const rounded = Math.round(n / unit);
+  return rounded >= 1000 ? bytes(rounded * unit) : `${rounded} ${name}`;
 }
 
 /** A video's size, a decimal kept under 100 GB: "38.2 GB", "8.7 GB", "128 GB", "650 MB". */
 export function videoBytes(n: number): string {
   if (n >= TB) return `${decimal(n / TB)} TB`;
-  if (n >= 100 * GB) return `${Math.round(n / GB)} GB`;
+  if (n >= 100 * GB) return whole(n, GB, "GB");
   if (n >= GB) return `${decimal(n / GB)} GB`;
   return bytes(n);
 }
