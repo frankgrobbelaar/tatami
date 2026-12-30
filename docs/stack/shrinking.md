@@ -189,7 +189,9 @@ an already-small HEVC isn't remuxed just to drop tracks.
 Before anything moves (`verify.py`; each check in `core/checks.py`):
 
 1. ffprobe reads the copy, and it's compared with the original: the same length (within 2 frames
-   or 0.1 s), the same tracks in the same order with the same codecs (the picture new, PCM as
+   or 0.1 s; with tracks left out, no shorter than the longest track kept when each of them says
+   its length, as a file lasts as long as its longest track and that one may have been left out),
+   the same tracks in the same order with the same codecs (the picture new, PCM as
    FLAC), languages, titles and dispositions (with Only these languages, the tracks kept, the
    default moved and Whisper's languages), the same chapters, the same turn, and HDR10's
    mastering display and light levels, as near as their units tell (HEVC's 50000ths, AV1's

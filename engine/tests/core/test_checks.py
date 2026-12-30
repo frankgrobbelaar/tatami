@@ -238,6 +238,76 @@ def test_a_copy_with_only_some_languages_holds_exactly_the_tracks_kept():
     assert differences(_talking(), copy, "hevc") == ["The copy has 4 tracks, not 5."]
 
 
+def _running_on(*, copy_lasts: str, spanish: str | None = "1203.5") -> tuple[Media, Media]:
+    """A made-up original whose Spanish sound runs on past its picture (so the file lasts as long
+    as it does), and a copy that keeps only the English."""
+    known = {"duration": spanish} if spanish is not None else {}
+    original = media(
+        "mkv",
+        video(duration="1200.0"),
+        audio(1, disposition={}, tags={"language": "eng"}, duration="1200.0"),
+        audio(2, disposition={"default": 1}, tags={"language": "spa"}, **known),
+        subtitle(3, tags={"language": "eng"}, duration="1190.0"),
+        tags=TAG,
+        duration="1203.5",
+    )
+    copy = media(
+        "mkv",
+        video(**NEW),
+        audio(1, disposition={"default": 1}, tags={"language": "eng"}),
+        subtitle(2, tags={"language": "eng"}),
+        tags=TAG,
+        duration=copy_lasts,
+    )
+    return original, copy
+
+
+def test_a_copy_may_end_with_what_it_keeps_when_a_longer_track_was_left_out():
+    original, copy = _running_on(copy_lasts="1200.0")
+    kept = keeping(original, ["eng"], {})
+
+    assert differences(original, copy, "hevc", kept) == []
+
+
+def test_a_copy_must_still_last_as_long_as_what_it_keeps():
+    original, short = _running_on(copy_lasts="1150.0")
+    kept = keeping(original, ["eng"], {})
+    assert differences(original, short, "hevc", kept) == [
+        "The copy lasts 1150.000 s, not 1200.000 s."
+    ]
+
+    _, long = _running_on(copy_lasts="1210.0")  # nor longer than the original was
+    assert differences(original, long, "hevc", kept) == [
+        "The copy lasts 1210.000 s, not 1203.500 s."
+    ]
+
+
+def test_a_copys_length_is_the_originals_when_what_it_keeps_doesnt_say_its_own():
+    # The picture and the English say how long they last, but it's only known what the copy
+    # may drop when every track it keeps says so: here the Spanish does, and that's not enough
+    # to know less; with a kept track silent on its length, the original's stands.
+    original = media(
+        "mkv",
+        video(),
+        audio(1, disposition={}, tags={"language": "eng"}),
+        audio(2, disposition={"default": 1}, tags={"language": "spa"}, duration="1203.5"),
+        tags=TAG,
+        duration="1203.5",
+    )
+    copy = media(
+        "mkv",
+        video(**NEW),
+        audio(1, disposition={"default": 1}, tags={"language": "eng"}),
+        tags=TAG,
+        duration="1200.0",
+    )
+    kept = keeping(original, ["eng"], {})
+
+    assert differences(original, copy, "hevc", kept) == [
+        "The copy lasts 1200.000 s, not 1203.500 s."
+    ]
+
+
 def test_a_copy_must_carry_the_default_moved_and_whispers_name():
     kept = keeping(_talking(), ["eng", "jpn"], {3: "jpn"})
     copy = media(

@@ -21,6 +21,7 @@ LOOK_SLACK = 1.0  # VMAF points a fresh window's worst moment may fall under the
 MASTERING_POINT = 0.0001  # how far a mastering display's primary or white point may move
 MASTERING_SHARE = 0.001  # its brightest, as a share
 MASTERING_DARKEST = 0.0002  # its darkest, in cd/m²
+_LASTING = ("video", "audio", "subtitle")  # the tracks that last (a font and a cover don't)
 
 
 def differences(
@@ -37,7 +38,7 @@ def differences(
     problems += _layers(original, copy)
     problems += _tracks(original, copy, keeping)
     problems += _chapters(original, copy)
-    problems += _duration(original, copy)
+    problems += _duration(original, copy, keeping)
     if copy.tatami is None and original.container not in UNTAGGED:
         problems.append("The copy doesn't carry Tatami's tag.")
     return problems
@@ -177,15 +178,25 @@ def _chapters(original: Media, copy: Media) -> list[str]:
     return []
 
 
-def _duration(original: Media, copy: Media) -> list[str]:
+def _duration(original: Media, copy: Media, keeping: Keeping | None) -> list[str]:
+    """The copy lasts as long as the original. A file lasts as long as its longest track, so with
+    tracks left out the copy may end with what it keeps: no shorter than the longest track kept,
+    when every one of them says how long it lasts (else the original's length stands)."""
     if original.duration is None or copy.duration is None:
         return [] if original.duration is None else ["The copy's length can't be read."]
     rate = original.video.rate if original.video is not None else Fraction(25)
     slack = max(DURATION_FRAMES / rate, DURATION_SECONDS)
-    if abs(copy.duration - original.duration) > slack:
-        return [
-            f"The copy lasts {float(copy.duration):.3f} s, not {float(original.duration):.3f} s."
+    least = original.duration
+    if keeping is not None and keeping.left_out:
+        lasting = [
+            each.duration for each in keeping.tracks if each.kind in _LASTING and not each.cover
         ]
+        known = [length for length in lasting if length is not None]
+        if known and len(known) == len(lasting):
+            least = min(least, max(known))
+    wanted = least if copy.duration < least else original.duration
+    if copy.duration < least - slack or copy.duration > original.duration + slack:
+        return [f"The copy lasts {float(copy.duration):.3f} s, not {float(wanted):.3f} s."]
     return []
 
 

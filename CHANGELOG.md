@@ -52,6 +52,9 @@ Tatami shows these notes when it offers the update.
   replaced by a copy of what it had been. It's left as it is now, with why.
 - A video whose chapters aren't in the order they play was shrunk whole and then refused by the
   check. It's left alone before any work, with why.
+- With Only these languages, a copy was refused after the whole shrink ("The copy lasts…") when a
+  track left out had been the video's longest, as a file lasts as long as its longest track. The
+  copy may end with what it keeps now.
 - An original kept 7 days whose drive wasn't connected when its days were up was marked as cleared
   out though it was still on the drive: it was never deleted and couldn't be put back. Tatami
   waits for the drive now, and sets right the ones it marked so.

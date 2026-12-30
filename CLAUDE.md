@@ -469,8 +469,6 @@ Everything decided so far. Don't ask again; change only with the owner.
   `.mkv`, and MP4 chapters with no length or that overlap. A trial mux of every carried track
   before any encoding would turn each into a reason given up front.
 - Transport streams fail the look check after two full encodes (the windows' seeking in a TS).
-- Only these languages: a copy is refused when a track left out was the file's longest
-  (`checks._duration` doesn't take what's kept).
 - A swap that fails comes out as Windows' own words and leaves the checked copy and its work
   folder behind; a "Save to a new folder" target that's already there isn't seen up front;
   nothing sweeps `.tatami-work` folders left by videos that were moved away.
