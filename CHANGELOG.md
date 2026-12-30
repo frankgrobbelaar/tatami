@@ -12,9 +12,10 @@ Tatami shows these notes when it offers the update.
 - A job waiting in line follows its folders. Videos added to a folder you ticked whole join the
   job, and Jobs counts them in its time and its finish (and says the finish moved because of
   them). Videos moved, renamed or deleted since leave it, and so do videos that turned out not
-  worth shrinking once Tatami had read or measured them. Tatami looks as it reads your folders,
-  before each video, and every minute while Jobs is open. A folder you ticked only partly keeps
-  exactly what you ticked.
+  worth shrinking once Tatami had read or measured them. Tatami looks within a minute while Jobs
+  or Shrink is open, every minute while the job works, and before each video; a job waiting for
+  its night wakes no drive to look, and catches up as it starts. A folder you ticked only partly
+  keeps exactly what you ticked.
 - A video you move or rename is known as the same video: Tatami doesn't read or measure it again,
   and what it learnt of it comes along.
 - Tatami remembers how a shrink ended. A video whose copy came out no smaller, lost its look or

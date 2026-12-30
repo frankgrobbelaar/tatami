@@ -88,9 +88,12 @@ it and frozen for the bar once the job begins.
 - **Following its folders** (`tatami/following.py`; the owner, 2026-12-30, of a job in line whose
   folder got new videos: it "sees the videos if we view the videos list but the esitmations are
   all wrong"). A job that isn't over keeps up with its ticks: as the reader finds or reads
-  something, as the worker takes its next video, every minute while it works or waits
-  (`LOOK_EVERY`), and when Jobs is open (`POST /jobs/look`, which has the sources read again).
-  Each time, of its videos waiting and never started:
+  something; as the worker takes its next video; while it works, its own folders read again every
+  minute (`LOOK_EVERY`) and once more before it ends; and while Jobs is open, which asks each
+  minute (`POST /jobs/look`) for every source to be read again once its last reading is a minute
+  old. A job waiting for its night reads nothing by itself, so it wakes no drive: it catches up
+  when Shrink or Jobs is opened, and as it starts. Each time, of its videos waiting and never
+  started:
   - one that wasn't read when the job was made (a job can start while its folder is still being
     read) gets its sizes and each step's estimate once it is; till then it counts in the job's
     `reading`, and the job says "reading N of them" in place of a time and a finish that would be
