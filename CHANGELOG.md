@@ -8,6 +8,8 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-30
+
 ### Fixed
 - The pieces of a video that was moved, renamed or deleted part way through its shrink, or that
   failed, stayed on its drive for good, in Tatami's hidden work folder. Tatami clears out such
