@@ -8,6 +8,8 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-30
+
 ### Added
 - A job waiting in line follows its folders. Videos added to a folder you ticked whole join the
   job, and Jobs counts them in its time and its finish (and says the finish moved because of
