@@ -261,7 +261,7 @@ class PcCheck:
             facts = self._looked()
             with closing(db.connect(self._paths.database)) as conn:
                 kept, checked = hardware.stored(conn)
-                moved = kept is not None and _sizes(kept.cards) != _sizes(facts.cards)
+                moved = kept is not None and _worked_on(kept.cards) != _worked_on(facts.cards)
                 fresh = checked is not None and kept is not None and kept.cards == facts.cards
                 if moved:
                     speeds.forget(conn)
@@ -285,7 +285,9 @@ class PcCheck:
                 )
                 with closing(db.connect(self._paths.database)) as conn:
                     kept_facts, kept = hardware.stored(conn)
-                    same = kept_facts is not None and kept_facts.cards == facts.cards
+                    same = kept_facts is not None and _worked_on(kept_facts.cards) == (
+                        _worked_on(facts.cards)
+                    )
                     if not timed and kept is not None and same:
                         found = with_times(found, kept)  # a check keeps the last test's times
                     hardware.keep(conn, facts, found)
@@ -316,9 +318,11 @@ def with_times(found: Checked, kept: Checked) -> Checked:
     )
 
 
-def _sizes(cards: Sequence[Card]) -> list[tuple[str, int | None]]:
-    """The cards without their drivers: a new driver keeps the card's times."""
-    return [(card.name, card.memory) for card in cards]
+def _worked_on(cards: Sequence[Card]) -> tuple[str, int | None] | None:
+    """The card Tatami works on, without its driver: while it's the same one, a new driver or
+    another card beside it keeps its times and the speeds learnt on it."""
+    card = best_card(cards)
+    return (card.name, card.memory) if card is not None else None
 
 
 def _picture(size: str) -> tuple[str, ...]:

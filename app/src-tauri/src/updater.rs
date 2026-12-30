@@ -12,6 +12,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 use crate::engine::{self, Engine};
+use crate::tray;
 
 /// Mirrors `ReadyUpdate` in app/src/lib/updates.ts.
 #[derive(Serialize)]
@@ -62,7 +63,9 @@ pub fn install_update(
         .take()
         .ok_or("No update is ready to install.")?;
     engine.stop(); // the installer replaces the engine's files
+    tray::show_after_update(&app, true); // the Tatami it opens shows its window
     update.install(bytes).map_err(|error| {
+        tray::show_after_update(&app, false);
         engine::start(app);
         text(error)
     })

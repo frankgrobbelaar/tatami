@@ -150,8 +150,18 @@ def put_back(conn: sqlite3.Connection, swap_id: int, now: datetime) -> Swap:
         raise InUseError(
             f"{swap.target.name} is open in another program, so it can't be moved now."
         )
+    if in_use(swap.quarantine):  # read just now: by a scan, or for its card's picture
+        raise InUseError(
+            f"{swap.target.name}'s original is open in another program, so it can't be moved "
+            "now. Try again in a moment."
+        )
     _set(conn, swap_id, "putting_back", None)
-    return _put_back(conn, _row(conn, swap_id), now)
+    try:
+        return _put_back(conn, _row(conn, swap_id), now)
+    except OSError as error:
+        if _sized(swap.target, swap.copy_size) and swap.quarantine.exists():
+            _set(conn, swap_id, "done", None)  # nothing moved: as it was
+        raise SwapError(f"{swap.target.name}'s original couldn't be put back: {error}") from error
 
 
 def latest(conn: sqlite3.Connection, target: Path) -> Swap | None:
@@ -184,7 +194,7 @@ def recover(conn: sqlite3.Connection, now: datetime) -> list[Swap]:
         swap = _swap(row)
         try:
             settled.append(_settle(conn, swap, now))
-        except OSError as error:
+        except (OSError, SwapError) as error:  # never in the way of the engine starting
             log.warning("Couldn't settle swap %s (%s): %s", swap.id, swap.original, error)
     return settled
 
@@ -245,11 +255,20 @@ def _finish(conn: sqlite3.Connection, swap_id: int, now: datetime) -> Swap:
 def _put_back(conn: sqlite3.Connection, swap: Swap, now: datetime) -> Swap:
     assert swap.quarantine is not None  # noqa: S101 - only replaces are put back
     aside = swap.quarantine.with_name(swap.quarantine.name + ASIDE)
+    if not any(each.exists() for each in (swap.target, swap.quarantine, aside)):
+        # Neither the copy nor the original can be seen: their drive isn't connected. A put
+        # back cut short stays so, and is finished at a start that finds the drive.
+        raise FileNotFoundError(f"{swap.target.anchor or swap.target} isn't connected")
     if _sized(swap.target, swap.copy_size):
         writable(swap.target).rename(aside)
     if not swap.target.exists() and _sized(swap.quarantine, swap.original_size):
-        swap.quarantine.rename(swap.target)
+        try:
+            swap.quarantine.rename(swap.target)
+        except OSError as error:  # opened by another program just then
+            log.warning("Couldn't move %s back in: %s", swap.quarantine, error)
     if not _sized(swap.target, swap.original_size):
+        if not swap.target.exists() and aside.exists():
+            aside.rename(swap.target)  # the copy stays: never nothing at the video's path
         _set(conn, swap.id, "done", "The original couldn't be put back.")
         raise SwapError(f"{swap.target.name}'s original couldn't be put back.")
     if aside.exists():

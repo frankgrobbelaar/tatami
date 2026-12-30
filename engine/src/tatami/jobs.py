@@ -3,7 +3,11 @@ order (docs/stack/jobs.md). Ported from Mado's queue (mado/jobs.py), for videos,
 tatami/shrink.py's `shrink` as the step.
 
 A job is a row in `jobs` with its choices and the ticks it was made from, and a row in `job_files`
-for each video, with each step's estimate, reckoned as it was made. "Now" jobs go ahead of what
+for each video, with each step's estimate. A video waits in one job at a time, and till its turn
+comes its job follows its folders (tatami/following.py): videos added to a folder ticked whole
+join it, those gone or not worth shrinking leave it, and estimates are reckoned once a video is
+read. The reader says when it found something, and the worker looks at the folders of the job
+it's on between videos, and once more before the job ends. "Now" jobs go ahead of what
 waits (the video being worked on finishes its piece first); jobs for tonight work only in the
 night's hours (Settings > Shrinking), and the piece being made at the night's end finishes, then
 the work stops till the next night. While a video is worked on, Windows doesn't sleep (with "Keep
@@ -34,7 +38,7 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any, Literal, cast
 
-from tatami import db, library, preferences, speeds, swap
+from tatami import db, following, library, preferences, speeds, swap
 from tatami.config import DataPaths
 from tatami.core import moved, timeline
 from tatami.core.choices import DAYS_KEPT, Quality
@@ -42,6 +46,7 @@ from tatami.core.decide import in_use
 from tatami.core.keeping import LeftOut, left_out_to_json
 from tatami.core.languages import chosen as chosen_languages
 from tatami.core.progress import STEPS, Progress, Step
+from tatami.core.speeds import Kind
 from tatami.core.ticks import at_or_inside, key
 from tatami.core.timeline import FileWork, Hours, Pace, StepWork
 from tatami.events import Notify
@@ -61,6 +66,7 @@ IDLE = 30.0  # seconds the worker rests with nothing to do; a change wakes it at
 HOLD_EVERY = timedelta(seconds=30)  # a video open in another program is tried again this often
 HOLD_FOR = timedelta(minutes=10)  # once nothing else is left, for this long
 ROOM_EVERY = timedelta(seconds=30)  # a drive without room is looked at again this often
+LOOK_EVERY = 60.0  # seconds between the worker's looks at the folders of the job it's on
 OVER = ("done", "left", "failed", "put_back")
 UNFINISHED = ("waiting", "running", "paused")
 WORKING = ("measuring", "shrinking", "checking", "swapping")
@@ -154,6 +160,8 @@ class Jobs:
         self._yielding: set[int] = set()  # stopping at once for a job run in its place
         self._floor: dict[int, float] = {}  # each job's bar so far: it never moves back
         self._told_room: set[str] = set()
+        self._following = threading.Lock()  # the line changes its videos one caller at a time
+        self._looked: tuple[int, float] | None = None  # the job whose folders were looked at, when
 
     # The worker's life
 
@@ -203,38 +211,71 @@ class Jobs:
 
     def add(self, conn: sqlite3.Connection, starts: Starts) -> int:
         """A job of the videos ticked now, with the choices as they are: "now" ahead of what
-        waits, "tonight" behind it. Returns its number."""
-        snapshot = library.Snapshot(conn)
-        chosen = snapshot.choices
-        decisions = sorted(snapshot.ticks)
-        job_id = _new_job(conn, snapshot, chosen, decisions, starts, self._now())
+        waits, "tonight" behind it. A video waiting in a job already stays in that one. Returns
+        its number; raises JobError when there's no video for it."""
+        with self._following, library.arriving:
+            snapshot = library.Snapshot(conn)
+            if not snapshot.ticked():
+                raise JobError("Tick the videos to shrink first.")
+            videos = snapshot.to_start()
+            if not videos:
+                raise JobError("Every ticked video is waiting in a job already.")
+            decisions = sorted(snapshot.ticks)
+            job_id = _new_job(
+                conn, snapshot, snapshot.choices, decisions, videos, starts, self._now()
+            )
         self.wake()
         return job_id
 
     def again(self, conn: sqlite3.Connection, job_id: int) -> int | None:
-        """A new job from a job's ticks and choices, of the videos not yet shrunk under them: a
-        folder ticked whole takes in videos added since. None when there are none."""
+        """A new job from a job's ticks and choices, of the videos not yet shrunk under them
+        (judged by its own choices, not Shrink's as they are now): a folder ticked whole takes
+        in videos added since. None when there are none."""
         row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
         if row is None:
             return None
         decided = cast("list[str]", json.loads(row["ticks"]))
-        kept = cast("dict[str, Any]", json.loads(row["choices"]))
-        snapshot = library.Snapshot(conn)
-        chosen = library.Choices(
-            kept.get("to", "replace"),
-            kept.get("originals", "keep"),
-            kept.get("folder"),
-            kept.get("quality", "same"),
-            kept.get("format", "hevc"),
-            chosen_languages(kept.get("languages")),
-        )
-        new = _new_job(conn, snapshot, chosen, decided, row["starts"], self._now(), not_shrunk=True)
-        if conn.execute("SELECT 1 FROM job_files WHERE job_id = ?", (new,)).fetchone() is None:
-            with conn:
-                conn.execute("DELETE FROM jobs WHERE id = ?", (new,))
-            return None  # every video it took in is shrunk
+        chosen = following.choices_of(row)
+        with self._following, library.arriving:
+            snapshot = library.Snapshot(conn, chosen)
+            # Those a job shrank already (replaced, or copied to a folder): the reader may not
+            # have read them again yet.
+            shrunk = {
+                key(each["original"])
+                for each in conn.execute(
+                    "SELECT original FROM swaps WHERE state IN ('done', 'cleared')"
+                )
+            }
+            videos = [
+                video
+                for video in snapshot.videos
+                if video.tickable
+                and key(video.path) not in shrunk
+                and key(video.path) not in snapshot.in_jobs
+                and any(at_or_inside(video.path, each) for each in decided)
+            ]
+            if not videos:
+                return None  # every video it took in is shrunk, or waits in a job
+            new = _new_job(conn, snapshot, chosen, decided, videos, row["starts"], self._now())
         self.wake()
         return new
+
+    def keep_up(self, conn: sqlite3.Connection | None = None) -> None:
+        """Brings the jobs in line up to date with their folders (tatami/following.py). The
+        reader asks when it found or read something, on its own thread, and the worker before
+        each video. A job that changed shows its bar as it stands now: with more to do, it
+        moves back once, rather than sitting still till the work catches up."""
+        if conn is None:
+            with closing(db.connect(self._paths.database)) as own:
+                self.keep_up(own)
+            return
+        with self._following:
+            changed = following.follow(conn, self._now(), connected=self._connected)
+        if changed:
+            with self._lock:
+                for job_id in changed:
+                    self._floor.pop(job_id, None)
+            self.wake()
 
     def pause(self, conn: sqlite3.Connection, job_id: int) -> None:
         """The piece being made stops at once; nothing more of the job starts till it resumes."""
@@ -371,6 +412,7 @@ class Jobs:
     def _next(self) -> bool:
         """Works on the next video that may go now. False when none can."""
         with closing(db.connect(self._paths.database)) as conn:
+            self.keep_up(conn)
             job = _head(conn)
             if job is None or job["state"] == "paused":
                 _stay_awake(False)
@@ -391,7 +433,11 @@ class Jobs:
                     "ffmpeg to be fetched" if programs is None else "an encoder that works here",
                 )
                 return False
+            self._look(conn, job)
             chosen = self._choose(conn, job["id"], now)
+            if chosen is None:  # nothing left, unless its folders hold more by now
+                self._look(conn, job, at_once=True)
+                chosen = self._choose(conn, job["id"], now)
             if isinstance(chosen, str):
                 wait_for(conn, job["id"], chosen)
                 return False
@@ -416,6 +462,26 @@ class Jobs:
             with _awake(awake):
                 self._run(conn, job, file, programs, machine)
             return True
+
+    def _look(self, conn: sqlite3.Connection, job: sqlite3.Row, *, at_once: bool = False) -> None:
+        """Looks at the folders of the job being worked on again (what it was ticked for, while
+        that's still under Shrink's From), when the last look is a minute old or `at_once`: a
+        video added since joins it, and one that's gone leaves it. Only this job's folders, and
+        only while it works: a job waiting for its night wakes no drive."""
+        job_id = int(job["id"])
+        with self._lock:
+            looked = self._looked if not at_once else None
+        if looked is not None and looked[0] == job_id and time.monotonic() - looked[1] < LOOK_EVERY:
+            return
+        roots = library.roots(conn)
+        found = 0
+        for decided in cast("list[str]", json.loads(job["ticks"])):
+            if any(at_or_inside(decided, root) for root in roots):
+                found += library.index(conn, decided, self._now)
+        with self._lock:
+            self._looked = (job_id, time.monotonic())
+        if found:
+            self.keep_up(conn)
 
     def _choose(self, conn: sqlite3.Connection, job_id: int, now: datetime) -> int | str | None:
         """The next video of a job that may go now; what the job waits for when none may; None
@@ -507,12 +573,12 @@ class Jobs:
         except ShrinkError as error:
             log.warning("Shrinking %s failed: %s %s", path, error, error.said[-5:])
             self._over(
-                conn, file_id, began, "failed", reason=str(error), seconds=self._so_far(live)
+                conn, file_id, began, "failed", reason=str(error), seconds=self._steps_done(live)
             )
         except Exception:
             log.exception("Shrinking %s hit a problem", path)
             self._over(
-                conn, file_id, began, "failed", reason=_WENT_WRONG, seconds=self._so_far(live)
+                conn, file_id, began, "failed", reason=_WENT_WRONG, seconds=self._steps_done(live)
             )
         else:
             self._outcome(conn, job_id, file_id, began, outcome, encoder.format)
@@ -564,12 +630,14 @@ class Jobs:
                 worst=outcome.worst, worst_at=outcome.worst_at,
                 swap_id=outcome.swap.id if outcome.swap else None,
                 seconds=dict(outcome.seconds), made=made, left_out=outcome.left_out,
+                work=outcome.work,
             )  # fmt: skip
             return
         if reason.final:  # the time it took counts in the job's correction, as a done one's
             self._over(
-                conn, file_id, began, "left", reason=reason.words, seconds=dict(outcome.seconds)
-            )
+                conn, file_id, began, "left", reason=reason.words,
+                seconds=dict(outcome.seconds), work=outcome.work,
+            )  # fmt: skip
             return
         now = self._now()
         spent = dict(outcome.seconds)
@@ -645,7 +713,12 @@ class Jobs:
         seconds: dict[Step, float] | None = None,
         made: str | None = None,
         left_out: LeftOut | None = None,
+        work: Sequence[tuple[Kind, float]] = (),
     ) -> None:
+        """A video over, with what each of its steps took. From `work` (what one copy of it is
+        worth in a step, once it has been made and checked) this PC's speed for videos like it
+        is learnt: that work over all the time the step took, every stretch of work told and a
+        copy made again too, as that's what the next one like it may take."""
         self._ran(conn, file_id, began)
         row = conn.execute("SELECT steps FROM job_files WHERE id = ?", (file_id,)).fetchone()
         steps = cast("dict[str, dict[str, float | None]]", json.loads(row["steps"]))
@@ -656,6 +729,10 @@ class Jobs:
                 entry["took"] = (took or 0.0) + (spent or 0.0)
         for step, took in (seconds or {}).items():
             steps.setdefault(step, {"estimate": 0.0, "took": took})
+        for kind, amount in work:
+            took = steps.get(kind.step, {}).get("took")
+            if took and amount > 0:
+                speeds.learn(conn, kind, amount / took)
         with conn:
             conn.execute(
                 "UPDATE job_files SET state = ?, reason = ?, bytes_after = COALESCE(?, "
@@ -691,15 +768,19 @@ class Jobs:
             conn.execute("UPDATE job_files SET runs = ? WHERE id = ?", (json.dumps(runs), file_id))
 
     def _finished(self, conn: sqlite3.Connection, job_id: int) -> None:
-        """A job with nothing left: done, and the owner told what it came to."""
-        if not _end(conn, job_id, "done", self._stamp()):
+        """A job with nothing left: done, and the owner told what it came to. Not when a video
+        joined it at the last moment (the worker takes it next), and with no word when every
+        video left it before its turn: there's nothing to tell."""
+        if not _end(conn, job_id, "done", self._stamp(), none_left=True):
             return
         row = conn.execute(
-            "SELECT COUNT(*) FILTER (WHERE state = 'done') AS shrunk, "
+            "SELECT COUNT(*) AS videos, COUNT(*) FILTER (WHERE state = 'done') AS shrunk, "
             "SUM(CASE WHEN state = 'done' THEN bytes_before - bytes_after ELSE 0 END) AS back "
             "FROM job_files WHERE job_id = ?",
             (job_id,),
         ).fetchone()
+        if not row["videos"]:
+            return
         shrunk, back = int(row["shrunk"] or 0), int(row["back"] or 0)
         words = f"{shrunk} video{'' if shrunk == 1 else 's'} shrunk · {size_words(back)} back"
         self._tell(conn, "Shrinking is done", words)
@@ -714,6 +795,12 @@ class Jobs:
     def _so_far(self, live: Live) -> dict[Step, float]:
         with self._lock:
             return live.so_far(time.monotonic())
+
+    def _steps_done(self, live: Live) -> dict[Step, float]:
+        """What the steps a video finished took, for one that failed: the step it failed in
+        isn't one, so its seconds aren't set against that step's whole estimate."""
+        with self._lock:
+            return {step: live.took[step] for step in STEPS if step in live.took}
 
 
 def preferences_keep_awake(conn: sqlite3.Connection) -> bool:
@@ -744,31 +831,14 @@ def _new_job(
     snapshot: library.Snapshot,
     chosen: library.Choices,
     decisions: Sequence[str],
+    videos: Sequence[library.Video],
     starts: str,
     now: datetime,
-    *,
-    not_shrunk: bool = False,
 ) -> int:
-    """A job and its videos, each with its steps' estimates, of the videos under `decisions`
-    that are worth shrinking; with `not_shrunk`, not those a job shrank already (replaced, or
-    copied to a folder), as the reader may not have read them again yet."""
+    """A job of `videos` (those under `decisions` that are worth shrinking and wait in no other
+    job), each with its steps' estimates."""
     machine = snapshot.machine
     kept = speeds.kept(conn)
-    shrunk = (
-        {
-            key(row["original"])
-            for row in conn.execute("SELECT original FROM swaps WHERE state IN ('done', 'cleared')")
-        }
-        if not_shrunk
-        else set[str]()
-    )
-    videos = [
-        video
-        for video in snapshot.videos
-        if video.tickable
-        and key(video.path) not in shrunk
-        and any(at_or_inside(video.path, each) for each in decisions)
-    ]
     roots = [each for each in snapshot.roots if any(_touches(each, d) for d in decisions)]
     title = ", ".join(roots) or ", ".join(decisions)
     choices = library.choices_json(chosen)
@@ -797,18 +867,18 @@ def _new_job(
         )
         rows: list[tuple[object, ...]] = []
         for at, video in enumerate(videos):
-            steps, guess = library.estimate(machine, kept, video.facts, measured=video.measured)
+            found = following.reckoned(machine, kept, video)
             rows.append(
                 (
                     job_id,
                     video.path,
                     at,
-                    video.bytes,
-                    video.after,
-                    video.facts.codec if video.facts else None,
-                    video.facts.duration if video.facts else None,
-                    json.dumps({step: {"estimate": steps.get(step, 0.0)} for step in STEPS}),
-                    int(guess),
+                    found.bytes,
+                    found.after,
+                    found.codec,
+                    found.duration,
+                    found.steps_json(),
+                    int(found.guess),
                 )
             )
         conn.executemany(
@@ -919,13 +989,18 @@ def _set_step(conn: sqlite3.Connection, file_id: int, step: Step) -> None:
         conn.execute("UPDATE job_files SET state = ? WHERE id = ?", (step, file_id))
 
 
-def _end(conn: sqlite3.Connection, job_id: int, state: str, stamp: str) -> bool:
-    """A job over: done or cancelled. False when it was over already."""
+def _end(
+    conn: sqlite3.Connection, job_id: int, state: str, stamp: str, *, none_left: bool = False
+) -> bool:
+    """A job over: done or cancelled. False when it was over already, or with `none_left`
+    (a job done) when a video of it still waits or is being worked on."""
     with conn:
         ended = conn.execute(
             "UPDATE jobs SET state = ?, ended_at = ?, waiting_for = NULL "
-            "WHERE id = ? AND state IN ('waiting', 'running', 'paused')",
-            (state, stamp, job_id),
+            "WHERE id = ? AND state IN ('waiting', 'running', 'paused') AND (? OR NOT EXISTS ("
+            "SELECT 1 FROM job_files WHERE job_id = jobs.id "
+            "AND state NOT IN ('done', 'left', 'failed', 'put_back')))",
+            (state, stamp, job_id, int(not none_left)),
         ).rowcount
     return bool(ended)
 

@@ -359,13 +359,16 @@ def vmaf_command(
 ) -> list[str]:
     """ffmpeg scoring `distorted` against the original's windows with VMAF, writing libvmaf's
     log as `VMAF_LOG` in its own folder. `windowed`: the distorted file is the whole copy, read
-    in the same windows (the check); otherwise it holds just the windows, encoded (a probe)."""
+    in the same windows (the check); otherwise it holds just the windows, encoded (a probe).
+    `decode` is how the distorted file is read, and for a probe the original too (as its sample
+    was made). The check always reads the original on the processor: it's what stands between a
+    wrong copy and an original, so no card's decoder decides what the original looks like."""
     if windowed:
         inputs, graph = _windows_graph(
             distorted, distorted_video, chosen, decode=decode, first=0, label="dist"
         )
         others, reference = _windows_graph(
-            source, video, chosen, decode=decode, first=len(chosen), label="ref"
+            source, video, chosen, decode=(), first=len(chosen), label="ref"
         )
         inputs += others
         graph += ";" + reference

@@ -29,6 +29,14 @@ again when asked and the last reading is a minute old. A video a job shrinks in 
 back, is read again at once (`library.read_again`): the tree shows it shrunk straight away, then
 its copy's label once read, and an original put back with its own size.
 
+A video moved or renamed is the same video (`probe._moved`): a path nothing was read for, whose
+size and modified time are those of exactly one video that's no longer where it was, takes that
+video's row, so its report, its quality search and what was tried on it come with it, and nothing
+is read or measured twice. A copy beside its original is read as its own.
+
+Each time the reader has walked a source or read a video, it tells the jobs worker (`on_change`,
+at most every 2 s), so the jobs in line follow what it found (below).
+
 A video's state comes from its facts with the choices as they are now: Tatami's own copy is
 "shrunk", one `decide.left_alone` leaves (already small, unreadable, a picture to keep) is "small"
 or "left", HDR10 the encoder can't keep is "left", and once its quality search has run, one not
@@ -54,6 +62,12 @@ source; Worth it ticks exactly the videos that are "worth", folders collapsing a
 a video measured by its own search, the rest by how the measured ones of their kind shrank (codec,
 height and HDR), else all the measured ones; nothing before any is measured. The work is each
 video's steps at this PC's speeds for its kind (`speeds.py`), the PC check's guess till measured.
+A video waits in one job at a time, so the plan counts only the ticked videos no job in line
+holds, and says how many it left out (`inJobs`); with every one of them in a job, there's nothing
+to start. While some of the ticked videos aren't read yet (`reading`), the plan gives no time and
+no finish: reckoned without them they'd be short, so it says it's reading them. Start now's
+finish is laid as if the job ran alone (it goes ahead of the line), Start tonight's behind every
+job in line (`api/jobs.py`'s `line_ends`).
 Each drive: what comes back, and the most it needs free at a time: one copy's work (2.1 times the
 copy, and 200 MB) when the originals are deleted once checked; every copy too when they're kept 7
 days, as they stay till the clear-out (CLAUDE.md: "the drive needs room for the copies too"); a
@@ -68,8 +82,35 @@ doesn't measure it again, and how fast it measured is learnt like any step's spe
 ## The jobs worker
 
 `tatami/jobs.py`. A job is a row in `jobs` (its choices, the ticks it was made from, its place in
-line) and a row in `job_files` per video, with each step's estimate reckoned as it was made, frozen
-for the bar.
+line) and a row in `job_files` per video, with each step's estimate reckoned from what was read of
+it and frozen for the bar once the job begins.
+
+- **Following its folders** (`tatami/following.py`; the owner, 2026-12-30, of a job in line whose
+  folder got new videos: it "sees the videos if we view the videos list but the esitmations are
+  all wrong"). A job that isn't over keeps up with its ticks: as the reader finds or reads
+  something, as the worker takes its next video, every minute while it works or waits
+  (`LOOK_EVERY`), and when Jobs is open (`POST /jobs/look`, which has the sources read again).
+  Each time, of its videos waiting and never started:
+  - one that wasn't read when the job was made (a job can start while its folder is still being
+    read) gets its sizes and each step's estimate once it is; till then it counts in the job's
+    `reading`, and the job says "reading N of them" in place of a time and a finish that would be
+    wrong. A job that hasn't begun is reckoned whole at this PC's speeds as they are now; once it
+    has, its other estimates stay, so its bar holds still;
+  - one that's gone (moved, renamed or deleted, its drive connected) leaves the job, and so does
+    one that turned out not worth shrinking once it was read or measured (already small, shrunk
+    already, a copy that came out no smaller). One the reader couldn't read stays, and its turn
+    says what's wrong with it; so does one whose source was taken off Shrink.
+  - a video found since the job was made, under a folder ticked whole, joins it, last
+    (`job_files.added_at`), unless a job in line holds it already; a folder part ticked keeps
+    exactly what was ticked.
+
+  A video being worked on, one that began (its pieces are kept) and one that's over stay as they
+  are. Why the finish moved counts what joined ("12 videos added, so there's more to do"), and a
+  job whose every video left ends by itself ("nothing left to shrink").
+- **One job a video.** A video waits in one job at a time: starting a job leaves out the ticked
+  videos a job in line holds already, and refuses when that's all of them ("Every ticked video is
+  waiting in a job already."). Starting and following take one lock with the reader's index
+  (`library.arriving`), so two jobs never take the same new video.
 
 - **Order.** The worker works on the first job not over, in its order. "Now" goes ahead of what
   waits, and the video being worked on finishes its piece first (`shrink`'s `rest`); "tonight"
@@ -96,7 +137,8 @@ for the bar.
   video caught mid-step is done (its swap finished), back in line, or failed once a crash cut it
   short twice.
 - **Drives gone, files held open, room.** A video whose drive isn't connected waits ("F: to be
-  connected") while the others go. One open in another program is tried again after the others,
+  connected") while the others go; one that isn't there though its drive is, is left alone ("It
+  isn't there any more: it was moved, renamed or deleted."). One open in another program is tried again after the others,
   then every 30 s for 10 minutes, then left alone with the reason. A drive without room for the
   copy makes the video wait ("room on D:") and the owner is told once; the job carries on by
   itself when there's room, looked at every 30 s.
@@ -132,7 +174,8 @@ for the bar.
 
 What each step took is kept for a video left alone or failed after some of its work too, as for a
 done one, so the time it spent counts in the correction (one left alone before any work, from what
-it holds, leaves all of its work undone); a video made again one notch better after its check has
+it holds, leaves all of its work undone; one that failed keeps the steps it finished, and the one
+it failed in counts as not done); a video made again one notch better after its check has
 those steps to do again, so its time left never reads nought while it's being made again. A video
 stopped part way (paused, the night over, a drive without room) keeps what its steps spent so far
 (`spent`), and what they took when it's over counts every stretch of work on it, not just its last:
@@ -146,8 +189,8 @@ correction would make the job's time left come out short.
   `paused_for`, counted as it resumes); stopped otherwise, the time it could have worked but
   didn't, less the pauses ("Waited 35 min for room on D:" when it last waited for something but
   the night, `waited_on`, else "Stopped for 35 min"); its videos taking longer or shorter than
-  measured (finished steps' time over their estimates, and the rest moved by the correction); and
-  the work videos left alone won't need. It's said only when that's at least 10 minutes, or 5% of
+  measured (finished steps' time over their estimates, and the rest moved by the correction); the
+  work videos left alone won't need; and the work of videos that joined it since it began. It's said only when that's at least 10 minutes, or 5% of
   the job's work, whichever is more.
 - **Last night** (`lastNight`, a job for tonight): the videos finished in the night that ended
   last (one whose last piece ran past the night's end counts in it), what their finished steps were

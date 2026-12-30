@@ -30,6 +30,12 @@ title bar (`app/src/components/shell/title-bar.tsx`) as the design shows. Elemen
 doesn't appear when hovering our maximise button; Win+Z and dragging to the screen's edges still
 work.
 
+`dragDropEnabled: false`: Tauri otherwise takes over the web view's dropping (to tell the page of
+files dropped on the window, which Tatami doesn't use), and on Windows that stops HTML5 drag and
+drop inside the page altogether, as Tauri's own configuration reference says. Jobs' handles move
+a job in line by exactly that, so 0.4.0's dragging worked in the tests and never in the window.
+Anything dragged inside the page needs this left off.
+
 The theme, and light or dark (`look.rs`): the shell makes the window itself at start
 (`"create": false` in the config, then `WebviewWindowBuilder::from_config`), in what the owner
 chose in Settings > General.
@@ -100,8 +106,11 @@ the person, so write it as a sentence.
   the newest release's `latest.json`, the public key, and passive install mode. Tatami drives it
   from Rust (`updater.rs`), so the window needs no updater permission and the downloaded
   installer waits in the shell until "Restart and update". See [../releasing.md](../releasing.md).
-- **dialog**: Windows' folder picker, for "Add a folder". Tatami opens it from Rust too
-  (`dialogs.rs`, `pick_folder`), so the window needs no dialog permission.
+- **dialog**: Windows' folder and file pickers, for "Add folders or files", the folder to save
+  to and an export to import. Tatami opens them from Rust too (`dialogs.rs`), so the window needs
+  no dialog permission. Each is given Tatami's window as its parent (`set_parent`): it stays in
+  front of the window, which waits for its answer, so a picker can't fall behind it or be opened
+  twice.
 - **opener**: opens web pages in the default browser. Tatami drives it from Rust too (`links.rs`):
   the window asks for a page by name (`open_downloads_page`), so it needs no opener permission and
   can't be steered to any other address. It opens `THIRD-PARTY-NOTICES.txt` from Tatami's own
@@ -112,7 +121,10 @@ the person, so write it as a sentence.
 - **autostart**: "Start with Windows" in Settings > General, which Windows keeps in its own list
   of startup apps (the shell asks it, so the switch is always true to it). Windows starts Tatami
   with `--in-tray`: the window stays hidden (it's created hidden and shown at start otherwise).
-  Don't turn it on from a development build: Windows would start that build at sign-in.
+  Don't turn it on from a development build: Windows would start that build at sign-in. An update
+  opens Tatami again with the arguments the one before had, `--in-tray` too, so "Restart and
+  update" leaves a mark beside the shell's choices (`showAfterUpdate` in `window.json`,
+  `tray::show_after_update`) and the Tatami that reads it shows its window and takes the mark off.
 - **Closing the window** quits Tatami, unless "Keep running when the window closes" is on
   (Settings > General, `keep_in_tray` in `tray.rs`): then it hides the window and Tatami carries on
   in the tray. The shell keeps that choice, the theme, and light or dark, in `window.json` in its
@@ -120,11 +132,13 @@ the person, so write it as a sentence.
   removes with "Delete the application data"). Until the owner chooses, it's whatever "Start with
   Windows" is, as closing was before it had a setting of its own.
 - **notification**: Windows notifications for what the engine tells of on its stdout after the
-  ready line (`{"event":"notify",...}`: a finished batch, a queue that paused itself), and for an
-  engine that can't run (it's then tried again by itself), shown only while the window is away
-  (in the tray or minimized); a click on one opens the window. While the window is open, the
-  engine's notifications go to it instead, as the `notice` event. All from Rust, so the window
-  needs no permission for either.
+  ready line (`{"event":"notify",...}`: a job done, a job waiting for room), and for an engine
+  that can't run (it's then tried again by itself); a click on one opens the window. What the
+  engine tells of goes to the window as the `notice` event while it's shown, and to Windows too
+  unless the window is the one the owner is working in (`is_focused`): a window left open behind
+  others, or on a PC nobody is at, would else keep a night's news to a note gone in seconds. An
+  engine that can't run is said by the window itself while it's shown. All from Rust, so the
+  window needs no permission for either.
 
 ## The engine process
 

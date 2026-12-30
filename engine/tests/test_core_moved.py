@@ -66,6 +66,8 @@ def test_nothing_much_moved_says_nothing():
             "3 videos were left alone, so there's less to do",
         ),
         (Moved(skipped=20 * MINUTE, left_alone=1), "1 video was left alone, so there's less to do"),
+        (Moved(added=45 * MINUTE, joined=3), "3 videos were added, so there's more to do"),
+        (Moved(added=45 * MINUTE, joined=1), "1 video was added, so there's more to do"),
     ],
 )
 def test_the_finish_moved_says_why(what: Moved, said: str):

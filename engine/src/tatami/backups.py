@@ -78,7 +78,10 @@ def backups(paths: DataPaths) -> list[Backup]:
         match = _NAME.match(path.name)
         if not match or not path.is_file():
             continue
-        made = datetime.fromisoformat(f"{match[1]}T{match[2]}:{match[3]}")
+        try:
+            made = datetime.fromisoformat(f"{match[1]}T{match[2]}:{match[3]}")
+        except ValueError:
+            continue  # named like a backup, with a date there never was: not one of Tatami's
         kind = match[4] or ""
         found.append(
             Backup(
@@ -114,9 +117,12 @@ def back_up(
     kind (and `keep`, the one about to be restored, whatever its age). A copy that doesn't check
     out isn't kept, unless it's made before restoring: then it's what Tatami had."""
     folder = _folder(paths)
-    folder.mkdir(parents=True, exist_ok=True)
     kind = " before restoring" if before_restoring else " by hand" if by_hand else ""
-    handle, made = tempfile.mkstemp(prefix="tatami ", suffix=".partial", dir=folder)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        handle, made = tempfile.mkstemp(prefix="tatami ", suffix=".partial", dir=folder)
+    except OSError as error:
+        raise BackupError(f"Tatami couldn't make a backup: {error}") from error
     os.close(handle)
     partial = Path(made)
     try:
@@ -178,8 +184,11 @@ def ask_to_import(paths: DataPaths, archive: Path, now: datetime) -> None:
                 shutil.copyfileobj(source, copy)
         with closing(sqlite3.connect(target)) as conn:
             [verdict] = conn.execute("PRAGMA integrity_check").fetchone()
+            newer = db.schema_version(conn) > len(MIGRATIONS)  # whatever its manifest says
         if verdict != "ok":
             raise BackupError(f"The export's database didn't check out ({verdict}).")
+        if newer:
+            raise BackupError("That export is from a newer Tatami. Update Tatami, then import it.")
         name = _name_free(target, f"tatami {now:%Y-%m-%d %H%M} from an export")
     except OSError, KeyError, ValueError, zipfile.BadZipFile, sqlite3.Error:
         raise BackupError("That zip isn't a Tatami export Tatami can read.") from None
@@ -254,6 +263,12 @@ def restore(paths: DataPaths, name: str, now: datetime, *, damaged: bool = False
                 raise BackupError(
                     f"That backup didn't check out ({verdict}), so Tatami left its "
                     "records as they are."
+                )
+            if db.schema_version(backup) > len(MIGRATIONS):
+                # Its records are ones this Tatami can't open: said before a thing is touched.
+                raise BackupError(
+                    "That backup is from a newer Tatami, so Tatami left its records as they "
+                    "are. Update Tatami, then restore it."
                 )
             if damaged or unreadable(paths.database) is not None:
                 set_aside(paths, now)

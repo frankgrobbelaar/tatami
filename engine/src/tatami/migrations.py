@@ -170,4 +170,18 @@ MIGRATIONS: Final[tuple[str, ...]] = (
 
     UPDATE files SET facts = NULL WHERE problem IS NULL;
     """,
+    # 6. Jobs in line follow their folders (tatami/following.py): when a video joined a job
+    # already made, so Jobs can say why its finish moved. And how making a video's copy ended
+    # when it was left alone after all of the work (its look fell short, it came out no smaller,
+    # a check refused it), kept with its quality search, so the tree says so and no job makes it
+    # again as it is (tatami/search.py).
+    """
+    ALTER TABLE job_files ADD COLUMN added_at TEXT;  -- NULL: its job was made with it
+
+    ALTER TABLE searches ADD COLUMN tried TEXT;          -- that reason's kind: look, bigger…
+    ALTER TABLE searches ADD COLUMN tried_words TEXT;    -- and its words
+    ALTER TABLE searches ADD COLUMN tried_size INTEGER;  -- bigger: the copy's bytes, every track
+    ALTER TABLE searches ADD COLUMN tried_by TEXT;       -- the Tatami that tried: "0.5.0"
+    ALTER TABLE searches ADD COLUMN tried_at TEXT;
+    """,
 )

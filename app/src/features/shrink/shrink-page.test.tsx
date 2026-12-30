@@ -397,6 +397,53 @@ describe("ShrinkPage", () => {
     expect(screen.getByText("No folder chosen yet")).toBeInTheDocument();
   });
 
+  it("says how many ticked videos it's still reading, and no time it doesn't know yet", async () => {
+    engine({
+      "/plan": {
+        ...PLAN,
+        reading: 40,
+        work: null,
+        finishNow: null,
+        finishTonight: null,
+        giveOrTake: null,
+      } satisfies Plan,
+    });
+    renderShrink();
+
+    const plan = await screen.findByRole("region", { name: "What it comes to" });
+    expect(plan).toHaveTextContent(
+      "Reading 40 of the ticked videos: the time shows once they're read.",
+    );
+    expect(plan).not.toHaveTextContent("of work on this PC");
+    expect(plan).toHaveTextContent("Starts at once"); // no finish it would have to take back
+    expect(within(plan).getByRole("button", { name: "Start now" })).toBeEnabled();
+  });
+
+  it("leaves the ticked videos already in a job out of the numbers, and says so", async () => {
+    engine({ "/plan": { ...PLAN, inJobs: 12 } satisfies Plan });
+    renderShrink();
+
+    const plan = await screen.findByRole("region", { name: "What it comes to" });
+    expect(plan).toHaveTextContent(
+      "12 more ticked videos are waiting in a job already, so they aren't counted here.",
+    );
+    expect(within(plan).getByRole("button", { name: "Start now" })).toBeEnabled();
+  });
+
+  it("won't start a second job of videos that all wait in one already", async () => {
+    engine({
+      "/plan": { ...PLAN, videos: 0, bytes: 0, drives: [], inJobs: 312 } satisfies Plan,
+    });
+    renderShrink();
+
+    const plan = await screen.findByRole("region", { name: "What it comes to" });
+    expect(plan).toHaveTextContent("Already in a job");
+    expect(plan).toHaveTextContent("The 312 ticked videos are waiting in a job.");
+    expect(plan).toHaveTextContent("Every ticked video is waiting in a job already.");
+    expect(plan).not.toHaveTextContent("Nothing ticked yet");
+    expect(within(plan).getByRole("button", { name: "Start now" })).toBeDisabled();
+  });
+
   it("won't start with nothing ticked, and says so", async () => {
     engine({ "/plan": { ...PLAN, videos: 0, bytes: 0, drives: [] } satisfies Plan });
     renderShrink();

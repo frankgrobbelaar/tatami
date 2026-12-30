@@ -1,10 +1,10 @@
 //! Tatami in the notification area (the tray): an icon while it runs, to open the window or quit.
 //! With "Start with Windows" on, Tatami starts there when Windows signs in. With "Keep running when
 //! the window closes" on, closing the window keeps it there, so the nightly backup
-//! carries on; off, closing the window quits Tatami. What the engine tells of (a backup that
-//! failed, say) comes as a Windows notification while the window is away, and as a note in the
-//! window (the `notice` event) while it's open. While a job runs, the icon's tooltip says how far
-//! it has got, as the window tells it.
+//! carries on; off, closing the window quits Tatami. What the engine tells of (a job done, a
+//! backup that failed) comes as a note in the window (the `notice` event) while it's shown, and
+//! as a Windows notification unless the window is the one the owner is working in. While a job
+//! runs, the icon's tooltip says how far it has got, as the window tells it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -96,24 +96,35 @@ struct Notice<'a> {
     link: Option<&'a str>,
 }
 
-/// Tells the owner: a note in the window while it's in front of them, else a Windows
-/// notification (a click on it opens the window).
+/// Tells the owner: a note in the window while it's shown, and a Windows notification too
+/// (a click on it opens the window) unless the window is what they're working in. A window
+/// left open behind others, or on a locked PC, mustn't keep a night's news to a note that's
+/// gone in seconds.
 pub fn tell(app: &AppHandle, title: &str, body: &str, link: Option<&str>) {
     if window_open(app) {
         let _ = app.emit("notice", Notice { title, body, link });
-    } else {
-        tell_away(app, title, body);
+    }
+    if !window_in_front(app) {
+        let _ = app.notification().builder().title(title).body(body).show();
     }
 }
 
-/// A Windows notification, unless the window is in front of the owner: it shows the same itself.
+/// A Windows notification, unless the window is shown: it shows the same itself.
 pub fn tell_away(app: &AppHandle, title: &str, body: &str) {
     if !window_open(app) {
         let _ = app.notification().builder().title(title).body(body).show();
     }
 }
 
-/// Whether the window is in front of the owner: shown, and not minimized.
+/// Whether the window is what the owner is working in: shown, and the one with the keyboard.
+fn window_in_front(app: &AppHandle) -> bool {
+    window_open(app)
+        && app
+            .get_webview_window("main")
+            .is_some_and(|window| window.is_focused().unwrap_or(false))
+}
+
+/// Whether the window is shown: visible, and not minimized.
 pub fn window_open(app: &AppHandle) -> bool {
     app.get_webview_window("main").is_some_and(|window| {
         window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
@@ -213,6 +224,31 @@ fn kept(choice: Option<Value>) -> Option<bool> {
     choice?.as_bool()
 }
 
+/// The mark an update leaves beside the shell's choices, so the Tatami it opens shows its
+/// window: the installer starts Tatami again with the arguments the old one had, `--in-tray`
+/// too when Windows had started that one at sign-in.
+const AFTER_UPDATE: &str = "showAfterUpdate";
+
+/// Leaves the mark as an update is about to install (`on`), or takes it off when it couldn't.
+pub fn show_after_update(app: &AppHandle, on: bool) {
+    let _ = choices::save(app, AFTER_UPDATE, Value::Bool(on));
+}
+
+/// Whether Tatami waits in the tray as it starts, its window hidden: when Windows started it
+/// at sign-in, but not when an update did (its mark is taken off as it's read).
+pub fn starts_in_tray(app: &AppHandle, args: impl IntoIterator<Item = String>) -> bool {
+    let updated = kept(choices::read(app, AFTER_UPDATE)).unwrap_or(false);
+    if updated {
+        show_after_update(app, false);
+    }
+    waits_in_tray(started_in_tray(args), updated)
+}
+
+/// Windows started it, and no update did.
+fn waits_in_tray(by_windows: bool, after_update: bool) -> bool {
+    by_windows && !after_update
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +258,15 @@ mod tests {
     fn tatami_waits_in_the_tray_only_when_windows_started_it() {
         assert!(started_in_tray(["tatami.exe".into(), IN_TRAY.into()]));
         assert!(!started_in_tray(["tatami.exe".into()]));
+    }
+
+    #[test]
+    fn tatami_opens_again_after_an_update_though_windows_had_started_the_one_before() {
+        // "Restart and update" says Tatami opens again: the installer passes on `--in-tray`.
+        assert!(waits_in_tray(true, false));
+        assert!(!waits_in_tray(true, true));
+        assert!(!waits_in_tray(false, true));
+        assert!(!waits_in_tray(false, false));
     }
 
     #[test]

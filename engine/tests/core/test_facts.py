@@ -71,7 +71,7 @@ def test_facts_an_older_tatami_worked_out_are_worked_out_again(
     film = folder / "Aurora 2024.mkv"
     film.write_bytes(b"\0" * 1000)
     library.add_sources(conn, [str(folder)], DAY)
-    library.index(conn, str(folder), DAY)
+    library.index(conn, str(folder), lambda: DAY)
     probe = report(video(**PQ, side_data_list=[dovi_record()]), audio(1))
     stat = film.stat()
     older = facts_to_json(facts_of(media("mkv", video(**PQ), audio(1))))

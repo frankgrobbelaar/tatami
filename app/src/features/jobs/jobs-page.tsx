@@ -12,6 +12,7 @@ import {
   useEngine,
   useJobAction,
   useJobs,
+  useLookAtJobs,
   useNightHours,
 } from "@/lib/engine";
 import { bytes } from "@/lib/figures";
@@ -37,6 +38,7 @@ type Opened =
 export function JobsPage() {
   const engine = useEngine();
   const jobs = useJobs();
+  useLookAtJobs();
   const hours = useNightHours();
   const [opened, setOpened] = useState<Opened>(null);
   const act = useJobAction();
@@ -86,6 +88,7 @@ export function JobsPage() {
               onCancel={() => data.now && setOpened({ kind: "cancel", job: data.now, back: null })}
               swappedFrom={swappedFrom}
               onSwapBack={() => act.mutate({ path: "/jobs/swap-back" })}
+              swappingBack={act.isPending}
             />
           ) : (
             <EmptyState

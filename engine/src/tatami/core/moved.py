@@ -3,8 +3,9 @@
 - **Why the finish moved**: the biggest of what moved it since the job began, each in seconds of
   the hours the job may work in (straight through, or the night's): paused by the owner; stopped
   otherwise (waiting for room, a drive or a file, or Tatami closed); its videos taking longer or
-  shorter than measured; and the work videos left alone won't need. Said only when it's at least
-  10 minutes, or 5% of the job's work, whichever is more.
+  shorter than measured; the work videos left alone won't need; and the work of videos added to
+  its folders since (tatami/following.py). Said only when it's at least 10 minutes, or 5% of the
+  job's work, whichever is more.
 - **Last night**, for a job for tonight: what the videos finished in the night that ended last
   were estimated at, as the job reckoned them when the night began, and what they took.
 """
@@ -50,6 +51,8 @@ class Moved:
     slower: float = 0.0  # its videos took longer than measured; negative: shorter
     skipped: float = 0.0  # the work videos left alone won't need
     left_alone: int = 0  # how many videos were left alone
+    added: float = 0.0  # the work of videos that joined the job since it began
+    joined: int = 0  # how many joined
     work: float = 0.0  # the job's work, all told, as estimated
 
 
@@ -60,17 +63,20 @@ def why(moved: Moved) -> str | None:
         stopped = f"Waited {span(moved.stopped)} for {moved.waited_on}"
     else:
         stopped = f"Stopped for {span(moved.stopped)}"
-    left = moved.left_alone
-    videos = "1 video was" if left == 1 else f"{left} videos were"
     causes = [
         (moved.paused, f"Paused for {span(moved.paused)}"),
         (moved.stopped, stopped),
         (moved.slower, "Videos are taking longer than measured"),
         (-moved.slower, "Videos are going faster than measured"),
-        (moved.skipped, f"{videos} left alone, so there's less to do"),
+        (moved.skipped, f"{_videos(moved.left_alone)} left alone, so there's less to do"),
+        (moved.added, f"{_videos(moved.joined)} added, so there's more to do"),
     ]
     size, words = max(causes, key=lambda cause: cause[0])
     return words if size >= max(MOVED, SHARE * moved.work) else None
+
+
+def _videos(count: int) -> str:
+    return "1 video was" if count == 1 else f"{count} videos were"
 
 
 def slower(files: Sequence[FileWork], factor: float) -> float:

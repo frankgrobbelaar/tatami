@@ -49,6 +49,27 @@ START=2500
 END=6000
 title=Encore
 """
+THREE_CHAPTERS = """;FFMETADATA1
+
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=2000
+title=One
+
+[CHAPTER]
+TIMEBASE=1/1000
+START=2000
+END=4000
+title=Two
+
+[CHAPTER]
+TIMEBASE=1/1000
+START=4000
+END=6000
+title=Three
+"""
+_CHAPTER_ID = bytes.fromhex("73c481")  # Matroska's ChapterUID, one byte long: its value follows
 # HDR10's details as a mastering display and content light level (SVT-AV1's words).
 HDR10 = (
     "mastering-display=G(0.265,0.69)B(0.15,0.06)R(0.68,0.32)WP(0.3127,0.329)L(1000,0.0001):"
@@ -233,6 +254,25 @@ class Clips:
             *_picture("25"),
             *("-map", "0:v", "-map", "1:v", "-c:v", "mpeg4", "-q:v", "2"),
         )
+
+    def shared_chapter_id(self) -> Path:
+        """An MKV two of whose three chapters share an ID, as some programs write them: ffmpeg
+        reads the third over the first, so it lists two, out of the order they play."""
+        path = self._folder / "Recital 2016.mkv"
+        if not path.exists():
+            meta = self._folder / "three chapters.txt"
+            meta.write_text(THREE_CHAPTERS, encoding="utf-8")
+            whole = self._make(
+                "Recital 2016 as made.mkv",
+                *_picture("25"),
+                *("-i", str(meta), "-map", "0:v", "-map_chapters", "1"),
+                *("-c:v", "mpeg4", "-q:v", "2"),
+            )
+            made = whole.read_bytes()
+            first, third = made.index(_CHAPTER_ID + b"\x01"), made.index(_CHAPTER_ID + b"\x03")
+            at = third + len(_CHAPTER_ID)
+            path.write_bytes(made[:at] + made[first + len(_CHAPTER_ID) :][:1] + made[at + 1 :])
+        return path
 
     def small_hevc(self, made: Path) -> Path:
         """A video already HEVC at a small bit rate: `made` remuxed under another name."""

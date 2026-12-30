@@ -169,8 +169,24 @@ def test_each_file_blends_its_speed_in():
     assert first == Speed(8.0, 1)
     assert blend(Speed(3.0, 0), 8.0) == Speed(8.0, 1)  # a guess gives way at once
     second = blend(first, 10.0)
-    assert second.value == pytest.approx(8.6)
+    assert second.value == pytest.approx(1 / (0.7 / 8.0 + 0.3 / 10.0))
     assert second.measured == 2
+
+
+def test_a_slow_video_counts_by_the_time_it_took():
+    """What's averaged is the time a second of video takes, since times are what a job adds up:
+    after nine videos at 10 times real time and one at a tenth of that, an hour of video is
+    reckoned at the average of what theirs took, not at the average of their speeds."""
+    kept = None
+    for _ in range(9):
+        kept = blend(kept, 10.0)
+    assert kept is not None
+
+    slow = blend(kept, 1.0)
+
+    hour = 3600.0
+    assert hour / slow.value == pytest.approx(0.7 * hour / 10.0 + 0.3 * hour / 1.0)
+    assert hour / slow.value > hour / (0.7 * 10.0 + 0.3 * 1.0) * 2  # the speeds' average: half
 
 
 def test_speeds_are_kept_and_read_back_skipping_nonsense():

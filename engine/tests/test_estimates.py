@@ -9,6 +9,9 @@ each video's picture, length and step times, in the order they ran, names left o
   again either way.
 - The time left as the job runs (the guesses, corrected by what its finished videos took) within
   a third of what was left, till its last fifth, when too few videos are left to even out.
+- Once this PC has measured videos like them, each video's speed for a step being its work over
+  all the time the step took it (a copy made again after its check too): the videos after the
+  first, each reckoned at the speed kept as it began, within a tenth of what they took together.
 """
 
 import json
@@ -22,7 +25,7 @@ import pytest
 from tatami.core import timeline
 from tatami.core.hardware import Checked, Tried, guesses_for
 from tatami.core.progress import Step
-from tatami.core.speeds import work_of
+from tatami.core.speeds import Speed, blend, work_of
 from tatami.core.timeline import FileWork, StepWork
 
 RECORDED = sorted((Path(__file__).parent / "recorded").glob("*.json"))
@@ -33,6 +36,7 @@ STEPS: tuple[Step, ...] = ("measuring", "shrinking", "checking")
 class Video:
     guess: dict[Step, float]  # each step's seconds, as the PC check's timings reckon them
     took: dict[Step, float]
+    work: dict[Step, float]  # how much of each step it has, as the speeds count it
 
 
 def _videos(path: Path) -> list[Video]:
@@ -49,11 +53,12 @@ def _videos(path: Path) -> list[Video]:
         rate, seconds = Fraction(each["rate"]), Fraction(str(each["seconds"]))
         guesses = guesses_for(checked, encoder, each["width"], each["height"], rate, seconds)
         guess: dict[Step, float] = {}
+        work: dict[Step, float] = {step: work_of(step, seconds, rate) for step in STEPS}
         for step in STEPS:
             speed = guesses.of(step)
             assert speed, f"the PC check has no speed for {step}"
-            guess[step] = work_of(step, seconds, rate) / speed
-        found.append(Video(guess, {step: float(each["took"][step]) for step in STEPS}))
+            guess[step] = work[step] / speed
+        found.append(Video(guess, {step: float(each["took"][step]) for step in STEPS}, work))
     assert found, f"{path.name} has no video with its times"
     return found
 
@@ -101,3 +106,18 @@ def test_the_time_left_stays_near_what_was_left(videos: list[Video]):
         assert 0.75 <= reckoned / left <= 4 / 3, (
             f"{done} videos done: reckoned {reckoned:.0f} s left, {left:.0f} s were"
         )
+
+
+@pytest.mark.parametrize("step", ["shrinking", "checking"])
+def test_speeds_learnt_from_its_videos_reckon_the_rest_near_what_they_took(
+    videos: list[Video], step: Step
+):
+    kept: Speed | None = None
+    reckoned = took = 0.0
+    for video in videos:
+        if kept is not None:
+            reckoned += video.work[step] / kept.value
+            took += video.took[step]
+        kept = blend(kept, video.work[step] / video.took[step])
+
+    assert 0.9 <= reckoned / took <= 1.1, f"reckoned {reckoned:.0f} s, took {took:.0f} s"

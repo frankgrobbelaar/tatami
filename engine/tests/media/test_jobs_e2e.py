@@ -2,6 +2,7 @@
 the worker with ffmpeg, the copy in the original's place with its name and times, the card and
 its frames, and put back."""
 
+import json
 import sqlite3
 import sys
 from datetime import datetime
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tatami import jobs, library, probe
+from tatami import jobs, library, probe, speeds
 from tatami.api.jobs import card_of, frame_of
 from tatami.config import DataPaths
 from tatami.core.encode import Encoder
@@ -58,7 +59,7 @@ def test_a_job_shrinks_a_folder_for_real_and_puts_a_video_back(
         )
 
     library.add_sources(conn, [str(drive / "Videos")], NOW)
-    library.index(conn, str(drive / "Videos"), NOW)
+    library.index(conn, str(drive / "Videos"), lambda: NOW)
     while library.read_one(conn, programs, NOW):
         pass
     library.tick_all(conn)
@@ -87,6 +88,15 @@ def test_a_job_shrinks_a_folder_for_real_and_puts_a_video_back(
     if sys.platform == "win32":
         assert file_times(video).modified == MODIFIED  # the name and times kept
     assert probe.read(programs, video).tatami is not None
+    # This PC's speed for videos like it is learnt once a step, from all the time it took.
+    took = json.loads(row["steps"])
+    learnt = {key.rsplit("/", 1)[1]: speed for key, speed in speeds.kept(conn).items()}
+    assert {step: speed.measured for step, speed in learnt.items()} == {
+        "measuring": 1, "shrinking": 1, "checking": 1,
+    }  # fmt: skip
+    assert learnt["shrinking"].value == pytest.approx(
+        row["duration"] / took["shrinking"]["took"], rel=0.05
+    )
     (on_tree,) = library.Snapshot(conn).videos
     assert on_tree.state == "shrunk"  # before the reader reads it again
     while library.read_one(conn, programs, NOW):
@@ -141,7 +151,7 @@ def test_the_plan_measures_a_ticked_video_in_the_background_unless_a_job_has_the
 
     monkeypatch.setattr(library, "machine", machine)
     library.add_sources(conn, [str(drive / "Videos")], NOW)
-    library.index(conn, str(drive / "Videos"), NOW)
+    library.index(conn, str(drive / "Videos"), lambda: NOW)
     while library.read_one(conn, programs, NOW):
         pass
     library.tick_all(conn)

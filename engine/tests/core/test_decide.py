@@ -6,13 +6,18 @@ import pytest
 
 from tatami.core.choices import Format
 from tatami.core.decide import (
+    Tried,
+    changed,
     copy_differs,
+    gone,
     in_use,
     left_alone,
+    look_lost,
     no_room,
     no_smaller,
     not_worth,
     offline,
+    stands,
 )
 from tests.core.reports import LIGHT, MASTERING_HEVC, attachment, audio, media, subtitle, video
 from tests.core.test_layers import HDR10_PLUS, dovi_record
@@ -284,7 +289,67 @@ def test_retried_later_rather_than_final():
     assert "about 3.0 GB" in no_room("D:\\", 3_000_000_000).words
 
 
+def test_a_video_that_is_gone_is_left_alone_for_good():
+    assert gone().final
+    assert gone().words == "It isn't there any more: it was moved, renamed or deleted."
+
+
+def chapter(start: float, end: float, title: str) -> dict[str, Any]:
+    return {"start_time": f"{start:.6f}", "end_time": f"{end:.6f}", "tags": {"title": title}}
+
+
+def test_chapters_out_of_the_order_they_play_are_left_alone():
+    """ffmpeg lists a Matroska file's chapters out of order when two of them share an ID in the
+    file: it writes the later one over the earlier. A copy made from that list reads back a
+    chapter short, so the video is left as it is before any of the work."""
+    listed = [chapter(266, 1536, "Two"), chapter(228.5, 266, "One"), chapter(1536, 2400, "Three")]
+
+    found = left_alone(media("mkv", video(), audio(1), chapters=listed), "hevc")
+
+    assert found is not None
+    assert found.why == "chapters"
+    assert found.words == (
+        "Its chapters aren't in the order they play, and a copy wouldn't keep them all."
+    )
+
+
+def test_chapters_in_order_are_carried_over_even_two_that_start_together():
+    listed = [chapter(0, 0, "Start"), chapter(0, 266, "One"), chapter(266, 1536, "Two")]
+
+    assert left_alone(media("mkv", video(), audio(1), chapters=listed), "hevc") is None
+
+
+def test_a_copy_that_lost_the_look_stays_left_alone():
+    tried = Tried("look", look_lost().words)
+
+    still = stands(tried, size=1000, least=0.10)
+
+    assert still is not None
+    assert (still.why, still.words, still.final) == ("look", look_lost().words, True)
+
+
+def test_a_copy_that_came_out_no_smaller_is_decided_again_from_its_size():
+    tried = Tried("bigger", no_smaller(0.04, 0.10).words, size=960)
+
+    still = stands(tried, size=1000, least=0.10)
+    assert still is not None
+    assert still.words == "The copy saved only 4%, under 10%, so the original stays."
+    assert stands(tried, size=1000, least=0.03) is None  # the least saving came down: enough now
+    assert stands(tried, size=1000, left_out=100, least=0.10) is None  # with tracks left out
+    bigger = stands(Tried("bigger", no_smaller(-0.1, 0.10).words, size=1100), size=1000)
+    assert bigger is not None
+    assert bigger.words == "The copy came out no smaller, so the original stays."
+
+
 def test_subtitles_and_fonts_dont_stop_a_shrink():
     found = media("mkv", video(), audio(1), subtitle(2), subtitle(3, "ass"), attachment(4))
 
     assert left_alone(found, "hevc") is None
+
+
+def test_an_original_changed_while_its_copy_was_made_says_so():
+    reason = changed()
+
+    assert reason.why == "changed"
+    assert reason.final  # this job is done with it: the next reads it as it is now
+    assert "changed while" in reason.words

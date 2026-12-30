@@ -32,9 +32,12 @@ from tatami.core.decide import (
     FLAC_CONTAINERS,
     LEAST_SAVING,
     LeftAlone,
+    Tried,
+    changed,
     copy_differs,
     fetching,
     full_enhancement_layer,
+    gone,
     in_use,
     layer_frames,
     left_alone,
@@ -43,10 +46,11 @@ from tatami.core.decide import (
     no_smaller,
     not_worth,
     offline,
+    stands,
 )
 from tatami.core.encode import (
-    CARD_DECODING,
     Encoder,
+    decoding,
     on_grid,
     picture_options,
     setting_words,
@@ -114,6 +118,10 @@ class Outcome:
     seconds: dict[Step, float] = field(default_factory=dict[Step, float])  # each step's, as it went
     worst_at: float | None = None  # where the check's worst second is, in seconds after the start
     left_out: LeftOut | None = None  # what the copy left out, with "Only these languages"
+    # Once the copy has been made and checked: what one copy is worth in each of those steps,
+    # by the kind of video it is. The worker, which knows all the time each step took (a copy
+    # made again, and every stretch of work), learns this PC's speeds from it.
+    work: tuple[tuple[speeds.Kind, float], ...] = ()
 
     @property
     def done(self) -> bool:
@@ -145,7 +153,7 @@ def shrink(
     if not path.exists():
         if not Path(path.anchor).exists():
             return Outcome(path, offline(), 0)
-        raise ShrinkError(f"{path} isn't there any more.")
+        return Outcome(path, gone(), 0)  # moved, renamed or deleted since: nothing went wrong
     seconds: dict[Step, float] = {}
     before = path.stat().st_size
     accessed = _last_opened(path)  # before Tatami reads it: the copy takes it
@@ -178,13 +186,50 @@ def shrink(
         if found.left_alone is not None or found.setting is None or found.predicted is None:
             _tidy(work)
             return Outcome(path, found.left_alone, before, seconds=seconds)
-        return _make(
+        if found.tried is not None:  # this copy was made before, and left the video alone
+            still = stands(
+                found.tried, size=before, left_out=_left_out(media, keep), least=choice.least
+            )
+            if still is not None:
+                _tidy(work)
+                return Outcome(path, still, before, seconds=seconds)
+        outcome = _make(
             conn, programs, path, media, choice, encoder, found,
             places=places, now=now, report=report, stop=stop, rest=rest, seconds=seconds,
             before=before, every=every, accessed=accessed, keep=keep,
         )  # fmt: skip
+        _remember(conn, video_id, encoder, choice, media, keep, outcome, now())
+        return outcome
     except FfmpegError as error:
         raise ShrinkError(str(error), error.said) from error
+
+
+# How a copy ends when the video is left alone after the work of making it: the look fell short,
+# it came out no smaller, a check refused it, or its extra layer isn't on each of its frames.
+_TRIED = ("look", "bigger", "differs", "dolby_vision", "hdr10plus")
+
+
+def _remember(
+    conn: sqlite3.Connection,
+    video_id: int,
+    encoder: Encoder,
+    choice: Choice,
+    media: Media,
+    keep: Keeping,
+    outcome: Outcome,
+    at: datetime,
+) -> None:
+    """Keeps how the copy ended with the search it was made from, when that left the video
+    alone: the tree says so, and no job makes the same copy again (tatami/search.py)."""
+    reason = outcome.left_alone
+    if reason is None or not reason.final or reason.why not in _TRIED:
+        return
+    size = None
+    if reason.why == "bigger" and outcome.after is not None:
+        size = outcome.after + _left_out(media, keep)  # as it would be with every track
+    search.keep_try(
+        conn, video_id, encoder, choice.quality, Tried(reason.why, reason.words, size), at
+    )
 
 
 def _left_alone(
@@ -236,10 +281,15 @@ def _without(
     shrinking decided again: dropping tracks can make a video worth it."""
     if not keep.left_out or found.setting is None or found.predicted is None:
         return found
+    predicted = max(found.predicted - _left_out(media, keep), 1)
+    return replace(found, predicted=predicted, left_alone=not_worth(before, predicted, least))
+
+
+def _left_out(media: Media, keep: Keeping) -> int:
+    """The bytes the tracks a copy leaves out would take in it."""
     flac = media.container in FLAC_CONTAINERS
     gone = sum(track_bytes(media, each, flac=flac) for each in keep.left_out)
-    predicted = max(found.predicted - in_copy(gone, media.container), 1)
-    return replace(found, predicted=predicted, left_alone=not_worth(before, predicted, least))
+    return in_copy(gone, media.container) if gone else 0
 
 
 def _make(
@@ -275,7 +325,7 @@ def _make(
     stat = path.stat()
     source = Source(str(path), stat.st_size, stat.st_mtime_ns)
     copy = work / f"copy.{media.container}"
-    plan = _manifest(work, source, encoder, found.setting)
+    plan = _manifest(work, source, encoder, found.setting, choice.quality)
     if plan is not None:
         plan = _as_made(work, plan, copy)
     if plan is not None and plan.checked and plan.tracks != keep.signature:
@@ -288,6 +338,7 @@ def _make(
                 path, no_room(target.anchor or str(target.parent), need), before, seconds=seconds
             )
     target_quality = TARGETS[choice.quality]
+    worth = _worth(encoder, media, choice)
     listed = 0.0  # listing the frames reads the whole file: it's part of making the copy
     if plan is None:
         began = time.monotonic()
@@ -316,7 +367,6 @@ def _make(
         if not plan.checked:
             began = time.monotonic() - listed
             listed = 0.0
-            done_before = plan.frames_done()
             plan = _pieces(
                 programs, path, media, encoder, plan, work, report=report, stop=stop, rest=rest
             )
@@ -326,11 +376,7 @@ def _make(
                 programs, path, media, encoder, plan, work, copy, found, now(), keep,
                 layered=layered, stop=stop,
             )  # fmt: skip
-            took = time.monotonic() - began
-            seconds["shrinking"] = seconds.get("shrinking", 0) + took
-            made = plan.frames - done_before
-            if made > 0 and took > 0:
-                _learn(conn, encoder, media, "shrinking", made / float(video.rate) / took, choice)
+            seconds["shrinking"] = seconds.get("shrinking", 0) + time.monotonic() - began
             began = time.monotonic()
             check = verify.verify  # and with a layer, that the copy kept it, every frame
             if layered is not None:
@@ -340,15 +386,12 @@ def _make(
                 target=target_quality, frames=plan.frames, least=choice.least,
                 work=work / "check", report=report, stop=stop, keeping=keep,
             )  # fmt: skip
-            took = time.monotonic() - began
-            seconds["checking"] = seconds.get("checking", 0) + took
-            if media.duration and took > 0:
-                _learn(
-                    conn, encoder, media, "checking", speeds.work("checking", media) / took, choice
-                )
+            seconds["checking"] = seconds.get("checking", 0) + time.monotonic() - began
             if verdict.problems:
                 _clear(work)
-                return Outcome(path, copy_differs(verdict.problems[0]), before, seconds=seconds)
+                return Outcome(
+                    path, copy_differs(verdict.problems[0]), before, seconds=seconds, work=worth
+                )
             if not verdict.look_kept:
                 # as much better as its fresh windows need, by the encoder's usual slope
                 better = (
@@ -360,7 +403,7 @@ def _make(
                     _clear(work)
                     return Outcome(
                         path, look_lost(), before, worst=verdict.worst, seconds=seconds,
-                        worst_at=verdict.worst_at,
+                        worst_at=verdict.worst_at, work=worth,
                     )  # fmt: skip
                 log.info(
                     "%s's copy fell short on fresh windows (worst %.1f): making it at %s %s",
@@ -373,8 +416,9 @@ def _make(
                 _clear(work)
                 saving = 1 - after / before
                 return Outcome(
-                    path, no_smaller(saving, choice.least), before, after, seconds=seconds
-                )
+                    path, no_smaller(saving, choice.least), before, after, seconds=seconds,
+                    work=worth,
+                )  # fmt: skip
             plan = replace(
                 plan, checked=True, mean=verdict.mean, worst=verdict.worst,
                 worst_at=verdict.worst_at, tracks=keep.signature,
@@ -385,6 +429,16 @@ def _make(
     began = time.monotonic()
     report(Progress("swapping", 0, 1))
     after = copy.stat().st_size
+    # The copy is of the original as it was read. One changed since (a tagger rewrote it, or
+    # another was put in its place) stays as it is now, and one that's gone isn't brought back.
+    try:
+        as_it_is = path.stat()
+    except FileNotFoundError:
+        _clear(work)
+        return Outcome(path, gone(), before, seconds=seconds, work=worth)
+    if (as_it_is.st_size, as_it_is.st_mtime_ns) != (source.size, source.modified):
+        _clear(work)
+        return Outcome(path, changed(), before, seconds=seconds, work=worth)
     try:
         if choice.folder is None:
             done = swap.replace(
@@ -400,7 +454,7 @@ def _make(
     _clear(work)
     return Outcome(
         path, None, before, after, plan.setting, mean, worst, done, seconds, plan.worst_at,
-        left_out(keep),
+        left_out(keep), worth,
     )  # fmt: skip
 
 
@@ -451,7 +505,8 @@ def _pieces(
 
         try:
             ran = run_decoding(programs, command, f"Making piece {piece.number + 1}",
-                               CARD_DECODING, progress=told, stop=stop)  # fmt: skip
+                               decoding(1, video.width, video.height, video.codec),
+                               progress=told, stop=stop)  # fmt: skip
         except Stopped, FfmpegError:
             part.unlink(missing_ok=True)
             raise
@@ -529,8 +584,11 @@ def _again(work: Path, plan: Manifest, setting: float) -> Manifest:
     return again
 
 
-def _manifest(work: Path, source: Source, encoder: Encoder, setting: float) -> Manifest | None:
-    """The work folder's manifest when it's for this original as it is, made this way."""
+def _manifest(
+    work: Path, source: Source, encoder: Encoder, setting: float, quality: Quality
+) -> Manifest | None:
+    """The work folder's manifest when it's for this original as it is, made this way and for
+    this look."""
     try:
         data: object = json.loads((work / MANIFEST).read_text(encoding="utf-8"))
     except OSError, ValueError:
@@ -540,7 +598,7 @@ def _manifest(work: Path, source: Source, encoder: Encoder, setting: float) -> M
     found = manifests.from_json(cast("Json", data))
     if found is None:
         return None
-    if found.source != source or found.encoder != encoder.name:
+    if found.source != source or found.encoder != encoder.name or found.quality != quality:
         return None
     if found.setting != setting and not found.retried:
         return None
@@ -588,19 +646,37 @@ def _target(path: Path, choice: Choice) -> Path:
     return choice.folder / (choice.inside or PurePath(path.name))
 
 
+def _kind(encoder: Encoder, media: Media, choice: Choice, step: Step) -> speeds.Kind | None:
+    video = media.video
+    if video is None:
+        return None
+    return speeds.kind_of(
+        encoder.name, choice.format, video.width, video.height, float(video.rate),
+        video.hdr != "none", step,
+    )  # fmt: skip
+
+
+def _worth(encoder: Encoder, media: Media, choice: Choice) -> tuple[tuple[speeds.Kind, float], ...]:
+    """What one copy of this video is worth in shrinking and in checking (`Outcome.work`)."""
+    found: list[tuple[speeds.Kind, float]] = []
+    for step in ("shrinking", "checking"):
+        kind = _kind(encoder, media, choice, step)
+        amount = speeds.work(step, media)
+        if kind is not None and amount > 0:
+            found.append((kind, amount))
+    return tuple(found)
+
+
 def _learn(
     conn: sqlite3.Connection,
     encoder: Encoder,
     media: Media,
-    step: Literal["measuring", "shrinking", "checking"],
+    step: Literal["measuring"],
     measured: float,
     choice: Choice,
 ) -> None:
-    video = media.video
-    if video is None or measured <= 0:
-        return
-    kind = speeds.kind_of(
-        encoder.name, choice.format, video.width, video.height, float(video.rate),
-        video.hdr != "none", step,
-    )  # fmt: skip
-    learn(conn, kind, measured)
+    """A search's speed, blended into this PC's: the samples it made and scored over the time
+    it took. (Shrinking and checking are learnt by the worker, from `Outcome.work`.)"""
+    kind = _kind(encoder, media, choice, step)
+    if kind is not None and measured > 0:
+        learn(conn, kind, measured)

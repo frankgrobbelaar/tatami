@@ -1,6 +1,8 @@
 """Jobs: making one, the Jobs screen (the job now with its bar, time left and nights, what's next
 and what's done), the actions on a job, a finished video's card with its frames and putting it
-back, and forgetting old records (docs/stack/jobs.md)."""
+back, and forgetting old records (docs/stack/jobs.md). A job with videos the reader has yet to
+read says how many (`reading`) and no finish, nor do the jobs behind it: their time isn't known
+till they're read."""
 
 import json
 import secrets
@@ -13,14 +15,15 @@ from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
-from tatami import jobs, library, probe
-from tatami.api.common import ApiModel, Database, Paths, Toolbox, Working
+from tatami import jobs, probe
+from tatami.api.common import ApiModel, Database, Paths, Reading, Toolbox, Working
 from tatami.core import moved, timeline
 from tatami.core.facts import label
 from tatami.core.keeping import left_out_from_json
 from tatami.core.languages import name_of
 from tatami.core.layers import layers_of
 from tatami.core.progress import STEPS, Step
+from tatami.core.ticks import key
 from tatami.ffmpeg import FfmpegError, Programs, run_checked
 from tatami.swap import SwapError
 
@@ -53,6 +56,9 @@ class JobSummary(ApiModel):
     when: When
     state: JobState
     videos: int
+    # Its waiting videos the reader has yet to read: their time isn't in `work` till they are,
+    # so there's no `finish` meanwhile, for it or the jobs behind it.
+    reading: int
     done: int
     left_alone: int
     failed: int
@@ -217,9 +223,11 @@ class Forgotten(ApiModel):
 
 @router.post("/jobs")
 def make_job(body: Making, conn: Database, worker: Working) -> JobSummary:
-    if not library.Snapshot(conn).ticked():
-        raise HTTPException(status.HTTP_409_CONFLICT, "Tick the videos to shrink first.")
-    job_id = worker.add(conn, body.when)
+    """A job of the ticked videos that aren't waiting in one already."""
+    try:
+        job_id = worker.add(conn, body.when)
+    except jobs.JobError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
     return _view(conn, worker).summary(job_id)
 
 
@@ -268,6 +276,17 @@ def get_job(job_id: int, conn: Database, worker: Working) -> JobFiles:
             )
         )
     return JobFiles(**summary.model_dump(), files=files)
+
+
+@router.post("/jobs/look", status_code=status.HTTP_204_NO_CONTENT)
+def look(conn: Database, reader: Reading) -> None:
+    """Jobs is on screen: while jobs are in line, their folders are read again once the last
+    reading is a minute old, so what was added, moved or taken away shows in them. With none in
+    line nothing is read: no drive is woken for it."""
+    if conn.execute(
+        "SELECT 1 FROM jobs WHERE state IN ('waiting', 'running', 'paused') LIMIT 1"
+    ).fetchone():
+        reader.stale()
 
 
 @router.post("/jobs/clear")
@@ -437,16 +456,31 @@ class _View:
         self.files: dict[int, list[sqlite3.Row]] = defaultdict(list)
         for row in conn.execute("SELECT * FROM job_files ORDER BY job_id, position, id"):
             self.files[row["job_id"]].append(row)
+        unread = {
+            key(row["path"])
+            for row in conn.execute(
+                "SELECT path FROM files WHERE facts IS NULL AND problem IS NULL"
+            )
+        }
         self.left: dict[int, float] = {}
         self.finish: dict[int, datetime | None] = {}
+        self.reading: dict[int, int] = {}
         cursor: datetime | None = self.now_at
         for row in self.jobs:
             if row["state"] not in jobs.UNFINISHED:
                 continue
             left = self._left(row["id"])
             self.left[row["id"]] = left
-            if row["state"] == "paused" or cursor is None:
-                cursor = None
+            reading = sum(
+                1
+                for each in self.files[row["id"]]
+                if each["state"] == "waiting"
+                and each["started_at"] is None
+                and key(each["path"]) in unread
+            )
+            self.reading[row["id"]] = reading
+            if row["state"] == "paused" or reading or cursor is None:
+                cursor = None  # no finish for it, nor for the jobs behind it
                 self.finish[row["id"]] = None
                 continue
             cursor = timeline.lay(left, cursor, row["starts"], self.hours)
@@ -494,6 +528,7 @@ class _View:
         left = self.left.get(job_id, 0.0)
         unfinished = row["state"] in jobs.UNFINISHED
         finish = self.finish.get(job_id)
+        reading = self.reading.get(job_id, 0)
         folder = kept.get("folder")
         return JobSummary(
             id=row["id"],
@@ -504,6 +539,7 @@ class _View:
             when="tonight" if row["starts"] == "tonight" else "now",
             state=row["state"],
             videos=len(rows),
+            reading=reading,
             done=sum(1 for each in rows if each["state"] == "done"),
             left_alone=sum(1 for each in rows if each["state"] == "left"),
             failed=sum(1 for each in rows if each["state"] == "failed"),
@@ -512,7 +548,9 @@ class _View:
             work=sum(each.work for each in works),
             work_left=left if unfinished else 0.0,
             finish=finish.isoformat() if unfinished and finish is not None else None,
-            give_or_take=timeline.give_or_take(left, self.guess(job_id)) if unfinished else None,
+            give_or_take=timeline.give_or_take(left, self.guess(job_id))
+            if unfinished and not reading
+            else None,
             created_at=row["created_at"],
             started_at=row["started_at"],
             ended_at=row["ended_at"],
@@ -558,6 +596,14 @@ class _View:
             available = moved.job_seconds(began, self.now_at, starts, self.hours)
             stopped = max(available - worked - paused, 0.0)
         left = [work for work, each in zip(works, rows, strict=True) if each["state"] == "left"]
+        # Videos added to its folders since it began (tatami/following.py): more to do.
+        joined = [
+            work
+            for work, each in zip(works, rows, strict=True)
+            if began is not None
+            and (added := jobs.moment(each["added_at"])) is not None
+            and added > began
+        ]
         return moved.why(
             moved.Moved(
                 paused=paused,
@@ -566,6 +612,8 @@ class _View:
                 slower=moved.slower(works, timeline.correction(works)),
                 skipped=moved.skipped(left),
                 left_alone=len(left),
+                added=sum(work.work for work in joined),
+                joined=len(joined),
                 work=sum(work.work for work in works),
             )
         )
@@ -677,6 +725,14 @@ class _View:
 
 def _view(conn: sqlite3.Connection, worker: jobs.Jobs) -> _View:
     return _View(conn, worker)
+
+
+def line_ends(conn: sqlite3.Connection, worker: jobs.Jobs) -> tuple[bool, datetime | None]:
+    """Whether jobs are in line, and when the last of them will be done: where a job started
+    behind them begins. None when that can't be said (one is paused, or still being read)."""
+    view = _view(conn, worker)
+    line = [row["id"] for row in view.jobs if row["state"] in jobs.UNFINISHED]
+    return bool(line), view.finish.get(line[-1]) if line else None
 
 
 def _after(rows: list[sqlite3.Row], *, over: bool = False) -> int | None:

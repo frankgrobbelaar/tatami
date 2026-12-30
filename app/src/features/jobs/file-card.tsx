@@ -289,7 +289,7 @@ function Details({ card, replace }: { card: Card; replace: boolean }) {
     { passed: card.checks.nameAndDates, words: "Same name and dates" },
     ...(card.layers ? [{ passed: true, words: `${card.layers} kept on every frame` }] : []),
   ];
-  const same = card.worst >= 93;
+  const same = Math.round(card.worst) >= 93; // by the figure shown beside it
   return (
     <div className="grid gap-7 px-5.5 py-4.5 standard:grid-cols-2">
       <div className="flex flex-col gap-1">
@@ -356,5 +356,6 @@ function KeptWords({ card, job, wentBack }: { card: Card; job: JobSummary; wentB
     );
   }
   if (job.to === "folder") return "The original stays where it was: this is its smaller copy.";
+  if (job.originals === "keep") return "The original was kept 7 days, then deleted.";
   return "The original was deleted once this copy passed every check.";
 }

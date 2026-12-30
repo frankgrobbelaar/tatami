@@ -241,6 +241,36 @@ Everything decided so far. Don't ask again; change only with the owner.
   running, which stops at once (one piece lost at most, as a pause loses it) and waits first in
   Next, carrying on where it stopped; a job for tonight runs now when asked to. Jobs says what Run
   now did, with Swap back, while the line stands so.
+- How videos are picked up (the owner, 2026-12-30: "We need to improve how files are picked up in
+  this app. For example I added new files to a folder, and a job was in queue, but sees the videos
+  if we view the videos list but the esitmations are all wrong"; then, away for the night: "i want
+  you you to fix this, and also check ikf there are anyt other bugs or problems with the app. You
+  can commit, pusjh amnd release as you need". Decided for the owner, as below; built in 0.5.0):
+  - A job in line follows its folders till each video's turn. A video found since under a folder
+    ticked whole joins it; one that's gone (moved, renamed, deleted) or turned out not worth
+    shrinking leaves it; one not read when the job was made gets its sizes and times once it is,
+    and till then the job says it's reading them in place of a time that would be wrong. A folder
+    part ticked keeps exactly what was ticked, as before.
+  - A video waits in one job at a time. Shrink's plan counts only the ticked videos no job holds,
+    and Start tonight's finish comes behind the jobs in line.
+  - A video moved or renamed is the same video (same size and modified time, the old path gone):
+    what was read and measured of it comes along.
+  - How a shrink ended is remembered with its search. A copy that came out no smaller stands
+    (decided again with the least saving as it is); what a check refused, its look too, stands
+    only for the Tatami that tried, as a newer one may check better.
+  - Chapters that aren't in the order they play: the video is left alone up front, with why,
+    rather than have its chapters put in order (a copy would lose one, and re-ordering would
+    change what the owner has).
+  - Times are learnt from all the time a video took, once for each step (every stretch, and a
+    copy made again after its check), and averaged as time, not speed: the owner's own jobs had
+    been reckoned at about three quarters of what they took.
+  - The graphics card decodes only H.264, HEVC, VP9 and AV1, and the check always reads the
+    original on the processor: the owner's card read MPEG-4 with B-frames wrongly in places with
+    no error, and a check reading it the same way passed such a copy
+    ([docs/stack/shrinking.md](docs/stack/shrinking.md), "Graphics card or processor").
+  - An original that changed while its copy was made is left as it is now, and the copy goes.
+  - The clear-out waits for a drive that isn't connected: an original kept 7 days is deleted on
+    the first day its drive is there, and can be put back till then.
 - Kura's care carries over: a copy is checked (its length, every stream, a full decode, VMAF)
   before it takes an original's place; the room on a drive is checked first; a file keeps its name,
   extension and dates (so media server apps keep their watched marks and nothing shows as new); a
@@ -424,6 +454,35 @@ Everything decided so far. Don't ask again; change only with the owner.
 5. Tatami 0.4.0 (the owner, 2026-12-25): Jobs' Next across the page and Done under it, jobs moved
    in line by their handles, Run now in place of the job running with Swap back, and a cancelled
    job's sizes as they came out (Decisions › Next and Done). Released 2026-12-25.
+6. Tatami 0.5.0 (the owner, 2026-12-30, away for the night): how videos are picked up
+   (Decisions › How videos are picked up): jobs in line following their folders, a video in one
+   job at a time, moved and renamed videos known, how a shrink ended remembered; and what a
+   review of the whole app found: times learnt from all the time a video took, the card's
+   decoding of old formats, an original changed while its copy was made, the clear-out and
+   drives that aren't connected, Put back with a file held open, dragging jobs in the window,
+   and the smaller faults in CHANGELOG.md. What the review found that's still open is listed
+   under it.
+
+**Still open from that review** (each seen in the code or measured, none built yet):
+- A copy's tracks: an MKV with a cover picture is refused after the whole shrink ("The copy has
+  2 pictures, not one."); so is an MP4 or M4V whose subtitle track isn't enabled, an MP4 named
+  `.mkv`, and MP4 chapters with no length or that overlap. A trial mux of every carried track
+  before any encoding would turn each into a reason given up front.
+- Transport streams fail the look check after two full encodes (the windows' seeking in a TS).
+- Only these languages: a copy is refused when a track left out was the file's longest
+  (`checks._duration` doesn't take what's kept).
+- A swap that fails comes out as Windows' own words and leaves the checked copy and its work
+  folder behind; a "Save to a new folder" target that's already there isn't seen up front;
+  nothing sweeps `.tatami-work` folders left by videos that were moved away.
+- A video that doesn't start on a keyframe gets past the frame-count guard; a `#` in a path when
+  the work folder sits beside the video.
+- The check doesn't notice hidden MKV chapters or IETF language tags lost in a copy.
+- After a restore from backup, originals quarantined since the backup are never cleared out (the
+  restored records don't know of them).
+- The nights' rows after the PC's clock changes its offset (a time zone, daylight saving); Run
+  now on a job for tonight says "Stopped for 39 h".
+- The shell's commands that wait on Windows are synchronous (a slow one holds the window); the
+  window may open off-screen on a small display (`preventOverflow`, unverified).
 
 Build each screen to its board in [docs/design/](docs/design/), with its empty, error and recovery
 states.

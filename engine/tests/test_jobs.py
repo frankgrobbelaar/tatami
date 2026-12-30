@@ -5,154 +5,30 @@ room. tests/media/test_jobs_e2e.py shrinks for real."""
 import json
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator
-from datetime import datetime, timedelta
+import time
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
-from tatami import hardware, jobs, library
+from tatami import jobs, library, speeds
 from tatami.config import DataPaths
-from tatami.core import timeline
-from tatami.core.decide import fetching, in_use, look_lost, no_room
-from tatami.core.encode import Encoder
-from tatami.core.facts import Facts, facts_to_json
-from tatami.core.hardware import GIB, Card, Checked, Tried
-from tatami.core.progress import Progress, Step
-from tatami.ffmpeg import Programs, Stopped
-from tatami.hardware import Facts as PcFacts
+from tatami.core import moved, timeline
+from tatami.core.progress import Step
+from tatami.core.speeds import kind_of
+from tatami.ffmpeg import Programs
 from tatami.places import Places
-from tatami.shrink import Choice, Outcome, ShrinkError
-
-NVIDIA = Card("NVIDIA GeForce GTX 1660 SUPER", "nvidia", 6 * GIB, False, "617.42")
-DAY = datetime(2026, 12, 22, 14, 0).astimezone()
-CHECKED = Checked(
-    DAY.isoformat(),
-    (Tried("hevc_nvenc", True, None, True, 333.0), Tried("libsvtav1", True, None, True, 64.0)),
-    decode_fps=494.0,
-    vmaf_fps=135.0,
+from tests.working import (
+    DAY,
+    MB,
+    Clock,
+    Stand,
+    a_job_of,
+    found_again,
+    job_state,
+    line,
+    states,
 )
-MB = 1_000_000
-
-
-class Clock:
-    def __init__(self, moment: datetime) -> None:
-        self.moment = moment
-
-    def __call__(self) -> datetime:
-        return self.moment
-
-
-class Stand:
-    """Stands in for shrink.shrink: reports its steps, stops when asked, and does as `plan`
-    says for each video (by name): "done", "hold" (open elsewhere), "room", "tools" (its extra
-    layer's tool not here yet), "wait" (till
-    stopped), "lost" (left alone after its check, as its look fell short), "fail" (an error
-    while shrinking) or "retry" (made again after its check, then waiting till stopped)."""
-
-    def __init__(self) -> None:
-        self.plan: dict[str, list[str]] = {}
-        self.order: list[str] = []
-        self.started = threading.Event()
-
-    def __call__(
-        self,
-        conn: sqlite3.Connection,
-        programs: Programs,
-        path: Path,
-        choice: Choice,
-        encoder: Encoder,
-        *,
-        report: Callable[[Progress], None],
-        stop: Callable[[], bool],
-        **_: object,
-    ) -> Outcome:
-        del conn, programs, choice, encoder
-        self.order.append(path.name)
-        what = self.plan.get(path.name, ["done"])
-        action = what.pop(0) if len(what) > 1 else what[0]
-        before = path.stat().st_size
-        report(Progress("measuring", 10, 100))
-        if action == "wait":
-            self.started.set()
-            while not stop():
-                threading.Event().wait(0.01)
-            raise Stopped
-        if action == "hold":
-            return Outcome(path, in_use(), before)
-        if action == "room":
-            return Outcome(path, no_room("D:", 5 * MB), before)
-        if action == "tools":
-            return Outcome(path, fetching("dovi_tool"), before)
-        report(Progress("shrinking", 50, 100, 9.1, 1, 2))
-        if action == "fail":
-            raise ShrinkError("ffmpeg stopped halfway.")
-        report(Progress("checking", 100, 100))
-        if action == "lost":
-            took: dict[Step, float] = {"measuring": 1.0, "shrinking": 8.0, "checking": 2.0}
-            return Outcome(path, look_lost(), before, worst=88.0, seconds=took)
-        if action == "retry":
-            report(Progress("shrinking", 10, 100, 9.1, 1, 2))  # one notch better
-            self.started.set()
-            while not stop():
-                threading.Event().wait(0.01)
-            raise Stopped
-        return Outcome(
-            path, None, before, before // 4, 26.0, 96.0, 93.0, None,
-            {"measuring": 1.0, "shrinking": 4.0, "checking": 1.0}, 12.5,
-        )  # fmt: skip
-
-
-@pytest.fixture
-def videos(tmp_path: Path, conn: sqlite3.Connection) -> Path:
-    """Three made-up videos under a source, read and ticked."""
-    folder = tmp_path / "Videos"
-    (folder / "Holidays").mkdir(parents=True)
-    for name, size in (("Concert 2018.mkv", 8), ("Holidays/Beach.mkv", 4), ("Garden.mp4", 2)):
-        (folder / name).write_bytes(b"\0" * size * MB)
-    hardware.keep(conn, PcFacts((NVIDIA,), "Intel Core i5-9600K", 6, 24 * GIB), CHECKED)
-    library.add_sources(conn, [str(folder)], DAY)
-    library.index(conn, str(folder), DAY)
-    facts = Facts("H.264 · 1080p", "h264", 1920, 1080, 25.0, "none", 600.0, False,
-                  {"hevc": None, "av1": None})  # fmt: skip
-    with conn:
-        conn.execute("UPDATE files SET facts = ?", (json.dumps(facts_to_json(facts)),))
-    library.tick_all(conn)
-    return folder
-
-
-@pytest.fixture
-def stand() -> Stand:
-    return Stand()
-
-
-@pytest.fixture
-def worker(
-    paths: DataPaths, stand: Stand, tmp_path: Path
-) -> Iterator[tuple[jobs.Jobs, Clock, list[str]]]:
-    clock = Clock(DAY)
-    told: list[str] = []
-    found = jobs.Jobs(
-        paths,
-        lambda: Programs(("ffmpeg",), ("ffprobe",)),
-        now=clock,
-        notify=lambda title, body, link=None: told.append(f"{title}: {body}"),
-        shrinker=stand,
-        places=Places(root_of=lambda _: tmp_path),  # never a real drive's top
-    )
-    yield found, clock, told
-    found.stop()
-
-
-def states(conn: sqlite3.Connection) -> dict[str, str]:
-    return {
-        Path(row["path"]).name: row["state"]
-        for row in conn.execute("SELECT path, state FROM job_files ORDER BY position")
-    }
-
-
-def job_state(conn: sqlite3.Connection, job_id: int) -> str:
-    return conn.execute("SELECT state FROM jobs WHERE id = ?", (job_id,)).fetchone()["state"]
 
 
 def test_a_job_shrinks_every_ticked_video_and_says_so(
@@ -194,12 +70,14 @@ def test_a_video_left_alone_after_its_check_keeps_what_its_steps_took(
     assert took == {"measuring": 1.0, "shrinking": 8.0, "checking": 2.0}  # the time counts
 
 
-def test_a_video_that_failed_keeps_what_its_steps_took_so_far(
+def test_a_video_that_failed_keeps_what_its_finished_steps_took(
     conn: sqlite3.Connection,
     videos: Path,
     worker: tuple[jobs.Jobs, Clock, list[str]],
     stand: Stand,
 ):
+    """The step it failed in wasn't done: its few seconds aren't set against the step's whole
+    estimate, or the job would seem to go faster than measured and its time left fall short."""
     del videos
     found, _clock, _told = worker
     stand.plan["Garden.mp4"] = ["fail"]
@@ -207,13 +85,13 @@ def test_a_video_that_failed_keeps_what_its_steps_took_so_far(
     found.start()
     assert found.wait(10)
 
-    row = conn.execute(
-        "SELECT state, steps FROM job_files WHERE path LIKE '%Garden.mp4'"
-    ).fetchone()
+    row = conn.execute("SELECT * FROM job_files WHERE path LIKE '%Garden.mp4'").fetchone()
     steps = json.loads(row["steps"])
     assert row["state"] == "failed"
     assert steps["measuring"]["took"] is not None
-    assert steps["shrinking"]["took"] is not None  # the step it failed in, up to then
+    assert steps["shrinking"].get("took") is None  # the step it failed in
+    work = jobs.file_work(row, None)
+    assert moved.skipped([work]) == steps["shrinking"]["estimate"] + steps["checking"]["estimate"]
     assert steps["checking"].get("took") is None
 
 
@@ -423,36 +301,28 @@ def test_a_job_put_ahead_goes_first(
     worker: tuple[jobs.Jobs, Clock, list[str]],
     stand: Stand,
 ):
-    del videos
     found, _clock, _told = worker
-    later = found.add(conn, "tonight")
-    first = found.add(conn, "now")
+    later = a_job_of(found, conn, videos, "tonight", "Concert 2018.mkv")
+    first = a_job_of(found, conn, videos, "now", "Garden.mp4", "Holidays/Beach.mkv")
     found.start()
     assert found.wait(10)
 
     assert job_state(conn, first) == "done"
     assert job_state(conn, later) == "waiting"  # its night hasn't come
-    assert len(stand.order) == 3
-
-
-def line(conn: sqlite3.Connection) -> list[int]:
-    """The jobs not yet over, in the order they'll run."""
-    return [
-        int(row["id"])
-        for row in conn.execute(
-            "SELECT id FROM jobs WHERE state IN ('waiting', 'running', 'paused') "
-            "ORDER BY position, id"
-        )
-    ]
+    assert stand.order == ["Garden.mp4", "Beach.mkv"]
 
 
 def test_a_waiting_job_moves_to_another_place_in_line(
     conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
 ):
-    del videos
     found, _clock, _told = worker
-    first = found.add(conn, "now")
-    second, third, fourth = (found.add(conn, "tonight") for _ in range(3))
+    (videos / "Hike.mkv").write_bytes(b"\0" * MB)
+    found_again(conn, videos)
+    first = a_job_of(found, conn, videos, "now", "Concert 2018.mkv")
+    second, third, fourth = (
+        a_job_of(found, conn, videos, "tonight", name)
+        for name in ("Garden.mp4", "Holidays/Beach.mkv", "Hike.mkv")
+    )
 
     found.move(conn, fourth, 0)  # next after the job now
     assert line(conn) == [first, fourth, second, third]
@@ -470,11 +340,10 @@ def test_run_now_puts_a_waiting_job_in_place_of_the_one_running(
     worker: tuple[jobs.Jobs, Clock, list[str]],
     stand: Stand,
 ):
-    del videos
     found, _clock, _told = worker
     stand.plan["Concert 2018.mkv"] = ["wait", "done"]
-    running = found.add(conn, "now")
-    waiting = found.add(conn, "tonight")
+    running = a_job_of(found, conn, videos, "now", "Concert 2018.mkv", "Garden.mp4")
+    waiting = a_job_of(found, conn, videos, "tonight", "Holidays/Beach.mkv")
     found.start()
     assert stand.started.wait(10)
 
@@ -485,8 +354,8 @@ def test_run_now_puts_a_waiting_job_in_place_of_the_one_running(
     assert job_state(conn, running) == "done"  # then the one it stood in for carried on
     starts = conn.execute("SELECT starts FROM jobs WHERE id = ?", (waiting,)).fetchone()[0]
     assert starts == "now"
-    assert stand.order[0] == "Concert 2018.mkv"  # stopped at once, then the other job's three
-    assert len(stand.order) == 7
+    # stopped at once, then the other job's video, then its own again
+    assert stand.order == ["Concert 2018.mkv", "Beach.mkv", "Concert 2018.mkv", "Garden.mp4"]
     tried = conn.execute(
         "SELECT attempts FROM job_files WHERE job_id = ? AND path LIKE '%Concert 2018.mkv'",
         (running,),
@@ -497,10 +366,9 @@ def test_run_now_puts_a_waiting_job_in_place_of_the_one_running(
 def test_run_now_resumes_a_paused_job_and_the_job_now_waits_next(
     conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
 ):
-    del videos
     found, _clock, _told = worker
-    now = found.add(conn, "now")
-    later = found.add(conn, "tonight")
+    now = a_job_of(found, conn, videos, "now", "Concert 2018.mkv")
+    later = a_job_of(found, conn, videos, "tonight", "Garden.mp4")
     found.pause(conn, later)
 
     found.run_now(conn, later)
@@ -516,10 +384,11 @@ def test_run_now_resumes_a_paused_job_and_the_job_now_waits_next(
 def test_swapping_back_puts_the_line_and_each_jobs_hours_as_they_were(
     conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
 ):
-    del videos
     found, _clock, _told = worker
-    first = found.add(conn, "tonight")  # waiting for its night
-    second, third = found.add(conn, "tonight"), found.add(conn, "tonight")
+    first, second, third = (  # the first waiting for its night
+        a_job_of(found, conn, videos, "tonight", name)
+        for name in ("Concert 2018.mkv", "Garden.mp4", "Holidays/Beach.mkv")
+    )
 
     found.run_now(conn, third)
     assert line(conn) == [third, first, second]
@@ -537,10 +406,11 @@ def test_swapping_back_puts_the_line_and_each_jobs_hours_as_they_were(
 def test_a_swap_is_forgotten_once_the_line_changes_otherwise(
     conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
 ):
-    del videos
     found, _clock, _told = worker
-    first = found.add(conn, "tonight")
-    second, third = found.add(conn, "tonight"), found.add(conn, "tonight")
+    first, second, third = (
+        a_job_of(found, conn, videos, "tonight", name)
+        for name in ("Concert 2018.mkv", "Garden.mp4", "Holidays/Beach.mkv")
+    )
     found.run_now(conn, third)
 
     found.move(conn, second, 0)  # the job swapped out isn't next any more
@@ -661,13 +531,8 @@ def test_run_again_takes_only_what_is_not_shrunk(
     found.start()
     assert found.wait(10)
     (videos / "Holidays" / "Hike.mkv").write_bytes(b"\0" * MB)  # added since
-    library.index(conn, str(videos), DAY)
-    facts = Facts("H.264 · 1080p", "h264", 1920, 1080, 25.0, "none", 60.0, False,
-                  {"hevc": None, "av1": None})  # fmt: skip
+    found_again(conn, videos)
     with conn:
-        conn.execute(
-            "UPDATE files SET facts = ? WHERE facts IS NULL", (json.dumps(facts_to_json(facts)),)
-        )
         # The stand-in made no swap: say these were shrunk, as a real shrink's swap would.
         for row in conn.execute("SELECT path, bytes_after FROM job_files").fetchall():
             conn.execute(
@@ -681,3 +546,84 @@ def test_run_again_takes_only_what_is_not_shrunk(
     assert new is not None
     rows = conn.execute("SELECT path FROM job_files WHERE job_id = ?", (new,)).fetchall()
     assert [Path(row["path"]).name for row in rows] == ["Hike.mkv"]
+
+
+def _speed(conn: sqlite3.Connection, step: Step) -> float | None:
+    """This PC's speed for a step of the fixtures' videos, as kept; None before one is."""
+    kept = speeds.kept(conn).get(kind_of("hevc_nvenc", "hevc", 1920, 1080, 25.0, False, step).key)
+    return kept.value if kept is not None else None
+
+
+def test_a_finished_video_teaches_this_pcs_speed_for_each_step(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    found, _clock, _told = worker
+    stand.work = {"shrinking": 400.0, "checking": 500.0}  # one copy of it, made and checked
+    a_job_of(found, conn, videos, "now", "Garden.mp4")
+    found.start()
+    assert found.wait(10)
+
+    # The stand-in's video took 4 seconds to shrink and 1 to check.
+    assert (_speed(conn, "shrinking"), _speed(conn, "checking")) == (100.0, 500.0)
+
+
+def test_a_video_left_alone_after_its_check_teaches_its_speed_too(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    """Its copy was made twice and checked twice before it was left alone: all of that time
+    for one copy's work, which is what the next video like it may take."""
+    found, _clock, _told = worker
+    stand.work = {"shrinking": 400.0, "checking": 500.0}
+    stand.plan["Garden.mp4"] = ["lost"]
+    a_job_of(found, conn, videos, "now", "Garden.mp4")
+    found.start()
+    assert found.wait(10)
+
+    assert (_speed(conn, "shrinking"), _speed(conn, "checking")) == (50.0, 250.0)
+
+
+def test_a_video_carried_on_after_a_stop_teaches_its_speed_by_every_stretch(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    found, _clock, _told = worker
+    stand.work = {"shrinking": 400.0, "checking": 500.0}
+    stand.plan["Garden.mp4"] = ["retry", "done"]  # stopped while shrinking, then carried on
+    job_id = a_job_of(found, conn, videos, "now", "Garden.mp4")
+    found.start()
+    assert stand.started.wait(10)
+    time.sleep(0.05)
+    found.pause(conn, job_id)
+    assert found.wait(10)
+    assert _speed(conn, "shrinking") is None  # nothing's learnt from a part of a video
+
+    found.resume(conn, job_id)
+    assert found.wait(10)
+
+    learnt = _speed(conn, "shrinking")
+    assert learnt is not None
+    assert learnt < 400.0 / 4.0  # the stretch before the stop counts with the last one's 4 s
+
+
+def test_a_video_that_fails_teaches_nothing(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    found, _clock, _told = worker
+    stand.work = {"shrinking": 400.0, "checking": 500.0}
+    stand.plan["Garden.mp4"] = ["fail"]
+    a_job_of(found, conn, videos, "now", "Garden.mp4")
+    found.start()
+    assert found.wait(10)
+
+    assert _speed(conn, "shrinking") is None

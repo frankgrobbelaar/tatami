@@ -1,13 +1,17 @@
 """The daily clear-out: an original kept in quarantine is deleted once its days are up (7,
 `DAYS_KEPT`). Only files the journal put in a quarantine's day folder are ever deleted here,
-whatever the records say: a path outside one is left alone. Folders it empties go too.
+whatever the records say: a path outside one is left alone. Folders it empties go too. An
+original on a drive that isn't connected waits for it: it's deleted on the first day the drive
+is there.
 """
 
 import logging
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from tatami import library
 from tatami.core.choices import DAYS_KEPT
 from tatami.places import QUARANTINE
 from tatami.system import writable
@@ -15,9 +19,16 @@ from tatami.system import writable
 log = logging.getLogger(__name__)
 
 
-def clear_out(conn: sqlite3.Connection, now: datetime, days: int = DAYS_KEPT) -> int:
+def clear_out(
+    conn: sqlite3.Connection,
+    now: datetime,
+    days: int = DAYS_KEPT,
+    *,
+    connected: Callable[[str], bool] = library.connected,
+) -> int:
     """Deletes the originals kept `days` days since their copies took their places; how many it
-    deleted."""
+    deleted. `connected` says whether a path's drive is there now."""
+    _still_there(conn)
     rows = conn.execute(
         "SELECT id, quarantine, done_at FROM swaps "
         "WHERE kind = 'replace' AND state = 'done' AND keep = 'week' AND done_at IS NOT NULL"
@@ -34,6 +45,8 @@ def clear_out(conn: sqlite3.Connection, now: datetime, days: int = DAYS_KEPT) ->
         if path is None or not in_quarantine(path):
             log.warning("Swap %s's original isn't in a quarantine, so it's left alone", row["id"])
             continue
+        if not connected(str(path)):
+            continue  # its drive isn't connected: on the first day it is
         try:
             if path.exists():
                 writable(path).unlink()
@@ -50,6 +63,28 @@ def clear_out(conn: sqlite3.Connection, now: datetime, days: int = DAYS_KEPT) ->
     if cleared:
         log.info("Cleared out %s originals whose days were up", cleared)
     return cleared
+
+
+def _still_there(conn: sqlite3.Connection) -> None:
+    """Originals written off as cleared that are still in their quarantine are kept ones again,
+    for the clear-out to delete: up to 0.4.0 an original whose drive wasn't connected on its day
+    was marked cleared, and stayed on the drive for good."""
+    rows = conn.execute(
+        "SELECT id, quarantine FROM swaps WHERE kind = 'replace' AND state = 'cleared' "
+        "AND keep = 'week' AND quarantine IS NOT NULL"
+    ).fetchall()
+    found = [
+        row["id"]
+        for row in rows
+        if in_quarantine(Path(row["quarantine"])) and Path(row["quarantine"]).is_file()
+    ]
+    with conn:
+        for swap_id in found:
+            conn.execute(
+                "UPDATE swaps SET state = 'done', cleared_at = NULL WHERE id = ?", (swap_id,)
+            )
+    if found:
+        log.info("%s originals marked cleared are still kept: clearing them out", len(found))
 
 
 def in_quarantine(path: Path) -> bool:

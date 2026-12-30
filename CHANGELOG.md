@@ -8,6 +8,78 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+### Added
+- A job waiting in line follows its folders. Videos added to a folder you ticked whole join the
+  job, and Jobs counts them in its time and its finish (and says the finish moved because of
+  them). Videos moved, renamed or deleted since leave it, and so do videos that turned out not
+  worth shrinking once Tatami had read or measured them. Tatami looks as it reads your folders,
+  before each video, and every minute while Jobs is open. A folder you ticked only partly keeps
+  exactly what you ticked.
+- A video you move or rename is known as the same video: Tatami doesn't read or measure it again,
+  and what it learnt of it comes along.
+- Tatami remembers how a shrink ended. A video whose copy came out no smaller, lost its look or
+  was refused by a check is left alone straight away the next time, with the reason on Shrink,
+  where it's no longer ticked, in place of hours spent finding the same thing out again. A copy
+  that came out no smaller is decided again if you change the least saving, and a newer Tatami
+  tries again what a check refused.
+
+### Changed
+- A video waits in one job at a time. Shrink's numbers count only the ticked videos that aren't
+  waiting in a job already and say how many are, and a job of videos that all wait in one isn't
+  started, with why.
+- While some of a job's videos are still being read, Jobs says "reading 12 of them" in place of a
+  time and a finish that would be wrong, and shows them once they're read. Shrink does the same
+  for the ticked videos.
+- Shrink's finish for Start tonight comes after the jobs already in line.
+- A job in Next that runs nights only says the night it starts when the job before it ends by day
+  ("starts today at 23:00"), and every start is said as near as the finish above it.
+- Windows notifications show whenever Tatami's window isn't the one you're working in, not only
+  when it's hidden or minimized: a job done behind other windows no longer passes unsaid.
+
+### Fixed
+- A job started while its folder was still being read showed no time for the videos not read yet,
+  so its time left and its finish were far too short until each video's turn came.
+- Times came out short, at about three quarters of what shrinking and checking took. Tatami learnt
+  a video's speed from each pass over it, so a copy made twice taught two fast speeds and never
+  the time it cost, and one slow video hardly counted. It learns from all the time each video
+  took now. The speeds already learnt right themselves over the next videos.
+- On an NVIDIA card, old MPEG-4 videos (Xvid and DivX's kind) could be shrunk with some frames
+  wrong: the graphics card read those frames wrongly without saying so, and the check, reading
+  the original the same way, passed the copy. The processor reads these formats now (and every
+  format but H.264, HEVC, VP9 and AV1), and the check always reads the original on the processor.
+- A video that changed while its copy was being made (saved again, or still being written) was
+  replaced by a copy of what it had been. It's left as it is now, with why.
+- A video whose chapters aren't in the order they play was shrunk whole and then refused by the
+  check. It's left alone before any work, with why.
+- An original kept 7 days whose drive wasn't connected when its days were up was marked as cleared
+  out though it was still on the drive: it was never deleted and couldn't be put back. Tatami
+  waits for the drive now, and sets right the ones it marked so.
+- Put back, with the copy or its original open in another program, could stop part way with
+  Windows' own error. It's refused first in plain words with nothing moved; if Windows stops a
+  move anyway, the copy goes back where it was; and one cut short whose drive isn't connected
+  waits for the drive and no longer stops Tatami's engine from starting.
+- A new graphics driver, or another card turned on beside the one that does the work, threw away
+  this PC's measured speeds. They're kept unless the card that does the work changes.
+- Dragging a job by its handle did nothing in Tatami's window (the arrow keys and the menu
+  worked). It moves the job now.
+- A job's list of videos stood still while the job ran, and a job that had just started could
+  show "Starting" at 0% for ten seconds. Both keep up now.
+- Swap back pressed twice said there was nothing to swap back, and went on saying so.
+- A video's card said "Close to the original" beside a worst moment shown as 93, and said an
+  original kept 7 days and since deleted was "deleted once this copy passed every check".
+- A job moved in line could show the order you asked for after the line had changed under it.
+- After "Restart and update", Tatami stayed hidden in the tray when Windows had started it at
+  sign-in. It opens its window.
+- Tatami checks for an update each day while it waits in the tray too.
+- The folder and file pickers stay in front of Tatami's window, and can't be opened twice.
+- Restoring a backup, or importing an export, made by a newer Tatami is refused in plain words
+  before anything is touched. A stray file in the backups folder no longer hides the backups, and
+  a backup that can't be started says why.
+- Closing Tatami stops the job before anything else, so the video being worked on is given back
+  in time and keeps its finished pieces.
+- A video that failed part way counted the step it failed in as done, which pulled the time left
+  off.
+
 ## 0.4.0 - 2026-12-25
 
 ### Added

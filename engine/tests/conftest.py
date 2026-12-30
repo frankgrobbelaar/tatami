@@ -1,5 +1,6 @@
 """Shared test setup: every test gets its own empty data folder, and sees no development copy
-of a tool."""
+of a tool. The tests of jobs share a few made-up videos, a stand-in for the shrink and a worker
+on a clock of its own (tests/working.py)."""
 
 import os
 import sqlite3
@@ -10,9 +11,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tatami import db
+from tatami import db, hardware, jobs, library
 from tatami.api import create_app
 from tatami.config import DataPaths
+from tatami.core.hardware import GIB
+from tatami.ffmpeg import Programs
+from tatami.hardware import Facts as PcFacts
+from tatami.places import Places
+from tests.working import CHECKED, DAY, FOUND, MB, NVIDIA, Clock, Stand, read
 
 TOKEN = "test-token"
 
@@ -45,3 +51,41 @@ def conn(paths: DataPaths) -> Iterator[sqlite3.Connection]:
     with closing(db.connect(paths.database)) as connection:
         db.migrate(connection)
         yield connection
+
+
+@pytest.fixture
+def videos(tmp_path: Path, conn: sqlite3.Connection) -> Path:
+    """Three made-up videos under a source, read and ticked."""
+    folder = tmp_path / "Videos"
+    (folder / "Holidays").mkdir(parents=True)
+    for name, size in (("Concert 2018.mkv", 8), ("Holidays/Beach.mkv", 4), ("Garden.mp4", 2)):
+        (folder / name).write_bytes(b"\0" * size * MB)
+    hardware.keep(conn, PcFacts((NVIDIA,), "Intel Core i5-9600K", 6, 24 * GIB), CHECKED)
+    library.add_sources(conn, [str(folder)], DAY)
+    library.index(conn, str(folder), lambda: FOUND)
+    read(conn)
+    library.tick_all(conn)
+    return folder
+
+
+@pytest.fixture
+def stand() -> Stand:
+    return Stand()
+
+
+@pytest.fixture
+def worker(
+    paths: DataPaths, stand: Stand, tmp_path: Path
+) -> Iterator[tuple[jobs.Jobs, Clock, list[str]]]:
+    clock = Clock(DAY)
+    told: list[str] = []
+    found = jobs.Jobs(
+        paths,
+        lambda: Programs(("ffmpeg",), ("ffprobe",)),
+        now=clock,
+        notify=lambda title, body, link=None: told.append(f"{title}: {body}"),
+        shrinker=stand,
+        places=Places(root_of=lambda _: tmp_path),  # never a real drive's top
+    )
+    yield found, clock, told
+    found.stop()

@@ -39,8 +39,9 @@ _CODECS = {
 HDR10_WORDS = "This PC's encoder can't keep its HDR10 details, so a copy would lose them."
 SHRUNK_WORDS = "Already shrunk by Tatami."
 # Which facts a video's are: those an older Tatami worked out are worked out again (2: Dolby
-# Vision and HDR10+ carried over, and whether the picture is PQ).
-VERSION = 2
+# Vision and HDR10+ carried over, and whether the picture is PQ; 3: chapters out of the order
+# they play left alone).
+VERSION = 3
 
 
 @dataclass(frozen=True)

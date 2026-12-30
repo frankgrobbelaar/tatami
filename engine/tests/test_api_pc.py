@@ -2,17 +2,20 @@
 
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
 
-from tatami import hardware, speeds
+from tatami import db, hardware, pc_check, speeds
 from tatami.api import create_app
 from tatami.config import DataPaths
 from tatami.core.hardware import GIB, Card, Checked, Tried
 from tatami.core.progress import Step
 from tatami.core.speeds import kind_of
+from tatami.ffmpeg import Programs
 from tatami.hardware import Facts
 from tatami.pc_check import PcCheck
 from tests.conftest import TOKEN
@@ -141,3 +144,79 @@ def test_testing_without_ffmpeg_answers_with_the_pc_as_it_is(pc_client: TestClie
 
     assert response.status_code == 200
     assert response.json()["testing"] is False
+
+
+def _checked_again(
+    paths: DataPaths, monkeypatch: pytest.MonkeyPatch, now_has: Facts
+) -> tuple[Checked, list[bool]]:
+    """This PC looked at again as the engine starts, with `now_has` what Windows says: the check
+    kept afterwards, and whether each check run was timed. ffmpeg is stood in for: it finds
+    what CHECKED found, timed or not as asked."""
+    timed: list[bool] = []
+
+    def check(
+        _programs: Programs, _card: Card | None, _now: datetime, *, timing: bool, **_: object
+    ) -> Checked:
+        timed.append(timing)
+        if timing:
+            return CHECKED
+        tried = tuple(replace(each, fps=None) for each in CHECKED.tried)
+        return Checked(NOW.isoformat(), tried)
+
+    monkeypatch.setattr(pc_check, "check", check)
+    programs = Programs(("ffmpeg",), ("ffprobe",))
+    pc = PcCheck(paths, lambda: programs, now=lambda: NOW, looking=lambda: now_has)
+    pc.refresh()
+    pc.wait(10)
+    with closing(db.connect(paths.database)) as conn:
+        _facts, checked = hardware.stored(conn)
+    assert checked is not None
+    return checked, timed
+
+
+def test_a_new_graphics_driver_keeps_the_tests_timings_and_the_speeds_learnt(
+    paths: DataPaths, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    hardware.keep(conn, FACTS, CHECKED)
+    kind = kind_of("hevc_nvenc", "hevc", 1920, 1080, 24.0, False, "shrinking")
+    speeds.learn(conn, kind, 9.0)
+    updated = replace(FACTS, cards=(replace(NVIDIA, driver="621.47"),))
+
+    checked, timed = _checked_again(paths, monkeypatch, updated)
+
+    assert timed == [False]  # checked again, as a driver can change what works; not timed
+    tried = checked.get("hevc_nvenc")
+    assert tried is not None
+    assert tried.fps == 333.0
+    assert (checked.decode_fps, checked.vmaf_fps) == (494.0, 135.0)
+    assert checked.timed_at == CHECKED.timed_at
+    assert speeds.kept(conn)[kind.key].value == 9.0
+
+
+def test_the_processors_graphics_turned_on_keeps_what_this_pc_learnt(
+    paths: DataPaths, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """Tatami works on the same card as before, so its timings and speeds still hold."""
+    hardware.keep(conn, FACTS, CHECKED)
+    kind = kind_of("hevc_nvenc", "hevc", 1920, 1080, 24.0, False, "shrinking")
+    speeds.learn(conn, kind, 9.0)
+    built_in = Card("Intel UHD Graphics 630", "intel", None, True, "31.0.101.2135")
+
+    checked, timed = _checked_again(paths, monkeypatch, replace(FACTS, cards=(built_in, NVIDIA)))
+
+    assert timed == [False]
+    assert (checked.decode_fps, checked.vmaf_fps) == (494.0, 135.0)
+    assert speeds.kept(conn)[kind.key].value == 9.0
+
+
+def test_another_graphics_card_is_timed_afresh_and_forgets_the_last_ones_speeds(
+    paths: DataPaths, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    hardware.keep(conn, FACTS, CHECKED)
+    speeds.learn(conn, kind_of("hevc_nvenc", "hevc", 1920, 1080, 24.0, False, "shrinking"), 9.0)
+    newer = Card("NVIDIA GeForce RTX 5070", "nvidia", 12 * GIB, False, "621.47")
+
+    _checked, timed = _checked_again(paths, monkeypatch, replace(FACTS, cards=(newer,)))
+
+    assert timed == [True]
+    assert speeds.kept(conn) == {}

@@ -22,7 +22,7 @@ from tatami.places import QUARANTINE, WORK, Places
 from tatami.shrink import Choice
 from tatami.system import HIDDEN, Times, attributes, file_times, set_file_times
 from tests.media.clips import Clips
-from tests.media.helpers import ANY_SAVING, NOW, on_drive, shrunk
+from tests.media.helpers import ANY_SAVING, NOW, frame_scores, on_drive, shrunk
 
 pytestmark = pytest.mark.slow
 
@@ -151,3 +151,80 @@ def test_the_original_is_deleted_once_the_copy_is_checked_when_chosen(
     assert outcome.swap.quarantine is not None
     assert not outcome.swap.quarantine.exists()
     assert probe.read(programs, video).tatami is not None
+
+
+@pytest.mark.parametrize("clip", ["holiday", "concert"])
+def test_a_copy_has_the_originals_frames_as_the_processor_reads_them(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    encoder: Encoder,
+    clips: Clips,
+    drive: Path,
+    places: Places,
+    tmp_path: Path,
+    clip: str,
+):
+    """These clips are MPEG-4 with B-frames, which the owner's graphics card reads wrongly
+    (moving parts drawn where the frame before had them, in 14 frames of 180): a copy made from
+    the card's reading, and checked against it, passed with those frames in it."""
+    original = getattr(clips, clip)()
+    video = on_drive(original, drive)
+
+    outcome = shrunk(conn, programs, video, encoder, places)
+
+    assert outcome.done, outcome.left_alone
+    scores = frame_scores(programs, original, video, tmp_path / "scores")
+    wrong = [number for number, score in enumerate(scores) if score < 70]
+    assert not wrong, f"frames {wrong} aren't the original's: {[round(scores[n]) for n in wrong]}"
+
+
+@pytest.mark.parametrize("keep", ["week", "delete"])
+def test_an_original_changed_while_its_copy_was_made_stays_as_it_is_now(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    encoder: Encoder,
+    clips: Clips,
+    drive: Path,
+    places: Places,
+    keep: swap.Keep,
+):
+    """A tagger rewrites it, or a better one is put in its place under the same name, while the
+    hours of a shrink go by: the copy is of what it was, so it never takes its place."""
+    video = on_drive(clips.holiday(), drive)
+    newer = b"what the owner put there meanwhile " * 4000
+
+    def report(progress: Progress) -> None:
+        if progress.step == "swapping" and progress.done == 0:
+            video.write_bytes(newer)  # just as the checked copy is about to go in
+
+    choice = Choice(keep=keep, least=ANY_SAVING)
+    outcome = shrunk(conn, programs, video, encoder, places, choice=choice, report=report)
+
+    assert outcome.left_alone is not None
+    assert outcome.left_alone.why == "changed"
+    assert video.read_bytes() == newer
+    assert conn.execute("SELECT COUNT(*) FROM swaps").fetchone()[0] == 0
+    assert not (drive / QUARANTINE).exists()
+    assert not list((drive / WORK).rglob("copy.*"))  # the copy of what it was is gone
+
+
+def test_an_original_gone_while_its_copy_was_made_is_left_alone_as_gone(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    encoder: Encoder,
+    clips: Clips,
+    drive: Path,
+    places: Places,
+):
+    video = on_drive(clips.holiday(), drive)
+
+    def report(progress: Progress) -> None:
+        if progress.step == "swapping" and progress.done == 0:
+            video.unlink()
+
+    outcome = shrunk(conn, programs, video, encoder, places, report=report)
+
+    assert outcome.left_alone is not None
+    assert outcome.left_alone.why == "gone"
+    assert not video.exists()  # the copy doesn't take the name of a video the owner removed
+    assert not list((drive / WORK).rglob("copy.*"))

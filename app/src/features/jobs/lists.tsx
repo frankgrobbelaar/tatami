@@ -17,7 +17,7 @@ import { Tag } from "@/components/tag";
 import { Button } from "@/components/ui/button";
 import { MenuItem, MenuSeparator, RowMenu } from "@/components/ui/menu";
 import { type JobSummary, type Jobs, useJobAction, useNightHours } from "@/lib/engine";
-import { about, bytes, dayHeading, finishAbout } from "@/lib/figures";
+import { about, bytes, dayAt, dayHeading, finishAbout, nightAfter } from "@/lib/figures";
 import { cn } from "@/lib/utils";
 import { JobTitle, videos } from "./words";
 
@@ -55,10 +55,13 @@ function useOrder(next: JobSummary[]) {
   const act = useJobAction();
   const [draft, setDraft] = useState<number[] | null>(null);
   const kept = next.map((job) => job.id);
-  const caughtUp = draft !== null && draft.join() === kept.join();
+  // The draft stands only while a move is on its way: once it has settled (the engine asked
+  // again too), the engine's order is the order, whatever was asked for. The line may have
+  // changed as the move was sent, and a draft that never matched would overrule it for good.
+  const settled = !act.isPending;
   useEffect(() => {
-    if (caughtUp) setDraft(null);
-  }, [caughtUp]);
+    if (settled) setDraft(null);
+  }, [settled]);
   const order = (draft ?? kept).filter((id) => kept.includes(id));
   for (const id of kept) if (!order.includes(id)) order.push(id);
   function move(id: number, to: number) {
@@ -135,15 +138,25 @@ function NextList(props: {
   const running = props.jobs.now !== null;
   const from = dragging === null ? -1 : jobs.findIndex((job) => job.id === dragging);
 
+  /** When a job waiting starts: as what's ahead of it ends, said as near as that finish is
+   * (the same figure as the row above shows); or, for one that runs nights only behind a job
+   * done by day, as the night starts. */
   function starts(job: JobSummary, at: number): string {
-    if (at > 0) {
-      const before = jobs[at - 1]?.finish;
-      return before
-        ? `starts ${finishAbout(before, null, now, "short")}`
-        : "starts as the one before ends";
+    const ahead = at > 0 ? jobs[at - 1] : props.jobs.now;
+    if (!ahead) {
+      return job.when === "tonight"
+        ? `starts tonight at ${hours.nightStart}`
+        : "starts in a moment";
     }
-    if (running) return "starts as this one ends";
-    return job.when === "tonight" ? `starts tonight at ${hours.nightStart}` : "starts in a moment";
+    const night =
+      job.when === "tonight" && ahead.finish
+        ? nightAfter(new Date(ahead.finish), hours.nightStart, hours.nightEnd)
+        : null;
+    if (night) return `starts ${dayAt(night.toISOString(), now, "short")}`;
+    if (at === 0) return "starts as this one ends";
+    return ahead.finish
+      ? `starts ${finishAbout(ahead.finish, ahead.giveOrTake, now, "short")}`
+      : "starts as the one before ends";
   }
 
   function keyed(event: KeyboardEvent<HTMLButtonElement>, job: JobSummary, at: number) {
@@ -331,14 +344,27 @@ function WaitingMark({ job }: { job: JobSummary }) {
 }
 
 /** What a job waiting comes to, up to when it starts: how many videos and how long, or, once
- * begun, how far it got and what's left; and whether it runs nights only. */
+ * begun, how far it got and what's left; and whether it runs nights only. While Tatami is still
+ * reading some of its videos it says how many, in place of a time it doesn't know yet; and a job
+ * whose videos all left it (moved, deleted, or shrunk already) says there's nothing left. */
 function WaitingWords({ job }: { job: JobSummary }) {
   const mode = job.when === "tonight" ? "nights only" : "straight through";
+  const reading = job.reading > 0 && (
+    <>
+      reading <span className="font-mono">{job.reading}</span> of them
+    </>
+  );
+  if (job.videos === 0) return <>Nothing left to shrink · {mode} · </>;
   if (job.startedAt === null) {
     return (
       <>
-        <span className="font-mono">{job.videos}</span> {job.videos === 1 ? "video" : "videos"} ·
-        about <span className="font-mono">{about(job.work)}</span> of work · {mode} ·{" "}
+        <span className="font-mono">{job.videos}</span> {job.videos === 1 ? "video" : "videos"} ·{" "}
+        {reading || (
+          <>
+            about <span className="font-mono">{about(job.work)}</span> of work
+          </>
+        )}{" "}
+        · {mode} ·{" "}
       </>
     );
   }
@@ -346,22 +372,30 @@ function WaitingWords({ job }: { job: JobSummary }) {
     <>
       {job.state === "paused" && "Paused · "}
       <span className="font-mono">{job.done}</span> of{" "}
-      <span className="font-mono">{job.videos}</span> done · about{" "}
-      <span className="font-mono">{about(job.workLeft)}</span> left · {mode} ·{" "}
+      <span className="font-mono">{job.videos}</span> done ·{" "}
+      {reading || (
+        <>
+          about <span className="font-mono">{about(job.workLeft)}</span> left
+        </>
+      )}{" "}
+      · {mode} ·{" "}
     </>
   );
 }
 
-/** What a finished job's tag says: what failed, that it was cancelled, or what it left alone. */
+/** What a finished job's tag says: what failed, that it was cancelled, or what it left alone; or
+ * that nothing was left for it (every video it took in had gone, or was shrunk already). */
 function endWords(job: JobSummary): string {
   if (job.failed > 0) return `${job.failed} didn't shrink`;
   if (job.state === "cancelled") return `cancelled · ${job.done} of ${job.videos} done`;
+  if (job.videos === 0) return "nothing left to shrink";
   return job.leftAlone > 0 ? `${job.leftAlone} left alone` : "none left alone";
 }
 
 /** What a finished job came to: its size before and after, or, cancelled before any video was
  * done, that nothing was shrunk. */
 function Sizes({ job }: { job: JobSummary }) {
+  if (job.videos === 0) return null;
   if (job.state === "cancelled" && job.done === 0) {
     return <>{bytes(job.bytesBefore)}, none shrunk</>;
   }

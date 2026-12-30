@@ -1,9 +1,11 @@
 """Shrink's and the Jobs screen's routes, as the screens call them: the sources, the tree and its
 ticks, the choices, the plan, making a job, the job now with its nights, the actions, and
-forgetting records. The worker isn't running here (tests/test_jobs.py runs it)."""
+forgetting records; and what they say while videos are still being read, or wait in a job
+already. The worker isn't running here (tests/test_jobs.py runs it)."""
 
 import json
 import sqlite3
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
@@ -12,19 +14,16 @@ from fastapi.testclient import TestClient
 
 from tatami import hardware, library
 from tatami.core import timeline
-from tatami.core.facts import Facts, facts_to_json
+from tatami.core.facts import facts_to_json
 from tatami.hardware import Facts as PcFacts
-from tests.test_jobs import CHECKED, DAY, MB, NVIDIA
+from tests.working import CHECKED, DAY, H264, HEVC, MB, NVIDIA
 
-HEVC = Facts("HEVC · 1080p", "hevc", 1920, 1080, 25.0, "none", 600.0, False,
-             {"hevc": ("small", "Already small: it's HEVC."), "av1": None})  # fmt: skip
-H264 = Facts("H.264 · 1080p", "h264", 1920, 1080, 25.0, "none", 600.0, False,
-             {"hevc": None, "av1": None})  # fmt: skip
+VIDEOS = ("Concert 2018.mkv", "Holidays/Beach.mkv", "Part 10.mkv", "Part 2.mkv")
 
 
 def read(conn: sqlite3.Connection, folder: Path) -> None:
     """What the background reader does: the videos found and their facts kept."""
-    library.index(conn, str(folder), DAY)
+    library.index(conn, str(folder), lambda: DAY)
     with conn:
         for row in conn.execute("SELECT id, path FROM files").fetchall():
             facts = HEVC if row["path"].endswith("Phone 2.mp4") else H264
@@ -34,15 +33,28 @@ def read(conn: sqlite3.Connection, folder: Path) -> None:
             )
 
 
-def a_job(client: TestClient, conn: sqlite3.Connection, folder: Path, when: str) -> int:
-    """A job made from four made-up videos, read and ticked."""
+def four_videos(client: TestClient, conn: sqlite3.Connection, folder: Path) -> None:
+    """Four made-up videos under a source, found but not read yet."""
     (folder / "Holidays").mkdir(parents=True)
-    for name in ("Concert 2018.mkv", "Holidays/Beach.mkv", "Part 10.mkv", "Part 2.mkv"):
+    for name in VIDEOS:
         (folder / name).write_bytes(b"\0" * 2 * MB)
     hardware.keep(conn, PcFacts((NVIDIA,), "Intel Core i5-9600K", 6, 24 * 2**30), CHECKED)
     client.post("/sources", json={"paths": [str(folder)]})
+
+
+def a_job(client: TestClient, conn: sqlite3.Connection, folder: Path, when: str) -> int:
+    """A job made from four made-up videos, read and ticked."""
+    four_videos(client, conn, folder)
     read(conn, folder)
     client.post("/ticks/all")
+    return int(client.post("/jobs", json={"when": when}).json()["id"])
+
+
+def a_job_of(client: TestClient, folder: Path, when: str, *names: str) -> int:
+    """A job of just these videos, ticked on their own: a video waits in one job at a time."""
+    client.post("/ticks/none")
+    for name in names:
+        client.post("/ticks", json={"path": str(folder / name), "ticked": True})
     return int(client.post("/jobs", json={"when": when}).json()["id"])
 
 
@@ -96,8 +108,12 @@ def test_a_job_for_tonight_says_how_last_nights_estimate_went(
 def test_jobs_in_line_move_and_one_runs_now_in_place_of_the_job_now(
     client: TestClient, conn: sqlite3.Connection, tmp_path: Path
 ):
-    first = a_job(client, conn, tmp_path / "Videos", "now")
-    second, third = (client.post("/jobs", json={"when": "tonight"}).json()["id"] for _ in range(2))
+    folder = tmp_path / "Videos"
+    four_videos(client, conn, folder)
+    read(conn, folder)
+    first = a_job_of(client, folder, "now", "Concert 2018.mkv", "Holidays/Beach.mkv")
+    second = a_job_of(client, folder, "tonight", "Part 2.mkv")
+    third = a_job_of(client, folder, "tonight", "Part 10.mkv")
 
     def order() -> list[int]:
         screen = client.get("/jobs").json()
@@ -188,6 +204,7 @@ def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path:
 
     plan = client.get("/plan").json()
     assert (plan["videos"], plan["bytes"], plan["after"], plan["measured"]) == (4, 8 * MB, None, 0)
+    assert (plan["reading"], plan["inJobs"]) == (0, 0)
     assert plan["guess"] is True
     assert plan["encoder"] == {
         "name": "hevc_nvenc", "label": "NVIDIA GeForce GTX 1660 SUPER", "place": "card",
@@ -212,6 +229,7 @@ def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path:
     assert screen["done"] == []
     assert (now["progress"], now["guess"], now["file"], now["lastNight"]) == (0.0, True, None, None)
     assert now["finish"] is not None
+    assert now["reading"] == 0
     assert now["workLeft"] == now["work"]
     assert now["nights"], "a job for tonight shows its nights"
     blocks = [block for night in now["nights"] for block in night["blocks"]]
@@ -236,3 +254,157 @@ def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path:
 
     gone = client.delete("/sources", params={"path": str(folder)}).json()
     assert (gone["roots"], gone["videos"], gone["ticked"]) == ([], 0, 0)
+
+
+def test_a_job_and_the_plan_say_so_while_their_videos_are_still_being_read(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    """A job made while the reader is still going has no time for the videos not read yet: it
+    says how many it's reading, and no finish, rather than a finish that's hours short."""
+    folder = tmp_path / "Videos"
+    four_videos(client, conn, folder)
+    library.index(conn, str(folder), lambda: DAY)
+    with conn:  # two of the four read so far
+        conn.execute(
+            "UPDATE files SET facts = ? WHERE path LIKE '%Part%'",
+            (json.dumps(facts_to_json(H264)),),
+        )
+    client.post("/ticks/all")
+
+    plan = client.get("/plan").json()
+    assert (plan["videos"], plan["reading"]) == (4, 2)
+    assert (plan["work"], plan["finishNow"], plan["finishTonight"], plan["giveOrTake"]) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+    job = client.post("/jobs", json={"when": "tonight"}).json()
+    assert (job["videos"], job["reading"], job["finish"], job["giveOrTake"]) == (4, 2, None, None)
+    now = client.get("/jobs").json()["now"]
+    assert (now["reading"], now["finish"]) == (2, None)
+
+    read(conn, folder)  # the reader gets through them, and tells the jobs
+    client.app.state.jobs.keep_up(conn)  # type: ignore[attr-defined]
+    now = client.get("/jobs").json()["now"]
+    assert (now["reading"], now["videos"]) == (0, 4)
+    assert now["finish"] is not None
+    files = client.get(f"/jobs/{job['id']}").json()["files"]
+    assert all(file["estimate"] for file in files)
+
+
+def test_a_job_behind_one_still_reading_has_no_finish_either(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    folder = tmp_path / "Videos"
+    four_videos(client, conn, folder)
+    library.index(conn, str(folder), lambda: DAY)
+    with conn:
+        conn.execute(
+            "UPDATE files SET facts = ? WHERE path LIKE '%Part%'",
+            (json.dumps(facts_to_json(H264)),),
+        )
+    a_job_of(client, folder, "tonight", "Concert 2018.mkv")  # not read yet
+    behind = a_job_of(client, folder, "tonight", "Part 2.mkv")
+
+    (waiting,) = client.get("/jobs").json()["next"]
+    assert (waiting["id"], waiting["reading"], waiting["finish"]) == (behind, 0, None)
+
+
+def test_videos_waiting_in_a_job_arent_started_twice(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    folder = tmp_path / "Videos"
+    four_videos(client, conn, folder)
+    read(conn, folder)
+    first = a_job_of(client, folder, "tonight", "Concert 2018.mkv", "Part 2.mkv")
+
+    client.post("/ticks/all")
+    plan = client.get("/plan").json()
+    assert (plan["videos"], plan["inJobs"], plan["bytes"]) == (2, 2, 4 * MB)  # what's left to start
+    second = client.post("/jobs", json={"when": "tonight"}).json()
+    assert second["videos"] == 2
+    names = [file["name"] for file in client.get(f"/jobs/{second['id']}").json()["files"]]
+    assert names == ["Beach.mkv", "Part 10.mkv"]
+
+    plan = client.get("/plan").json()
+    assert (plan["videos"], plan["inJobs"]) == (0, 4)
+    again = client.post("/jobs", json={"when": "now"})
+    assert again.status_code == 409
+    assert again.json()["detail"] == "Every ticked video is waiting in a job already."
+
+    client.post(f"/jobs/{first}/cancel")  # its videos are free again
+    assert client.get("/plan").json()["videos"] == 2
+
+
+def test_the_job_now_says_videos_were_added_when_that_moved_its_finish(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    folder = tmp_path / "Videos"
+    job_id = a_job(client, conn, folder, "now")
+    began = datetime.now().astimezone() - timedelta(minutes=1)
+    with conn:
+        conn.execute(
+            "UPDATE jobs SET state = 'running', started_at = ?, created_at = ? WHERE id = ?",
+            (began.isoformat(), began.isoformat(), job_id),
+        )
+    for name in ("Walk.mkv", "Hike.mkv"):  # two long ones land in its folder
+        (folder / name).write_bytes(b"\0" * 2 * MB)
+    library.index(conn, str(folder), lambda: datetime.now().astimezone())
+    long = json.dumps(facts_to_json(replace(H264, duration=3 * 3600.0)))
+    with conn:
+        conn.execute("UPDATE files SET facts = ? WHERE facts IS NULL", (long,))
+    client.app.state.jobs.keep_up(conn)  # type: ignore[attr-defined]
+
+    now = client.get("/jobs").json()["now"]
+    assert now["videos"] == 6
+    assert now["why"] == "2 videos were added, so there's more to do"
+
+
+def test_jobs_asks_for_a_look_at_the_folders_while_jobs_are_in_line(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    asked: list[bool] = []
+    client.app.state.reader.stale = lambda: asked.append(True)  # type: ignore[attr-defined]
+
+    assert client.post("/jobs/look").status_code == 204
+    assert asked == []  # nothing in line: no drive is woken for it
+
+    a_job(client, conn, tmp_path / "Videos", "tonight")
+    assert client.post("/jobs/look").status_code == 204
+    assert asked == [True]
+
+
+def test_start_tonights_finish_counts_the_jobs_already_in_line(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    """A job for tonight goes behind the jobs in line, so it's done after them: not as if it
+    had the nights to itself."""
+    folder = tmp_path / "Videos"
+    four_videos(client, conn, folder)
+    library.index(conn, str(folder), lambda: DAY)
+    long = json.dumps(facts_to_json(replace(H264, duration=6 * 3600.0)))
+    with conn:
+        conn.execute("UPDATE files SET facts = ?", (long,))
+    client.post("/ticks", json={"path": str(folder / "Part 2.mkv"), "ticked": True})
+    alone = client.get("/plan").json()
+
+    first = a_job_of(client, folder, "tonight", "Concert 2018.mkv", "Holidays/Beach.mkv")
+    client.post("/ticks/none")
+    client.post("/ticks", json={"path": str(folder / "Part 2.mkv"), "ticked": True})
+    behind = client.get("/plan").json()
+
+    line_ends = client.get("/jobs").json()["now"]["finish"]
+    assert behind["work"] == alone["work"]
+    assert datetime.fromisoformat(behind["finishTonight"]) > datetime.fromisoformat(line_ends)
+    assert datetime.fromisoformat(behind["finishTonight"]) > datetime.fromisoformat(
+        alone["finishTonight"]
+    )
+    # Start now goes ahead of them all: it's done as if alone.
+    assert abs(
+        datetime.fromisoformat(behind["finishNow"]) - datetime.fromisoformat(alone["finishNow"])
+    ) < timedelta(seconds=30)
+
+    client.post(f"/jobs/{first}/pause")  # when the line ends can't be said: nor can this
+    assert client.get("/plan").json()["finishTonight"] is None

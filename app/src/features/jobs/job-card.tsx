@@ -49,10 +49,12 @@ const STATE: Record<FileRow["state"], string> = {
   putBack: "original put back",
 };
 
-/** "312 videos · 128 done · 2 left alone · 1 didn't shrink". */
+/** "312 videos · 128 done · 2 left alone · 1 didn't shrink", and "reading 40" while Tatami has
+ * yet to read some of those waiting. */
 function counts(job: JobDetail): string {
   return [
     videos(job.videos),
+    job.reading > 0 && `reading ${job.reading}`,
     `${job.done} done`,
     job.leftAlone > 0 && `${job.leftAlone} left alone`,
     job.failed > 0 && `${job.failed} didn't shrink`,

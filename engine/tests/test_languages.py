@@ -29,7 +29,7 @@ from tatami.shrink import Choice, Outcome
 from tatami.tools import Tools
 from tatami.whisper import WhisperError
 from tests.core.reports import audio, media, subtitle, video
-from tests.test_jobs import CHECKED, DAY, MB, NVIDIA
+from tests.working import CHECKED, DAY, MB, NVIDIA
 
 PROGRAMS = Programs(("ffmpeg",), ("ffprobe",))
 
@@ -88,7 +88,7 @@ def _library(conn: sqlite3.Connection, folder: Path, facts: dict[str, Facts]) ->
         (folder / name).write_bytes(b"\0" * 100 * MB)
     hardware.keep(conn, PcFacts((NVIDIA,), "Intel Core i5-9600K", 6, 24 * 2**30), CHECKED)
     library.add_sources(conn, [str(folder)], DAY)
-    library.index(conn, str(folder), DAY)
+    library.index(conn, str(folder), lambda: DAY)
     with conn:
         for number, row in enumerate(conn.execute("SELECT id, path FROM files").fetchall()):
             conn.execute(

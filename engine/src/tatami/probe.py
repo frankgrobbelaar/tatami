@@ -5,19 +5,21 @@ when the file doesn't say whether it's interlaced; and a trial mux of a data tra
 moment's work proves its container takes back.
 
 What's read is kept with the video (the `videos` table), keyed by its path, size and modified
-time, so a file that hasn't changed is never read twice.
+time, so a file that hasn't changed is never read twice. A video that was moved or renamed takes
+its row with it (`_moved`), and with the row what was measured of it.
 """
 
 import json
 import logging
 import sqlite3
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import cast
 
 from tatami.core.fields import Json
 from tatami.core.media import Media, container_of, media_from_ffprobe
 from tatami.core.pieces import MUXERS, Frames, frames_from_packets
+from tatami.core.ticks import key
 from tatami.ffmpeg import FfmpegError, Programs, run, run_checked
 
 log = logging.getLogger(__name__)
@@ -61,6 +63,8 @@ def remembered(
         "SELECT id, probe FROM videos WHERE path = ? AND size = ? AND modified = ?",
         (str(path), stat.st_size, stat.st_mtime_ns),
     ).fetchone()
+    if row is None:
+        row = _moved(conn, path, stat.st_size, stat.st_mtime_ns)
     if row is not None:
         return int(row["id"]), media_from_ffprobe(_json(row["probe"]), container_of(path))
     found = report(programs, path)
@@ -77,6 +81,35 @@ def remembered(
         conn.execute("DELETE FROM searches WHERE video_id = ?", (video_id,))
         conn.execute("DELETE FROM named WHERE video_id = ?", (video_id,))
     return int(video_id), media_from_ffprobe(found, container_of(path))
+
+
+def _moved(conn: sqlite3.Connection, path: Path, size: int, modified: int) -> sqlite3.Row | None:
+    """The row of a video that was moved or renamed to `path`, which goes with it: a video read
+    with this size and modified time, in the same kind of file, that isn't where it was read
+    (the one read last, of several). So what was read and measured of it (its quality search,
+    the tracks named, how a copy of it ended) is kept. A file's size to the byte and its time
+    to a ten-millionth of a second don't meet by chance; one still where it was read has a copy
+    here, which is read for itself."""
+    found = next(
+        (
+            row
+            for row in conn.execute(
+                "SELECT id, path, probe FROM videos WHERE size = ? AND modified = ? "
+                "AND path != ? ORDER BY read_at DESC, id DESC",
+                (size, modified, str(path)),
+            ).fetchall()
+            if PureWindowsPath(row["path"]).suffix.casefold() == path.suffix.casefold()
+            and (key(row["path"]) == key(str(path)) or not Path(row["path"]).exists())
+        ),
+        None,
+    )
+    if found is None:
+        return None
+    with conn:
+        conn.execute("DELETE FROM videos WHERE path = ?", (str(path),))  # what was here before
+        conn.execute("UPDATE videos SET path = ? WHERE id = ?", (str(path), found["id"]))
+    log.info("%s was moved or renamed: what was read of it is kept", path.name)
+    return found
 
 
 def frames(programs: Programs, path: Path, media: Media) -> Frames:

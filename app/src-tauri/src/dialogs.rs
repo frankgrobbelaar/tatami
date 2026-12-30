@@ -1,6 +1,8 @@
-//! Windows' own dialogs. The shell opens them, so the window needs no dialog permission.
+//! Windows' own dialogs. The shell opens them, so the window needs no dialog permission. Each
+//! belongs to Tatami's window: it stays in front of it, and the window waits for its answer, so
+//! a picker never falls behind the window or opens twice.
 
-use tauri::AppHandle;
+use tauri::{AppHandle, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 /// The videos Shrink's file picker shows: every kind Tatami reads, the ones it leaves alone too
@@ -12,9 +14,17 @@ pub const VIDEOS: &[&str] = &[
 
 /// Asks for a folder with Windows' folder picker. `None` when it's cancelled.
 #[tauri::command]
-pub async fn pick_folder(app: AppHandle, title: String) -> Result<Option<String>, String> {
+pub async fn pick_folder(
+    app: AppHandle,
+    window: WebviewWindow,
+    title: String,
+) -> Result<Option<String>, String> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog().file().set_title(title).blocking_pick_folder()
+        app.dialog()
+            .file()
+            .set_parent(&window)
+            .set_title(title)
+            .blocking_pick_folder()
     })
     .await
     .map_err(|error| error.to_string())?;
@@ -26,9 +36,17 @@ pub async fn pick_folder(app: AppHandle, title: String) -> Result<Option<String>
 /// Asks for one or more folders with Windows' folder picker (Shrink's "Add folders or files").
 /// `None` when it's cancelled.
 #[tauri::command]
-pub async fn pick_folders(app: AppHandle, title: String) -> Result<Option<Vec<String>>, String> {
+pub async fn pick_folders(
+    app: AppHandle,
+    window: WebviewWindow,
+    title: String,
+) -> Result<Option<Vec<String>>, String> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog().file().set_title(title).blocking_pick_folders()
+        app.dialog()
+            .file()
+            .set_parent(&window)
+            .set_title(title)
+            .blocking_pick_folders()
     })
     .await
     .map_err(|error| error.to_string())?;
@@ -38,10 +56,15 @@ pub async fn pick_folders(app: AppHandle, title: String) -> Result<Option<Vec<St
 /// Asks for one or more videos with Windows' file picker (Shrink's "Add folders or files").
 /// `None` when it's cancelled.
 #[tauri::command]
-pub async fn pick_videos(app: AppHandle, title: String) -> Result<Option<Vec<String>>, String> {
+pub async fn pick_videos(
+    app: AppHandle,
+    window: WebviewWindow,
+    title: String,
+) -> Result<Option<Vec<String>>, String> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
+            .set_parent(&window)
             .set_title(title)
             .add_filter("Videos", VIDEOS)
             .blocking_pick_files()
@@ -53,10 +76,15 @@ pub async fn pick_videos(app: AppHandle, title: String) -> Result<Option<Vec<Str
 
 /// Asks for a Tatami export (its zip) with Windows' file picker. `None` when it's cancelled.
 #[tauri::command]
-pub async fn pick_export(app: AppHandle, title: String) -> Result<Option<String>, String> {
+pub async fn pick_export(
+    app: AppHandle,
+    window: WebviewWindow,
+    title: String,
+) -> Result<Option<String>, String> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
+            .set_parent(&window)
             .set_title(title)
             .add_filter("Tatami export", &["zip"])
             .blocking_pick_file()

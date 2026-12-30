@@ -1,5 +1,6 @@
 """The API's door: the health check, the token, this PC only, and the app's window alone."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tatami import __version__
@@ -76,3 +77,20 @@ def test_other_web_pages_may_not(client: TestClient):
 
     assert response.status_code == 400
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_stopping_tells_the_worker_first(paths: DataPaths, monkeypatch: pytest.MonkeyPatch):
+    """The app gives the engine only a few seconds to stop, and the worker has a video to give
+    back: it hears before the reader, which may be part way through a folder, is waited for."""
+    app = create_app(TOKEN, paths, work=True)
+    stopped: list[str] = []
+    for name in ("reader", "jobs", "care"):
+        part = getattr(app.state, name)
+        monkeypatch.setattr(part, "start", lambda: None)
+        monkeypatch.setattr(part, "stop", lambda name=name: stopped.append(name))
+    monkeypatch.setattr(app.state.pc, "refresh", lambda: None)
+
+    with TestClient(app, base_url="http://127.0.0.1"):
+        pass
+
+    assert stopped == ["jobs", "reader", "care"]

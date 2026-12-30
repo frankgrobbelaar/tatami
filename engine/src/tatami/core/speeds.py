@@ -13,8 +13,12 @@ the step. A step's time is its work over its speed (`seconds_for`), the work as 
 Before a kind has been measured its speed comes from the PC check, which times each encoder,
 VMAF and a decode at 1080p (tatami/core/hardware.py's `guesses`, scaled by the picture's pixels
 a second; making and decoding a smaller picture gain only the square root of the pixels it
-saves, `MAKING`). Each finished file blends its own speed in (an exponential moving average), so
-the speeds follow the PC. Pure: tatami/speeds.py keeps them in the settings.
+saves, `MAKING`). Each finished video blends its own speed in, so the speeds follow the PC. A
+video's speed for shrinking or checking is one copy's work over all the time the step took it: a
+copy made again after its check counts whole, as the next video like it may need the same. What's
+averaged is the time a unit of work takes, not the speed (`blend`), since times are what a job
+adds up: a slow video counts by the time it took. Pure: tatami/speeds.py keeps them in the
+settings.
 """
 
 from collections.abc import Mapping
@@ -98,10 +102,12 @@ def prior(fps_1080: float, width: int, height: int, rate: float, *, smaller: flo
 
 
 def blend(kept: Speed | None, measured: float) -> Speed:
-    """A kept speed with a new measurement blended in; the first replaces the guess."""
+    """A kept speed with a new measurement blended in; the first replaces the guess. The time a
+    unit of work takes is what's averaged (an exponential moving average of it), so that what a
+    job is reckoned at is the average of what its videos take."""
     if kept is None or kept.measured == 0:
         return Speed(measured, 1)
-    return Speed(kept.value * (1 - BLEND) + measured * BLEND, kept.measured + 1)
+    return Speed(1 / ((1 - BLEND) / kept.value + BLEND / measured), kept.measured + 1)
 
 
 def speeds_from(data: Json) -> dict[str, Speed]:

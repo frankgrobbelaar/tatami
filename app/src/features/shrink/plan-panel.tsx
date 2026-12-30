@@ -47,12 +47,23 @@ function Sizes({ plan }: { plan: Plan }) {
     <div className="flex flex-col gap-0.5 standard:w-75 standard:shrink-0">
       <span className="text-12.5 text-muted">Size now and after</span>
       {plan.videos === 0 ? (
-        <>
-          <p className="mt-2 font-medium text-15">Nothing ticked yet</p>
-          <p className="text-12.5 text-faint">
-            Tick folders or videos under From, and Tatami works out what they come to.
-          </p>
-        </>
+        plan.inJobs > 0 ? (
+          <>
+            <p className="mt-2 font-medium text-15">Already in a job</p>
+            <p className="text-12.5 text-faint">
+              {plan.inJobs === 1
+                ? "The ticked video is waiting in a job. Jobs shows when it'll be done."
+                : `The ${plan.inJobs} ticked videos are waiting in a job. Jobs shows when they'll be done.`}
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 font-medium text-15">Nothing ticked yet</p>
+            <p className="text-12.5 text-faint">
+              Tick folders or videos under From, and Tatami works out what they come to.
+            </p>
+          </>
+        )
       ) : (
         <>
           <p className="flex flex-wrap items-baseline gap-x-2.5 font-mono">
@@ -81,10 +92,19 @@ function Sizes({ plan }: { plan: Plan }) {
             <p className="mt-2 text-14">About {about(plan.work)} of work on this PC</p>
           )}
           <p role="status" className="text-12.5 text-faint">
-            {plan.measured === 0
-              ? "Trying short samples of the ticked videos, to see how small each can go and still look the same."
-              : howMeasured(plan)}
+            {plan.reading > 0
+              ? `Reading ${plan.reading} of the ticked videos: the time shows once they're read.`
+              : plan.measured === 0
+                ? "Trying short samples of the ticked videos, to see how small each can go and still look the same."
+                : howMeasured(plan)}
           </p>
+          {plan.inJobs > 0 && (
+            <p className="text-12.5 text-faint">
+              {plan.inJobs === 1
+                ? "1 more ticked video is waiting in a job already, so it isn't counted here."
+                : `${plan.inJobs} more ticked videos are waiting in a job already, so they aren't counted here.`}
+            </p>
+          )}
         </>
       )}
     </div>
@@ -206,7 +226,13 @@ function whatFits(plan: Plan, choices: Choices): string {
  * what would fit.
  */
 function holdUp(plan: Plan, choices: Choices): { words: string; problem: boolean } | null {
-  if (plan.videos === 0) return { words: "Tick the videos to shrink first.", problem: false };
+  if (plan.videos === 0) {
+    const words =
+      plan.inJobs > 0
+        ? "Every ticked video is waiting in a job already."
+        : "Tick the videos to shrink first.";
+    return { words, problem: false };
+  }
   if (choices.to === "folder" && !choices.folder)
     return { words: "Choose the folder the copies go to first.", problem: false };
   if (!plan.fits) return { words: whatFits(plan, choices), problem: false };

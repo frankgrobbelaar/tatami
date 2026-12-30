@@ -150,6 +150,8 @@ export const TREES: Record<string, Tree> = {
 
 export const PLAN: Plan = {
   videos: 312,
+  reading: 0,
+  inJobs: 0,
   bytes: 2.41 * TB,
   after: 0.92 * TB,
   saves: 1.49 * TB,
@@ -295,6 +297,7 @@ export const NOW: JobNow = {
   when: "tonight",
   state: "running",
   videos: 312,
+  reading: 0,
   done: 128,
   leftAlone: 0,
   failed: 0,
@@ -373,6 +376,7 @@ function summary(change: Partial<JobSummary> & Pick<JobSummary, "id" | "title">)
     when: "now",
     state: "done",
     videos: 0,
+    reading: 0,
     done: 0,
     leftAlone: 0,
     failed: 0,

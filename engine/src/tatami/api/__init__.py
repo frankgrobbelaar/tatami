@@ -101,8 +101,9 @@ def create_app(
             running.state.reader.start()  # the sources read, and the plan measured
         yield
         if work:
-            running.state.reader.stop()
+            # The worker first: it has a video to give back, and the app waits only so long.
             running.state.jobs.stop()
+            running.state.reader.stop()
             care.stop()
 
     app = FastAPI(
@@ -130,7 +131,10 @@ def create_app(
         measured."""
         return app.state.naming(stopping) or app.state.sampler(stopping)
 
-    app.state.reader = Reader(paths, programs, now=_now, sample=background)
+    # What the reader finds or reads, the jobs in line follow (tatami/following.py).
+    app.state.reader = Reader(
+        paths, programs, now=_now, sample=background, on_change=app.state.jobs.keep_up
+    )
     # The middleware added last runs first: CORS answers the webview's preflight
     # checks, then only requests addressed to this PC get through.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)

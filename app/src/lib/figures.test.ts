@@ -11,6 +11,7 @@ import {
   giveOrTake,
   hoursAndMinutes,
   moment,
+  nightAfter,
   onDay,
   span,
   videoBytes,
@@ -107,6 +108,20 @@ describe("days and the clock", () => {
     expect(finishAbout(at(23, 19, 7), 5 * 60, NOW, "short")).toBe("Wed about 19:05");
     expect(finishAbout(at(23, 4, 50), 2 * 3600, NOW)).toBe("Wednesday about 05:00");
     expect(finishAbout(at(26, 5, 8), null, NOW, "short")).toBe("Sat about 05:10");
+  });
+
+  it("says when the night starts for a job that waits for it", () => {
+    const night = (day: number, hour: number, minute: number) =>
+      nightAfter(new Date(2026, 11, day, hour, minute), "23:00", "07:00");
+    expect(night(22, 15, 0)).toEqual(new Date(2026, 11, 22, 23, 0)); // by day: tonight
+    expect(night(23, 7, 0)).toEqual(new Date(2026, 11, 23, 23, 0)); // as the night ends
+    expect(night(22, 23, 30)).toBeNull(); // at night already: it carries straight on
+    expect(night(23, 4, 10)).toBeNull();
+    expect(nightAfter(new Date(2026, 11, 22, 15, 0), "01:00", "06:00")).toEqual(
+      new Date(2026, 11, 23, 1, 0),
+    );
+    expect(nightAfter(new Date(2026, 11, 22, 15, 0), "09:00", "09:00")).toBeNull(); // all day
+    expect(dayAt(new Date(2026, 11, 23, 23, 0).toISOString(), NOW, "short")).toBe("Wed at 23:00");
   });
 
   it("says when something happened", () => {

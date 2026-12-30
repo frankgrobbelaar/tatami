@@ -97,8 +97,9 @@ def verify(
             threads=os.cpu_count() or 4, windowed=True, decode=decode,
         )  # fmt: skip
 
+    # The copy's windows on the card, where they fit; the original's on the processor always.
     run_decoding(programs, command, "Scoring the copy",
-                 decoding(2 * len(chosen), video.width, video.height),
+                 decoding(len(chosen), video.width, video.height, new_codec),
                  progress=scoring, stop=stop, cwd=work)  # fmt: skip
     scores = search.scores_from(json.loads(log_path.read_text(encoding="utf-8")))
     log_path.unlink(missing_ok=True)

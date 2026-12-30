@@ -1,0 +1,151 @@
+"""The file index and the background reader (tatami/library.py): what a look at a folder finds,
+drops and keeps, and the reader telling of what it found so the jobs in line follow."""
+
+import os
+import sqlite3
+import threading
+from collections.abc import Iterator
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from tatami import library
+from tatami.config import DataPaths
+from tests.working import DAY, FOUND, MB
+
+
+def paths_in(conn: sqlite3.Connection) -> list[str]:
+    """The names of the videos the index holds, in order."""
+    return sorted(Path(row["path"]).name for row in conn.execute("SELECT path FROM files"))
+
+
+def test_a_look_at_a_folder_counts_what_is_new_changed_and_gone(
+    conn: sqlite3.Connection, videos: Path
+):
+    assert library.index(conn, str(videos), lambda: DAY) == 0  # as it was found
+
+    (videos / "Hike.mkv").write_bytes(b"\0" * MB)  # new
+    (videos / "Garden.mp4").write_bytes(b"\0" * 3 * MB)  # changed
+    (videos / "Holidays" / "Beach.mkv").unlink()  # gone
+
+    assert library.index(conn, str(videos), lambda: DAY) == 3
+    assert paths_in(conn) == ["Concert 2018.mkv", "Garden.mp4", "Hike.mkv"]
+    unread = conn.execute("SELECT path FROM files WHERE facts IS NULL ORDER BY path").fetchall()
+    assert [Path(row["path"]).name for row in unread] == ["Garden.mp4", "Hike.mkv"]
+
+
+def test_a_new_video_is_found_at_the_moment_the_look_ends(
+    conn: sqlite3.Connection, videos: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A job made while a folder is being looked through takes in what the look finds: the
+    video's moment is the look's end, not its beginning."""
+    (videos / "Hike.mkv").write_bytes(b"\0" * MB)
+    looked_through: list[bool] = []
+    walk = library.walk
+
+    def noting(root: str, unseen: list[str] | None = None) -> Iterator[tuple[str, int, int]]:
+        yield from walk(root, unseen)
+        looked_through.append(True)
+
+    def clock() -> datetime:
+        assert looked_through  # asked only once the folder's been looked through
+        return DAY
+
+    monkeypatch.setattr(library, "walk", noting)
+    library.index(conn, str(videos), clock)
+
+    seen = conn.execute("SELECT seen_at FROM files WHERE path LIKE '%Hike.mkv'").fetchone()
+    assert seen["seen_at"] == DAY.isoformat()
+    kept = conn.execute("SELECT seen_at FROM files WHERE path LIKE '%Garden.mp4'").fetchone()
+    assert kept["seen_at"] == FOUND.isoformat()  # one known keeps the moment it was found
+
+
+def test_videos_under_a_folder_that_couldnt_be_listed_are_kept(
+    conn: sqlite3.Connection, videos: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A folder that's there but can't be listed for a moment (locked, or a share that dropped)
+    isn't an empty one: what's known under it stays."""
+    scandir = os.scandir
+    locked = str(videos / "Holidays")
+
+    def refusing(path: str):
+        if os.path.normcase(path) == os.path.normcase(locked):
+            raise PermissionError(13, "Access is denied", path)
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", refusing)
+    (videos / "Garden.mp4").unlink()
+
+    assert library.index(conn, str(videos), lambda: DAY) == 1  # only what's known to be gone
+    assert paths_in(conn) == ["Beach.mkv", "Concert 2018.mkv"]
+
+
+def test_nothing_is_dropped_when_the_drive_goes_while_its_looked_through(
+    conn: sqlite3.Connection, videos: Path, monkeypatch: pytest.MonkeyPatch
+):
+    there = iter([True, False])  # there as the look begins, gone as it ends
+
+    def connected(_path: str) -> bool:
+        return next(there)
+
+    def nothing(_root: str, _unseen: list[str] | None = None) -> Iterator[tuple[str, int, int]]:
+        return iter(())
+
+    monkeypatch.setattr(library, "connected", connected)
+    monkeypatch.setattr(library, "walk", nothing)
+
+    assert library.index(conn, str(videos), lambda: DAY) == 0
+    assert len(paths_in(conn)) == 3
+
+
+def test_a_folder_that_is_gone_takes_its_videos_with_it(conn: sqlite3.Connection, videos: Path):
+    (videos / "Holidays" / "Beach.mkv").unlink()
+    (videos / "Holidays").rmdir()
+
+    assert library.index(conn, str(videos / "Holidays"), lambda: DAY) == 1
+    assert paths_in(conn) == ["Concert 2018.mkv", "Garden.mp4"]
+
+
+def test_the_reader_tells_of_what_it_found(
+    conn: sqlite3.Connection, videos: Path, paths: DataPaths
+):
+    told = threading.Event()
+    count: list[int] = []
+
+    def on_change() -> None:
+        count.append(1)
+        told.set()
+
+    reader = library.Reader(paths, lambda: None, now=lambda: DAY + timedelta(hours=1),
+                            on_change=on_change)  # fmt: skip
+    reader.start()
+    try:
+        assert reader.wait(10)
+        assert count == []  # the sources are as they were: nothing to tell
+
+        (videos / "Hike.mkv").write_bytes(b"\0" * MB)
+        reader.ask(str(videos))
+        assert told.wait(10)
+        assert reader.wait(10)
+    finally:
+        reader.stop()
+    assert count == [1]
+    assert "Hike.mkv" in paths_in(conn)
+
+
+def test_the_reader_reads_on_when_telling_of_it_fails(
+    conn: sqlite3.Connection, videos: Path, paths: DataPaths
+):
+    def on_change() -> None:
+        raise RuntimeError("the jobs' records are busy")
+
+    reader = library.Reader(paths, lambda: None, now=lambda: DAY, on_change=on_change)
+    reader.start()
+    try:
+        (videos / "Hike.mkv").write_bytes(b"\0" * MB)
+        reader.ask(str(videos))
+        assert reader.wait(10)
+    finally:
+        reader.stop()
+    assert "Hike.mkv" in paths_in(conn)

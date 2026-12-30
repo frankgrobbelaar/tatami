@@ -82,9 +82,11 @@ Change a contract on both sides in the same commit.
 | `GET /sources`, `POST /sources`, `DELETE /sources?path=` | Shrink's From: the folders and files added, with their videos, ticks and what's left alone |
 | `GET /tree?path=` | A folder's folders and videos, each with its tick and state |
 | `POST /ticks`, `POST /ticks/all`, `POST /ticks/none`, `POST /ticks/worth` | Ticking a folder or video, All, None and Worth it |
-| `GET /plan` | The numbers under Shrink: size now and after, the work, each drive's room, the finish now or by nights |
-| `POST /jobs`, `GET /jobs`, `GET /jobs/{id}` | Making a job of the ticks, the Jobs screen (the job now with its bar, time left and nights, what's next, what's done by day), a job's videos |
+| `GET /plan` | The numbers under Shrink, of the ticked videos no job in line holds: size now and after, the work, each drive's room, the finish now or by nights (behind the jobs in line), how many are still being read and how many wait in a job already |
+| `POST /jobs`, `GET /jobs`, `GET /jobs/{id}` | Making a job of the ticks, the Jobs screen (the job now with its bar, time left and nights, what's next, what's done by day, how many of each job's videos are still being read), a job's videos |
+| `POST /jobs/look` | Looking at the folders of the jobs in line again (Jobs asks while it's open): the sources are read again, and each job follows what's found |
 | `POST /jobs/{id}/pause`, `/resume`, `/cancel`, `/again` | The actions on a job |
+| `POST /jobs/{id}/move`, `/run-now`, `POST /jobs/swap-back` | A waiting job's place in line, running it in place of the job running, and undoing that |
 | `GET /jobs/{id}/files/{fid}`, `…/frame?at=&which=`, `POST …/put-back` | A finished video's card, a moment of it before or after, and putting it back |
 | `POST /jobs/clear` | Forgetting old jobs' records (the setting `historyDays` does it daily) |
 
@@ -103,21 +105,22 @@ drive; `quarantine.py` clears out originals whose days are up. See
 
 Shrink and Jobs sit around it (`library.py` reads the sources in the background and keeps the
 ticks, `naming.py` has Whisper name sound tracks that don't say their language when that's on,
-`planning.py` measures for the plan, `jobs.py` is the worker; the pure parts are
+`planning.py` measures for the plan, `jobs.py` is the worker, `following.py` keeps the jobs in
+line up with their folders; the pure parts are
 `core/ticks.py`, `core/facts.py`, `core/keeping.py`, `core/plan.py` and `core/timeline.py`). See
 [stack/jobs.md](stack/jobs.md).
 
 | Table | Holds |
 | --- | --- |
 | `videos` | Each video read: path, size, modified time, ffprobe's report, and whether `idet` found it interlaced |
-| `searches` | Each quality search: video, encoder, quality, the encoder's options, the setting, the size predicted, the worst moment and mean, every probe |
+| `searches` | Each quality search: video, encoder, quality, the encoder's options, the setting, the size predicted, the worst moment and mean, every probe; and how making the copy from it ended when that left the video alone (`tried…`: why, its words, the size it came to, the Tatami that tried, and when) |
 | `swaps` | The journal of every copy put in place, saved elsewhere or put back: its state (moving, deleting, done, cleared, putting back, put back, failed), the paths, sizes, keep or delete, and when |
 | `sources` | Shrink's From: each folder or file added, in the order added |
 | `ticks` | The paths ticked, none under another: a video is ticked when it or a folder above it is |
 | `files` | Each video found under the sources: path, folder, size, modified time, its `videos` row, what the tree and the plan need of it (`core/facts.py`, its sound and subtitle tracks with their languages and sizes too) or why it couldn't be read |
 | `named` | The language Whisper named for each sound track that doesn't say its own (or that it couldn't tell), with how sure it was, by its `videos` row and track |
 | `jobs` | Each job: its title, now or tonight, its choices and the ticks it was made from, its state and place in line, what it waits for (and last waited for), how long it was paused, and when |
-| `job_files` | Each job's videos: state, reason, sizes, codecs, the look and where the check found its worst second, length, each step's estimate and what it took, tries, a video held open's times, each stretch of work, its swap, and what Only these languages left out of its copy |
+| `job_files` | Each job's videos: state, reason, sizes, codecs, the look and where the check found its worst second, length, each step's estimate and what it took, tries, a video held open's times, each stretch of work, its swap, what Only these languages left out of its copy, and when it joined a job already made (`added_at`) |
 
 The settings table holds the owner's choices (`/settings`), and the engine's own: `pc` (what this
 PC has and what checking it found) and `speeds` (this PC's measured speeds). Each drive a video is

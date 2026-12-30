@@ -50,6 +50,8 @@ export function NowPanel(props: {
   /** The job it was run in place of, just now. */
   swappedFrom?: JobSummary | null;
   onSwapBack?: () => void;
+  /** Swap back is on its way: it isn't asked twice. */
+  swappingBack?: boolean;
 }) {
   const { job } = props;
   const act = useJobAction();
@@ -108,7 +110,9 @@ export function NowPanel(props: {
         </div>
       </div>
 
-      {props.swappedFrom && <Swapped from={props.swappedFrom} onSwapBack={props.onSwapBack} />}
+      {props.swappedFrom && (
+        <Swapped from={props.swappedFrom} onSwapBack={props.onSwapBack} busy={props.swappingBack} />
+      )}
 
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -116,6 +120,10 @@ export function NowPanel(props: {
             {paused || !finish ? (
               paused ? (
                 "Paused"
+              ) : job.reading > 0 ? (
+                <>
+                  Reading <span className="font-medium font-mono">{job.reading}</span> of its videos
+                </>
               ) : (
                 "Working out when it'll be done"
               )
@@ -134,8 +142,16 @@ export function NowPanel(props: {
             ) : (
               "Straight through"
             )}{" "}
-            · <span className="font-mono text-fg">{span(job.workLeft)}</span> of work left
+            ·{" "}
+            {job.reading > 0 && !paused ? (
+              "when it'll be done shows once they're read"
+            ) : (
+              <>
+                <span className="font-mono text-fg">{span(job.workLeft)}</span> of work left
+              </>
+            )}
             {!paused &&
+              job.reading === 0 &&
               (job.guess ? (
                 " · a guess till the first video is done"
               ) : job.giveOrTake !== null ? (
@@ -315,7 +331,8 @@ function FileBox({ file, folder, working }: { file: FileNow; folder: boolean; wo
 }
 
 /** What Run now just did: the job running now stands in for `from`, which waits first in Next. */
-function Swapped({ from, onSwapBack }: { from: JobSummary; onSwapBack?: () => void }) {
+function Swapped(props: { from: JobSummary; onSwapBack?: () => void; busy?: boolean }) {
+  const { from, onSwapBack } = props;
   const begun = from.startedAt !== null;
   return (
     <div
@@ -333,7 +350,7 @@ function Swapped({ from, onSwapBack }: { from: JobSummary; onSwapBack?: () => vo
         </span>
       </p>
       {onSwapBack && (
-        <Button size="sm" className="shrink-0" onClick={onSwapBack}>
+        <Button size="sm" className="shrink-0" disabled={props.busy} onClick={onSwapBack}>
           Swap back
         </Button>
       )}

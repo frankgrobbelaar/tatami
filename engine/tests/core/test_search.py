@@ -247,6 +247,25 @@ def test_the_check_reads_its_windows_exactly_and_lines_frames_up_by_number():
     assert "log_path=vmaf.json" in graph
 
 
+def test_the_check_reads_the_original_on_the_processor_whatever_reads_the_copy():
+    """The check is what stands between a wrong copy and an original: what it compares the copy
+    with is the original as the processor reads it, never as a card's decoder might misread it."""
+    chosen = windows(Fraction(1440), FILM, shift=Fraction(1, 4))
+
+    command = vmaf_command(
+        ("ffmpeg",), PurePath("copy.mkv"), 0, PurePath("Concert 2018.mkv"), 0, chosen,
+        model="vmaf_v0.6.1", step=5, threads=6, windowed=True, decode=("-hwaccel", "auto"),
+    )  # fmt: skip
+
+    inputs = [place for place, word in enumerate(command) if word == "-i"]
+    read_by_card = [
+        command[place + 1]
+        for before, place in zip([0, *inputs], inputs, strict=False)
+        if "-hwaccel" in command[before:place]
+    ]
+    assert read_by_card == ["copy.mkv"] * len(chosen)
+
+
 def test_a_probe_is_scored_unturned_against_unturned_windows_and_nothing_else_is_read():
     chosen = windows(Fraction(1440), FILM)
 

@@ -99,10 +99,20 @@ def test_a_recipe_changes_when_the_options_do():
 
 
 def test_the_card_decodes_while_its_decoders_fit():
-    assert decoding(1, 3840, 2160) == CARD_DECODING  # a piece
-    assert decoding(11, 3840, 2160) == CARD_DECODING  # a probe of ten windows, scored
-    assert decoding(20, 3840, 2160) == ()  # the check's twenty: the processor
-    assert decoding(20, 1920, 1080) == CARD_DECODING
+    assert decoding(1, 3840, 2160, "hevc") == CARD_DECODING  # a piece
+    assert decoding(11, 3840, 2160, "hevc") == CARD_DECODING  # a probe of ten windows, scored
+    assert decoding(20, 3840, 2160, "hevc") == ()  # twenty of them: the processor
+    assert decoding(20, 1920, 1080, "h264") == CARD_DECODING
+
+
+def test_the_card_decodes_only_what_it_reads_as_the_processor_does():
+    """A graphics card can read MPEG-4 with B-frames wrongly, and a copy made from its reading
+    and checked against it would pass: the processor reads everything the card isn't known to
+    read right."""
+    for codec in ("h264", "hevc", "vp9", "av1"):
+        assert decoding(1, 1920, 1080, codec) == CARD_DECODING
+    for codec in ("mpeg4", "msmpeg4v3", "mpeg2video", "vc1", "wmv3", "vp8", "mjpeg", "theora"):
+        assert decoding(1, 720, 480, codec) == ()
 
 
 def test_ffmpegs_progress_blocks_become_ticks():

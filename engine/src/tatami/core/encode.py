@@ -30,6 +30,12 @@ NVENC_CEILING = ("-maxrate", "400M", "-bufsize", "800M")
 # can't: at 4K the processor's decoding is what holds the encoder back (2.5 times as slow on the
 # owner's PC, docs/stack/shrinking.md).
 CARD_DECODING = ("-hwaccel", "auto")
+# What a graphics card may decode: the formats it reads frame for frame as the processor does
+# (compared on the owner's PC, 2026-12-31). MPEG-4 with B-frames came out of the card wrong in
+# places (moving parts drawn where the frame before had them, 14 frames of 180), and a copy made
+# from that reading, checked against the same reading, passed. Everything else is read on the
+# processor, which is quick at the sizes such videos have.
+CARD_DECODES = frozenset({"h264", "hevc", "vp9", "av1"})
 _DECODER_BYTES = 20  # a decoder's memory on the card for each pixel of its picture, about
 _DECODERS_BUDGET = 2 * 1024**3  # what one command's decoders may take of the card's memory
 
@@ -142,12 +148,13 @@ def picture_options(encoder: Encoder, setting: float) -> list[str]:
             raise ValueError(f"Tatami has no encoder called {encoder.name}.")
 
 
-def decoding(inputs: int, width: int, height: int) -> tuple[str, ...]:
-    """How a command reading the original `inputs` times (a window each) decodes it: on the
-    graphics card while that many decoders of this picture fit the budget (ten windows of 4K
-    do, twenty don't), else on the processor."""
+def decoding(inputs: int, width: int, height: int, codec: str) -> tuple[str, ...]:
+    """How a command reading a video `inputs` times (a window each) decodes it: on the graphics
+    card when its format is one the card reads as the processor does (`CARD_DECODES`) and that
+    many decoders of this picture fit the budget (ten windows of 4K do, twenty don't), else on
+    the processor."""
     fits = inputs * max(width * height, 1) * _DECODER_BYTES <= _DECODERS_BUDGET
-    return CARD_DECODING if fits else ()
+    return CARD_DECODING if fits and codec in CARD_DECODES else ()
 
 
 def on_grid(encoder: Encoder, setting: float) -> float:

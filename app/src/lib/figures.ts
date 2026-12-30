@@ -154,10 +154,33 @@ export function finishAbout(
   return `${day} about ${time}`;
 }
 
-/** When something started or happened: "Monday at 23:00", "today at 18:02". */
-export function dayAt(when: string, now: Date): string {
+/** When something started or happened: "Monday at 23:00", "today at 18:02" ("Mon" short). */
+export function dayAt(when: string, now: Date, form: "long" | "short" = "long"): string {
   const at = new Date(when);
-  return `${dayName(at, now)} at ${clock(at)}`;
+  return `${dayName(at, now, form)} at ${clock(at)}`;
+}
+
+/** Minutes past midnight of a time on the clock, as Settings keeps it: "23:00". */
+function minutesOf(time: string): number {
+  const [hours = 0, minutes = 0] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+/**
+ * When a job that runs nights only starts, once what's ahead of it is done at `finish`: as the
+ * next night starts when that's by day; null when it's within the night's hours already (it
+ * carries straight on). A night that starts as it ends is the whole day, as the engine has it.
+ */
+export function nightAfter(finish: Date, nightStart: string, nightEnd: string): Date | null {
+  const start = minutesOf(nightStart);
+  const end = minutesOf(nightEnd);
+  const at = finish.getHours() * 60 + finish.getMinutes();
+  const atNight = start < end ? at >= start && at < end : at >= start || at < end;
+  if (start === end || atNight) return null;
+  const night = new Date(finish);
+  night.setHours(Math.floor(start / 60), start % 60, 0, 0);
+  if (night < finish) night.setDate(night.getDate() + 1);
+  return night;
 }
 
 /** The day something happened, in a sentence: "today", "on Sunday", "on 13 December". */

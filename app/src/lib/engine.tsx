@@ -557,8 +557,12 @@ export interface Drive {
 
 /** The numbers under Shrink: what the ticks and choices come to, as measured so far. */
 export interface Plan {
-  /** The ticked videos and their size now. */
+  /** The ticked videos a job started now would take, and their size now. */
   videos: number;
+  /** How many of them Tatami has yet to read: till it has, there's no `work` and no finish. */
+  reading: number;
+  /** The ticked videos left out of the numbers: they wait in a job already. */
+  inJobs: number;
   bytes: number;
   /** The size after, predicted: null till anything is measured. */
   after: number | null;
@@ -612,6 +616,9 @@ export interface JobSummary {
   when: "now" | "tonight";
   state: "waiting" | "running" | "paused" | "done" | "cancelled";
   videos: number;
+  /** Its waiting videos Tatami has yet to read: their time isn't in `work` till it has, so
+   * there's no `finish` meanwhile, for it or the jobs behind it. */
+  reading: number;
   done: number;
   leftAlone: number;
   failed: number;
@@ -709,16 +716,46 @@ export interface Jobs {
 }
 
 /**
- * The jobs, asked every second while one runs and every 10 seconds otherwise, minimised or in the
- * tray too: the rail's badge, the taskbar button and the tray follow them.
+ * The jobs, asked every second while one runs or is about to, every 2 seconds while a job's
+ * videos are still being read (its numbers fill in as they are), and every 10 seconds otherwise,
+ * minimised or in the tray too: the rail's badge, the taskbar button and the tray follow them.
  */
-export const useJobs = () =>
-  useEngineQuery<Jobs>(
-    "/jobs",
-    (jobs) => (jobs?.now?.state === "running" && !jobs.now.waitingFor ? 1000 : 10_000),
-    true,
-    true,
-  );
+export const useJobs = () => useEngineQuery<Jobs>("/jobs", jobsPoll, true, true);
+
+export function jobsPoll(jobs: Jobs | undefined): number {
+  const now = jobs?.now;
+  // Running, or waiting for nothing: it starts any moment (after Start now, or Run now).
+  if (now && now.state !== "paused" && !now.waitingFor) return 1000;
+  if (now && [now, ...(jobs?.next ?? [])].some((job) => job.reading > 0)) return 2000;
+  return 10_000;
+}
+
+/** How often Jobs asks the engine to look at the folders of the jobs in line again. */
+const LOOK_EVERY = 60_000;
+
+/**
+ * While Jobs is on screen, asks the engine to look at the folders of the jobs in line again, now
+ * and every minute: videos added since join the job that ticked their folder whole, and ones
+ * moved, renamed or deleted leave it. The engine reads nothing when no job is in line.
+ */
+export function useLookAtJobs() {
+  const engine = useEngine();
+  const url = engine.state === "ready" ? engine.url : null;
+  const token = engine.state === "ready" ? engine.token : null;
+  useEffect(() => {
+    if (url === null || token === null) return;
+    const look = () => {
+      if (document.visibilityState !== "visible") return;
+      // Nothing to show if it fails: the jobs are asked again anyway.
+      callEngine<void>({ state: "ready", url, token }, "/jobs/look", { method: "POST" }).catch(
+        () => undefined,
+      );
+    };
+    look();
+    const timer = window.setInterval(look, LOOK_EVERY);
+    return () => window.clearInterval(timer);
+  }, [url, token]);
+}
 /** Starts a job from the ticks and choices: `start.mutate({ path: "/jobs", body: { when } })`. */
 export const useStartJob = () => useEngineAction<JobSummary>(["/jobs", "/sources", "/plan"]);
 /** Pauses, resumes, cancels or runs a job again: `act.mutate({ path: "/jobs/7/pause" })`. */
@@ -758,13 +795,15 @@ export interface JobDetail extends JobSummary {
   files: FileRow[];
 }
 
-/** A job and its videos, asked again every couple of seconds while it runs. */
+/** A job and its videos, asked again every couple of seconds while it runs, and every 5 while
+ * it waits or is paused: its turn may come, and its videos follow their folders meanwhile. */
 export const useJob = (id: number | null) =>
-  useEngineQuery<JobDetail>(
-    `/jobs/${id}`,
-    (job) => (job?.state === "running" ? 2000 : false),
-    id !== null,
-  );
+  useEngineQuery<JobDetail>(`/jobs/${id}`, jobPoll, id !== null);
+
+export function jobPoll(job: JobDetail | undefined): number | false {
+  if (job?.state === "running") return 2000;
+  return job?.state === "waiting" || job?.state === "paused" ? 5000 : false;
+}
 
 /** A finished video's card. */
 export interface FileCard {

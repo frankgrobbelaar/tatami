@@ -3,11 +3,14 @@ with the video and shown beside it, so the owner never wonders why one was left 
 
 Some reasons are known from what the file holds (`left_alone`), some only once its quality has
 been measured (`not_worth`), and some once the copy is made and checked (shrink.py); a video in
-use or on a drive that isn't connected is tried again later, so those aren't final.
+use or on a drive that isn't connected is tried again later, so those aren't final. One that
+took all of the work to find is kept (`Tried`), and stands till something it came from changes
+(`stands`), so the same copy isn't made twice.
 """
 
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import pairwise
 from typing import Literal
 
 from tatami.core import choices
@@ -29,6 +32,7 @@ type Why = Literal[
     "data",
     "hdr10",
     "small",
+    "chapters",
     "best_fails",
     "saving",
     "look",
@@ -36,6 +40,8 @@ type Why = Literal[
     "differs",
     "in_use",
     "offline",
+    "gone",
+    "changed",
     "room",
     "fetching",
 ]
@@ -126,6 +132,13 @@ def left_alone(
         )
     if (small := already_small(media)) is not None:
         return small
+    if any(later.start < earlier.start for earlier, later in pairwise(media.chapters)):
+        # ffmpeg lists a Matroska file's chapters so when two share an ID in the file (it writes
+        # the later over the earlier), and reads a copy made from that list a chapter short.
+        return LeftAlone(
+            "chapters",
+            "Its chapters aren't in the order they play, and a copy wouldn't keep them all.",
+        )
     return None
 
 
@@ -253,6 +266,29 @@ def copy_differs(problem: str) -> LeftAlone:
     return LeftAlone("differs", f"The copy didn't match the original, so it stays: {problem}")
 
 
+@dataclass(frozen=True)
+class Tried:
+    """How making a video's copy ended when it was left alone after the work: kept with its
+    quality search (tatami/search.py), which the copy was made from."""
+
+    why: Why  # look, bigger or differs, or its layer's (dolby_vision, hdr10plus)
+    words: str
+    size: int | None = None  # bigger: the copy's bytes, had it kept every track
+
+
+def stands(
+    tried: Tried, *, size: int, left_out: int = 0, least: float = LEAST_SAVING
+) -> LeftAlone | None:
+    """A try as the reason to leave the video alone still, or None when it's worth another. A
+    copy that came out no smaller is decided again from its size, with the tracks left out now
+    (`left_out`, their bytes in a copy) and the least saving as it is now; any other stands
+    while its search does, as the same search makes the same copy."""
+    if tried.why != "bigger" or tried.size is None or size <= 0:
+        return LeftAlone(tried.why, tried.words)
+    saving = 1 - max(tried.size - left_out, 1) / size
+    return no_smaller(saving, least) if saving < least else None
+
+
 def no_room(drive: str, need: int) -> LeftAlone:
     gigabytes = need / 1e9
     return LeftAlone(
@@ -272,6 +308,19 @@ def in_use() -> LeftAlone:
 def offline() -> LeftAlone:
     return LeftAlone(
         "offline", "Its drive isn't connected. Tatami tries again when it is.", final=False
+    )
+
+
+def gone() -> LeftAlone:
+    """It isn't where it was as its turn came, while its drive is there."""
+    return LeftAlone("gone", "It isn't there any more: it was moved, renamed or deleted.")
+
+
+def changed() -> LeftAlone:
+    """It isn't as it was read (its size or its time) once its copy is checked: the copy is of
+    what it was, so it goes, and the video stays as it is now."""
+    return LeftAlone(
+        "changed", "It changed while its copy was being made, so it's left as it is now."
     )
 
 

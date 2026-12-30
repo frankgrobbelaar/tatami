@@ -23,6 +23,7 @@ export function useReadyUpdate() {
     queryFn: () => invoke<ReadyUpdate | null>("prepare_update"),
     enabled: import.meta.env.PROD,
     refetchInterval: DAY_MS,
+    refetchIntervalInBackground: true, // in the tray too, where Tatami spends its days
     refetchOnWindowFocus: false,
     staleTime: DAY_MS,
     retry: false,

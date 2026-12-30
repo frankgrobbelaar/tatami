@@ -77,7 +77,7 @@ fn main() {
         .setup(|app| {
             tray::set_up(app.handle())?;
             look::make_window(app.handle())?;
-            if !tray::started_in_tray(std::env::args()) {
+            if !tray::starts_in_tray(app.handle(), std::env::args()) {
                 tray::show(app.handle());
             }
             engine::start(app.handle().clone());

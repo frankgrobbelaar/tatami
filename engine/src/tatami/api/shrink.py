@@ -12,6 +12,7 @@ from pydantic import Field
 
 from tatami import jobs, library
 from tatami.api.common import ApiModel, Database, Reading, Sampling, Working
+from tatami.api.jobs import line_ends
 from tatami.core import plan as rules
 from tatami.core import ticks
 from tatami.core.choices import Format, Originals, Quality
@@ -110,7 +111,13 @@ class Spoken(ApiModel):
 
 
 class Plan(ApiModel):
+    """The numbers for the ticked videos a job started now would take: those waiting in a job
+    already (`in_jobs`) aren't in them. While some are still being read (`reading`) their time
+    isn't known, so there's no `work` and no finish."""
+
     videos: int
+    reading: int
+    in_jobs: int
     bytes: int
     after: int | None
     saves: int | None
@@ -242,7 +249,13 @@ def get_plan(conn: Database, sampler: Sampling, worker: Working) -> Plan:
     encoder = machine.encoder
     now = _now()
     hours = jobs.night_hours(conn)
-    work = numbers.work
+    to_start = snapshot.to_start()
+    reading = sum(1 for video in to_start if video.state == "unknown")
+    work = numbers.work if not reading else None
+    # Start tonight goes behind the jobs in line, so it begins as the last of them ends; Start
+    # now goes ahead of them all.
+    in_line, ends = line_ends(conn, worker)
+    behind = ends if in_line else now
     problem = None
     if encoder is None:
         problem = (
@@ -259,6 +272,8 @@ def get_plan(conn: Database, sampler: Sampling, worker: Working) -> Plan:
         )
     return Plan(
         videos=numbers.videos,
+        reading=reading,
+        in_jobs=len(snapshot.ticked()) - len(to_start),
         bytes=numbers.bytes,
         after=numbers.after,
         saves=numbers.saves,
@@ -285,7 +300,9 @@ def get_plan(conn: Database, sampler: Sampling, worker: Working) -> Plan:
             )
             for room in numbers.rooms
         ],
-        finish_tonight=lay(work, now, "tonight", hours).isoformat() if work else None,
+        finish_tonight=lay(work, behind, "tonight", hours).isoformat()
+        if work and behind is not None
+        else None,
         finish_now=lay(work, now, "now", hours).isoformat() if work else None,
         give_or_take=give_or_take(work, numbers.guess) if work else None,
         fits=numbers.fits and problem is None,

@@ -324,3 +324,159 @@ def test_the_clear_out_never_deletes_outside_a_quarantine(
 
     assert quarantine.clear_out(conn, NOW + timedelta(days=30)) == 0
     assert elsewhere.exists()
+
+
+def test_the_clear_out_waits_for_a_drive_that_isnt_connected(
+    conn: sqlite3.Connection, drive: Path, places: Places
+):
+    """An original whose days are up while its drive is unplugged is deleted once the drive is
+    back: it's never written off as cleared while it's still there, out of sight."""
+    original, copy = _video(drive)
+    done = swap.replace(conn, original, copy, keep="week", now=NOW, places=places)
+    assert done.quarantine is not None
+    away = drive.with_name("unplugged")
+    drive.rename(away)
+
+    cleared = quarantine.clear_out(conn, NOW + timedelta(days=8), connected=lambda _path: False)
+
+    assert cleared == 0
+    assert conn.execute("SELECT state FROM swaps").fetchone()["state"] == "done"
+    away.rename(drive)
+    assert quarantine.clear_out(conn, NOW + timedelta(days=9)) == 1
+    assert not done.quarantine.exists()
+    assert conn.execute("SELECT state FROM swaps").fetchone()["state"] == "cleared"
+
+
+def test_the_clear_out_deletes_an_original_once_written_off_while_its_drive_was_away(
+    conn: sqlite3.Connection, drive: Path, places: Places
+):
+    """Up to 0.4.0 such an original was marked cleared and stayed on its drive for good."""
+    original, copy = _video(drive)
+    done = swap.replace(conn, original, copy, keep="week", now=NOW, places=places)
+    assert done.quarantine is not None
+    conn.execute(
+        "UPDATE swaps SET state = 'cleared', cleared_at = ? WHERE id = ?",
+        ((NOW + timedelta(days=7)).isoformat(), done.id),
+    )
+    conn.commit()
+
+    assert quarantine.clear_out(conn, NOW + timedelta(days=30)) == 1
+
+    assert not done.quarantine.exists()
+    assert original.read_bytes() == COPY
+    row = conn.execute("SELECT state, cleared_at FROM swaps").fetchone()
+    assert row["state"] == "cleared"
+    assert row["cleared_at"] == (NOW + timedelta(days=30)).isoformat()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' file sharing")
+def test_put_back_waits_while_the_original_is_open_in_another_program(
+    conn: sqlite3.Connection, drive: Path, places: Places
+):
+    """The copy never steps aside for an original that can't be moved in: the video stays at
+    its path, and Put back can be asked again."""
+    original, copy = _video(drive)
+    done = swap.replace(conn, original, copy, keep="week", now=NOW, places=places)
+    assert done.quarantine is not None
+    holder = subprocess.Popen(
+        [sys.executable, "-c", _HOLD, str(done.quarantine)], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert holder.stdout is not None
+        holder.stdout.readline()
+        with pytest.raises(InUseError, match="original is open in another program"):
+            swap.put_back(conn, done.id, NOW)
+        assert original.read_bytes() == COPY
+        assert conn.execute("SELECT state FROM swaps").fetchone()["state"] == "done"
+    finally:
+        holder.kill()
+        holder.wait()
+
+    assert swap.put_back(conn, done.id, NOW).state == "put_back"
+    assert original.read_bytes() == ORIGINAL
+
+
+def test_a_put_back_that_cant_move_the_original_in_leaves_the_copy_in_its_place(
+    conn: sqlite3.Connection, drive: Path, places: Places, monkeypatch: pytest.MonkeyPatch
+):
+    original, copy = _video(drive)
+    done = swap.replace(conn, original, copy, keep="week", now=NOW, places=places)
+    assert done.quarantine is not None
+    kept = done.quarantine
+    rename = Path.rename
+
+    def held(self: Path, target: Path) -> Path:
+        if self == kept:  # opened by another program just then
+            raise PermissionError(32, "The process cannot access the file", str(self))
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", held)
+    with pytest.raises(SwapError, match="couldn't be put back"):
+        swap.put_back(conn, done.id, NOW)
+    monkeypatch.undo()
+
+    assert original.read_bytes() == COPY  # never nothing at the video's path
+    assert kept.read_bytes() == ORIGINAL
+    assert not kept.with_name(kept.name + swap.ASIDE).exists()
+    assert conn.execute("SELECT state FROM swaps").fetchone()["state"] == "done"
+    assert swap.put_back(conn, done.id, NOW).state == "put_back"  # asked again, it works
+    assert original.read_bytes() == ORIGINAL
+
+
+def test_a_put_back_cut_short_waits_for_its_drive_to_be_connected(
+    conn: sqlite3.Connection, drive: Path, places: Places
+):
+    """Found at the next start with its drive unplugged, it's neither given up nor in the
+    engine's way: it's finished at a start that finds the drive."""
+    original, copy = _video(drive)
+    done = swap.replace(conn, original, copy, keep="week", now=NOW, places=places)
+    assert done.quarantine is not None
+    original.rename(done.quarantine.with_name(done.quarantine.name + swap.ASIDE))
+    conn.execute("UPDATE swaps SET state = 'putting_back' WHERE id = ?", (done.id,))
+    conn.commit()
+    away = drive.with_name("unplugged")
+    drive.rename(away)
+
+    assert swap.recover(conn, NOW) == []
+
+    assert conn.execute("SELECT state FROM swaps").fetchone()["state"] == "putting_back"
+    away.rename(drive)
+    assert [each.state for each in swap.recover(conn, NOW)] == ["put_back"]
+    assert original.read_bytes() == ORIGINAL
+
+
+def test_a_put_back_that_cant_be_finished_doesnt_stop_the_engine_starting(
+    conn: sqlite3.Connection, drive: Path, places: Places
+):
+    original, copy = _video(drive)
+    done = swap.replace(conn, original, copy, keep="week", now=NOW, places=places)
+    assert done.quarantine is not None
+    done.quarantine.unlink()  # the kept original deleted by hand, mid put back
+    conn.execute("UPDATE swaps SET state = 'putting_back' WHERE id = ?", (done.id,))
+    conn.commit()
+
+    assert swap.recover(conn, NOW) == []
+
+    row = conn.execute("SELECT state, problem FROM swaps").fetchone()
+    assert (row["state"], row["problem"]) == ("done", "The original couldn't be put back.")
+    assert original.read_bytes() == COPY
+
+
+def test_a_put_back_windows_refuses_says_so_and_changes_nothing(
+    conn: sqlite3.Connection, drive: Path, places: Places, monkeypatch: pytest.MonkeyPatch
+):
+    original, copy = _video(drive)
+    done = swap.replace(conn, original, copy, keep="week", now=NOW, places=places)
+    assert done.quarantine is not None
+
+    def refused(_self: Path, _target: Path) -> Path:
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(Path, "rename", refused)
+    with pytest.raises(SwapError, match="couldn't be put back"):
+        swap.put_back(conn, done.id, NOW)
+    monkeypatch.undo()
+
+    assert original.read_bytes() == COPY
+    assert done.quarantine.read_bytes() == ORIGINAL
+    assert conn.execute("SELECT state FROM swaps").fetchone()["state"] == "done"

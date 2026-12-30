@@ -51,9 +51,16 @@ Each reason is a short kind for the records and the words shown (`LeftAlone`):
 - already small: HEVC or AV1 at or under 1, 2, 4, 7 or 14 Mbps for 576p, 720p, 1080p, 1440p or
   2160p (half again above 31 frames a second: 50 or 60, not a 30-a-second video that averages a
   shade over 30);
+- chapters that aren't in the order they play: ffmpeg lists a Matroska file's chapters that way
+  when two share an ID in the file, and reads a copy made from that list a chapter short, which
+  the check would refuse only after the whole shrink;
 - after measuring: even the best setting fails the target, or the copy would save less than the
   least saving (10% unless Settings says otherwise);
 - after checking: the copy differs, its look fell short twice, or it came out no smaller;
+- as its turn comes: it isn't there any more (moved, renamed or deleted, its drive connected);
+- as its copy is about to take its place: it changed while the copy was made (its size or its
+  modified time isn't as it was read), so the copy, which is of what it was, goes, and the video
+  stays as it is now; or it's gone;
 - for now: open in another program, on a drive that isn't connected, or no room on the drive for
   the work (the copy, about twice over, and 200 MB).
 
@@ -91,6 +98,15 @@ worst-moment score, the windows a check uses afresh, and the search's steps.
 - **Remembered** in `searches`, one per video, encoder and quality, with the encoder's options
   (`recipe`): a video asked again doesn't measure again, and options that change measure afresh.
   Whether it's worth shrinking is decided again each time with the least saving as it is then.
+- **What was tried is remembered too** (`searches.tried…`, `search.keep_try`): when the whole
+  shrink ended with the video left alone after its check (the copy differed, its look fell
+  short twice, it came out no smaller, its extra layer wasn't kept), that's kept with the search
+  it was made from. The tree then says so and unticks it, and a job leaves it alone at once
+  rather than spend the same hours to learn the same thing each time it's asked (Run again, or
+  a new job). A copy that came out no smaller stands whatever Tatami made it,
+  decided again with the size it came to and the least saving as it is now; what a check refused
+  stands only for the Tatami that tried, as a newer one may check better or have put right what
+  refused it. A new search (other options, the video changed) forgets it.
 
 ## Making it, in pieces
 
@@ -99,13 +115,14 @@ third of one joins the one before), so a stop, a crash or the night's end loses 
 The work folder (`<drive>\.tatami-work\<digest of the path>\`, hidden) holds the pieces and
 `manifest.json`: the original (path, size, modified time), the encoder and setting, every piece's
 frames and times, and the pieces done with their sizes. A shrink started again carries on from it
-when it's for the same original made the same way; a piece whose file is gone or another size is
-made again. Tatami deletes only its own files: its work folders, pieces and copies.
+when it's for the same original made the same way (the encoder, its setting and the quality asked
+for); a piece whose file is gone or another size is made again. Tatami deletes only its own
+files: its work folders, pieces and copies.
 
 Each piece is one ffmpeg:
 
 ```
-ffmpeg -nostdin -v error -y -copyts -noautorotate -hwaccel auto
+ffmpeg -nostdin -v error -y -copyts -noautorotate [-hwaccel auto]
        -ss <halfway from the frame before> -t <halfway past its last> -i <original>
        -map 0:<picture> -an -sn -dn -frames:v <its frames>
        -fps_mode passthrough -enc_time_base:v demux -output_ts_offset 10
@@ -113,7 +130,8 @@ ffmpeg -nostdin -v error -y -copyts -noautorotate -hwaccel auto
 ```
 
 `-copyts` and `passthrough` keep every frame's own time, `-frames:v` makes exactly the piece's
-frames, and the 10 seconds added keep a B-frame's time from going below zero. It's written to a
+frames, and the 10 seconds added keep a B-frame's time from going below zero. `-hwaccel auto` is
+there only for a picture the card may decode ("Graphics card or processor", below). It's written to a
 `.part` file and renamed once whole; a piece that comes out with another number of frames stops
 the shrink rather than lose one. A stop kills ffmpeg, deletes that `.part`, and keeps the rest.
 
@@ -180,13 +198,18 @@ Before anything moves (`verify.py`; each check in `core/checks.py`):
    the card complains, the processor decodes it again and decides), each frame at its own time
    (docs/stack/ffmpeg.md says why).
 3. VMAF scores it on fresh windows, a quarter of the way into each share of the video where the
-   search's sat halfway, so the check isn't the search marking its own work. The worst moment must
-   stay within 1 point of the target. If it doesn't, the copy is made once more, as many notches
+   search's sat halfway, so the check isn't the search marking its own work. The original's
+   windows are always read on the processor, whatever read them to make the copy: a card that
+   read a frame wrongly would read it wrongly here too, and the copy of its mistake would pass.
+   The worst moment must stay within 1 point of the target. If it doesn't, the copy is made once more, as many notches
    better as the encoder's usual slope says those windows need to come within half a point of the
    target (one at least, eight at most), and checked again; then the video is left alone. One
    notch, as it was, left 6 of the owner's 66 episodes short again (2026-12-22): they were 2 to 7
    points short, and a notch gained them 1 to 2.
 4. It's smaller by at least the least saving; otherwise the original stays ("came out no smaller").
+5. The original is looked at once more, just before anything moves: its size and modified time
+   must be as they were read when the copy was begun. A video saved over or still being written
+   meanwhile stays as it is now, and the copy goes ("It changed while its copy was being made").
 
 ## Swapping
 
@@ -205,10 +228,17 @@ when the engine next starts (`swap.recover`, before anything else):
 - **Save to a new folder**: the copy goes there with the same name and times; the original isn't
   touched.
 - **Put back**, while the original is kept: the copy steps aside (`.tatami-copy`), the original
-  returns with its own times, and the copy, Tatami's own file, is deleted.
+  returns with its own times, and the copy, Tatami's own file, is deleted. It's refused, with
+  nothing moved, while the copy or the kept original is open in another program; if Windows
+  refuses a move part way, the copy goes back where it was and the swap stays as it stood, to be
+  asked again. One cut short whose drive isn't connected waits for the drive.
 - An original open in another program isn't moved: the video waits ("open in another program").
 - The daily clear-out deletes originals 7 days after their copies took their places, and only
-  from a quarantine's day folder, whatever the records say.
+  from a quarantine's day folder, whatever the records say. An original whose drive isn't
+  connected waits for it: its swap stays as it is (and can still be put back) till the drive is
+  there, rather than be written off as cleared while the file is still on it. (Up to 0.4.0 it
+  was written off; a swap marked cleared whose original is still in quarantine is set right as
+  the clear-out runs.)
 
 ## Graphics card or processor
 
@@ -238,11 +268,22 @@ four steps for each of HEVC's, so `av1_amf` moves in steps of 4. AMF and Quick S
 tried on the PC Tatami was built on: their options are as Kura's and the makers' documents give
 them, and the PC check is what proves them on a PC that has them.
 
-The original is decoded on the graphics card too where it can be (`-hwaccel auto`; ffmpeg uses the
-processor for what the card can't decode, and a command that fails with the card decoding runs
-again on the processor). At 4K the processor's decoding is what holds the encoder back. A command
-reading many windows decodes on the card only while its decoders fit 2 GB of the card's memory
-(about 20 bytes a pixel each: ten windows of 4K do, the check's twenty don't).
+The original is decoded on the graphics card too where it can be (`-hwaccel auto`; a command
+that fails with the card decoding runs again on the processor). At 4K the processor's decoding is
+what holds the encoder back. A command reading many windows decodes on the card only while its
+decoders fit 2 GB of the card's memory (about 20 bytes a pixel each: ten windows of 4K do, the
+check's twenty don't).
+
+The card decodes only H.264, HEVC, VP9 and AV1 (`core/encode.py`'s `CARD_DECODES`); the processor
+reads every other picture. Measured on the owner's GTX 1660 Super with ffmpeg 9.1 (2026-12-31):
+MPEG-4 Part 2 with B-frames (Xvid and DivX's kind) came out of the card with some frames wrong
+and no error (22 of 480 in one made-up clip, VMAF 8.6 against the
+processor's reading of them), while H.264, HEVC, VP9, VP8, MPEG-2 and MJPEG matched frame for
+frame. A copy made from the card's reading held those frames, and the check, reading the original
+the same way, passed it. So the old formats, which cards decode by older and less exercised
+paths, are read on the processor (they're small pictures, and it's fast at them), and the check
+reads its reference on the processor always (above). `tests/media/test_shrink.py` holds a copy to
+the processor's reading of every frame.
 
 The PC check tries each encoder Tatami knows on 24 frames of a made-up 720p picture, the card's
 maker's first, and keeps what each said when it didn't start. Each that starts re-encodes a made-up
@@ -264,8 +305,19 @@ Before a kind is measured, its speed comes from the PC check's timings scaled by
 pixels a second, except that a picture smaller than the check's 1080p is made and decoded on the
 card faster only by the square root of the pixels it saves (the owner's 480p episodes shrank 2.7
 times as fast as the check, not 6.75; VMAF's scoring and the processor's encoder do go by
-pixels). Each finished video blends its own in (30% each time; the first replaces the guess). New
-cards start again from the check.
+pixels).
+
+Each video over teaches its own, once for each step, from all the time the step took over the
+work of one copy (`Outcome.work`, learnt by the worker as it writes the video's times): every
+stretch across pauses and nights, and a copy made again after its check counted in the one figure,
+as that's what the video cost. (Up to 0.4.0 each pass taught its own speed, and a copy made twice
+taught two fast ones: on the owner's jobs the estimates came to 0.64 to 0.76 of what shrinking
+and checking took.) A step that failed teaches nothing. The speed kept is blended as time for a
+unit of work (30% the new video's; the first replaces the guess), not as speed, so one slow video
+weighs as the time it took. Measuring is learnt as each search ends, as planning measures too.
+A new graphics driver, or another card beside the one that does the work, keeps the timings and
+what was learnt; a different card doing the work (its name or its memory) starts again from the
+check.
 
 Settings › This PC shows each working encoder's time for an hour of 1080p at 24 frames a second
 (measuring, shrinking and checking it), from this PC's own speeds once a video has measured them.

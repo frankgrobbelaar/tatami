@@ -1,8 +1,10 @@
 """Small things the tests that run ffmpeg use: a video put on the test's drive, a stop asked at a
 chosen moment, and the comparison that says a copy kept every frame where it was."""
 
+import json
 import shutil
 import sqlite3
+import subprocess
 from collections.abc import Callable
 from datetime import datetime
 from fractions import Fraction
@@ -90,3 +92,23 @@ def same_frames(programs: Programs, original: Path, copy: Path) -> tuple[Media, 
             assert now.start is not None
             assert abs(was.start - now.start) <= MS, f"track {was.index} moved"
     return before, after
+
+
+def frame_scores(programs: Programs, original: Path, copy: Path, work: Path) -> list[float]:
+    """VMAF of each frame of the copy's picture against the original's, both read on the
+    processor: how a copy is told from one made from frames a graphics card misread."""
+    work.mkdir(parents=True, exist_ok=True)
+    lined_up = "setpts=N/TB,format=yuv420p10le"
+    graph = (
+        f"[0:v:0]{lined_up}[d];[1:v:0]{lined_up}[r];"
+        "[d][r]libvmaf=model=version=vmaf_v0.6.1:log_fmt=json:log_path=frames.json[scored]"
+    )
+    subprocess.run(
+        [
+            *programs.ffmpeg, "-nostdin", "-v", "error", "-i", str(copy), "-i", str(original),
+            "-filter_complex", graph, "-map", "[scored]", "-f", "null", "-",
+        ],
+        cwd=work, check=True, capture_output=True,
+    )  # fmt: skip
+    found = json.loads((work / "frames.json").read_text(encoding="utf-8"))
+    return [float(frame["metrics"]["vmaf"]) for frame in found["frames"]]

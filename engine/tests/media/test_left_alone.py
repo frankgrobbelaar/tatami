@@ -50,6 +50,27 @@ def test_videos_tatami_cant_shrink_whole_are_left_alone(
     assert not (drive / ".tatami-work").exists() or not list((drive / ".tatami-work").iterdir())
 
 
+def test_chapters_ffmpeg_lists_out_of_order_are_left_alone_before_any_work(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    encoder: Encoder,
+    clips: Clips,
+    drive: Path,
+    places: Places,
+):
+    """Two chapters sharing an ID in the file: ffmpeg lists the later over the earlier, and a
+    copy made from its list reads back a chapter short. So it's left as it is, with why."""
+    clip = clips.shared_chapter_id()
+    video = on_drive(clip, drive)
+
+    outcome = shrunk(conn, programs, video, encoder, places)
+
+    assert outcome.left_alone is not None
+    assert outcome.left_alone.why == "chapters"
+    assert video.read_bytes() == clip.read_bytes()  # untouched
+    assert conn.execute("SELECT COUNT(*) FROM searches").fetchone()[0] == 0  # nothing measured
+
+
 def test_tatamis_own_copy_is_left_alone(
     conn: sqlite3.Connection,
     programs: Programs,

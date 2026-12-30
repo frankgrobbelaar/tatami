@@ -3,9 +3,18 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { type ReactNode, useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { EngineProvider, type EngineStatus, type JobNow } from "@/lib/engine";
+import {
+  EngineProvider,
+  type EngineStatus,
+  type JobDetail,
+  type JobNow,
+  type Jobs,
+  jobPoll,
+  jobsPoll,
+} from "@/lib/engine";
 import { fakeEngine, READY, SETTINGS } from "@/test/engine";
 import {
+  at,
   CARD,
   CONCERTS_JOB,
   FAMILY_JOB,
@@ -42,6 +51,24 @@ function engine(change: Record<string, unknown> = {}) {
     "POST /jobs/6/again": { id: 9 },
     "POST /jobs/6/files/41/put-back": null,
     ...change,
+  });
+}
+
+/** The engine's answers for Jobs with a line that moves as asked: what it lists next follows. */
+function movingEngine() {
+  let line = JOBS.next;
+  const move = (id: number) => (init?: RequestInit) => {
+    const { to } = JSON.parse(String(init?.body)) as { to: number };
+    const job = line.find((each) => each.id === id);
+    const rest = line.filter((each) => each.id !== id);
+    if (job) rest.splice(to, 0, job);
+    line = rest;
+    return job ?? null;
+  };
+  return engine({
+    "/jobs": () => ({ ...JOBS, next: line }),
+    "POST /jobs/8/move": move(8),
+    "POST /jobs/11/move": move(11),
   });
 }
 
@@ -172,6 +199,55 @@ describe("JobsPage", () => {
     );
   });
 
+  it("says how many videos it's still reading, in place of a finish it doesn't know", async () => {
+    engine({
+      "/jobs": {
+        ...JOBS,
+        now: { ...NOW, reading: 404, finish: null, giveOrTake: null, guess: true },
+        next: [
+          { ...TAPES, finish: null },
+          { ...CONCERTS_JOB, reading: 12, finish: null },
+          { ...FAMILY_JOB, videos: 0, finish: null },
+        ],
+      },
+    });
+    renderJobs();
+
+    const now = await screen.findByRole("region", { name: "Now" });
+    expect(now).toHaveTextContent("Reading 404 of its videos");
+    expect(now).toHaveTextContent("when it'll be done shows once they're read");
+    expect(now).not.toHaveTextContent("of work left");
+    expect(now).not.toHaveTextContent("a guess till the first video is done");
+    const waiting = within(screen.getByRole("region", { name: "Next" })).getAllByRole("listitem");
+    // Behind a job still being read, no job has a finish to give either.
+    expect(waiting[0]).toHaveTextContent("48 videos · about 9 h of work");
+    expect(waiting[0]).not.toHaveTextContent("done Sat");
+    expect(waiting[1]).toHaveTextContent("reading 12 of them");
+    expect(waiting[1]).not.toHaveTextContent("of work");
+    expect(waiting[2]).toHaveTextContent("Nothing left to shrink");
+  });
+
+  it("asks the engine to look at the folders of the jobs in line while it's on screen", async () => {
+    const fetch = engine({ "POST /jobs/look": null });
+    renderJobs();
+
+    await screen.findByRole("region", { name: "Now" });
+    await waitFor(() => expect(sent(fetch, "POST", "/jobs/look")).toBe(1));
+  });
+
+  it("says a job that found nothing left to shrink ended so", async () => {
+    engine({
+      "/jobs": {
+        ...JOBS,
+        done: [{ day: "2026-12-20", jobs: [{ ...CONCERTS_JOB, state: "done", videos: 0 }] }],
+      },
+    });
+    renderJobs();
+
+    const done = await screen.findByRole("region", { name: "Done" });
+    expect(within(done).getByRole("button")).toHaveTextContent("nothing left to shrink");
+  });
+
   it("says when the finish is still a guess", async () => {
     engine({ "/jobs": { ...JOBS, now: { ...NOW, guess: true } } });
     renderJobs();
@@ -232,8 +308,45 @@ describe("JobsPage", () => {
     expect(rows[2]).toHaveTextContent("cancelled · 0 of 680 done");
   });
 
-  it("moves a job in line by its handle's arrow keys, at once", async () => {
+  it("says each start as near as the finish before it, and the night for a job that waits for it", async () => {
+    engine({
+      "/jobs": {
+        ...JOBS,
+        // Done by day, about: the nights-only job behind it starts as the night does.
+        now: { ...NOW, when: "now", finish: at(23, 15, 8), giveOrTake: 2 * 3600, nights: [] },
+        next: [
+          { ...TAPES, when: "tonight", finish: at(26, 5, 8), giveOrTake: 2 * 3600 },
+          CONCERTS_JOB,
+          FAMILY_JOB,
+        ],
+      },
+    });
+    renderJobs();
+
+    const next = await screen.findByRole("region", { name: "Next" });
+    const waiting = within(next).getAllByRole("listitem");
+    expect(waiting[0]).toHaveTextContent("nights only · starts today at 23:00");
+    expect(waiting[0]).toHaveTextContent("done Sat about 05:00");
+    expect(waiting[1]).toHaveTextContent("starts Sat about 05:00"); // not "05:10": as it's said
+  });
+
+  it("shows the engine's order again once a move has settled, whatever was asked", async () => {
+    // The line changed as the move was sent, so the engine's order isn't the one asked for.
     const fetch = engine({ "POST /jobs/8/move": TAPES });
+    renderJobs();
+
+    const handle = await screen.findByRole("button", { name: "Move H:\\Old tapes, number 1 of 3" });
+    fireEvent.keyDown(handle, { key: "ArrowDown" });
+
+    await waitFor(() => expect(sent(fetch, "POST", "/jobs/8/move")).toBe(1));
+    await waitFor(() => {
+      const rows = within(screen.getByRole("region", { name: "Next" })).getAllByRole("listitem");
+      expect(rows[0]).toHaveTextContent("H:\\Old tapes");
+    });
+  });
+
+  it("moves a job in line by its handle's arrow keys, at once", async () => {
+    const fetch = movingEngine();
     renderJobs();
 
     const handle = await screen.findByRole("button", { name: "Move H:\\Old tapes, number 1 of 3" });
@@ -251,7 +364,7 @@ describe("JobsPage", () => {
   });
 
   it("moves a job in line from its menu", async () => {
-    const fetch = engine({ "POST /jobs/11/move": FAMILY_JOB });
+    const fetch = movingEngine();
     renderJobs();
 
     press(await screen.findByRole("button", { name: "More for E:\\Family" }));
@@ -263,7 +376,7 @@ describe("JobsPage", () => {
   });
 
   it("moves a job in line by dragging its handle onto another", async () => {
-    const fetch = engine({ "POST /jobs/8/move": TAPES });
+    const fetch = movingEngine();
     renderJobs();
 
     const handle = await screen.findByRole("button", { name: "Move H:\\Old tapes, number 1 of 3" });
@@ -442,6 +555,25 @@ describe("JobsPage", () => {
     );
   });
 
+  it("says a video looks the same by the figure it shows, and what became of an original kept a week", async () => {
+    engine({ "/jobs/6/files/41": { ...CARD, worst: 92.6, keptUntil: null } });
+    renderJobs();
+
+    const done = await screen.findByRole("region", { name: "Done" });
+    within(done).getAllByRole("button")[0]?.click();
+    const job = await screen.findByRole("dialog", {
+      name: "G:\\Recordings to replace, kept 7 days",
+    });
+    within(job)
+      .getByRole("button", { name: /^Concert 2015\.mkv/ })
+      .click();
+    const card = await screen.findByRole("dialog", { name: "Concert 2015.mkv" });
+    expect(card).toHaveTextContent("its worst moment 93");
+    expect(card).toHaveTextContent("Looks the same"); // 93, as shown: not "Close to"
+    expect(card).toHaveTextContent("The original was kept 7 days, then deleted.");
+    expect(card).not.toHaveTextContent("deleted once this copy passed every check");
+  });
+
   it("says on a video's card what Only these languages left out", async () => {
     engine({
       "/jobs/6/files/41": {
@@ -557,10 +689,72 @@ describe("JobsPage", () => {
   });
 });
 
+describe("how often Jobs asks", () => {
+  const jobs = (change: Partial<JobNow>, next = JOBS.next): Jobs => ({
+    ...JOBS,
+    now: { ...NOW, ...change },
+    next,
+  });
+
+  it("asks every second while a job runs, or is about to", () => {
+    expect(jobsPoll(JOBS)).toBe(1000);
+    expect(jobsPoll(jobs({ state: "waiting", waitingFor: null }))).toBe(1000); // just started
+  });
+
+  it("asks every 2 seconds while a job in line is still being read", () => {
+    const night = { state: "waiting", waitingFor: "the night (23:00)" } as const;
+    expect(jobsPoll(jobs({ ...night, reading: 40 }))).toBe(2000);
+    expect(jobsPoll(jobs(night, [{ ...TAPES, reading: 3 }]))).toBe(2000);
+  });
+
+  it("asks every 10 seconds otherwise", () => {
+    expect(jobsPoll(jobs({ state: "waiting", waitingFor: "the night (23:00)" }))).toBe(10_000);
+    expect(jobsPoll(jobs({ state: "paused" }))).toBe(10_000);
+    expect(jobsPoll(NOTHING_RUNNING)).toBe(10_000);
+    expect(jobsPoll(undefined)).toBe(10_000);
+  });
+
+  it("keeps a job's videos up to date while it runs, waits or is paused, not once it's over", () => {
+    const card = (state: JobDetail["state"]): JobDetail => ({ ...RECORDINGS_VIDEOS, state });
+    expect(jobPoll(card("running"))).toBe(2000);
+    expect(jobPoll(card("waiting"))).toBe(5000);
+    expect(jobPoll(card("paused"))).toBe(5000);
+    expect(jobPoll(card("done"))).toBe(false);
+    expect(jobPoll(card("cancelled"))).toBe(false);
+    expect(jobPoll(undefined)).toBe(false);
+  });
+});
+
 describe("NowPanel", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     shell.invoke.mockReset();
+  });
+
+  it("doesn't take a second Swap back while one is on its way", () => {
+    // A double click sent two: the second found nothing to swap back, and said so for good.
+    engine();
+    shell.invoke.mockImplementation(async (command: string) =>
+      command === "engine_status" ? READY : undefined,
+    );
+    const asked = vi.fn();
+    render(
+      <Providers>
+        <NowPanel
+          job={NOW}
+          onVideos={() => {}}
+          onCancel={() => {}}
+          swappedFrom={TAPES}
+          onSwapBack={asked}
+          swappingBack
+        />
+      </Providers>,
+    );
+
+    const button = screen.getByRole("button", { name: "Swap back" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("never shows the job or its video further on than the engine says", () => {

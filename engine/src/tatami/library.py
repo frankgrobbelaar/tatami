@@ -5,12 +5,13 @@ The reader walks each source (a video by its extension), keeps each video's path
 modified time in the file index (`files`), and reads each new or changed one with ffprobe at low
 priority, one at a time (tatami/probe.py keeps the report, so a video read before isn't read
 again), keeping what the tree and the plan need (tatami/core/facts.py). A folder is read again
-when the tree asks for it, and every source when Shrink asks and they're a minute old. Between
-readings it measures a spread of the ticked videos for the plan (tatami/planning.py), never while
-a job has the card.
+when the tree asks for it, and every source when Shrink or Jobs asks and they're a minute old.
+What it finds it tells of (`on_change`), so the jobs in line follow it (tatami/following.py).
+Between readings it measures a spread of the ticked videos for the plan (tatami/planning.py),
+never while a job has the card.
 
 A video's state (worth it, small, left alone, shrunk) comes from its facts with the choices as
-they are now, then from its quality search once one has run (`Snapshot`).
+they are now (or a job's own), then from its quality search once one has run (`Snapshot`).
 """
 
 import json
@@ -21,17 +22,17 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from fractions import Fraction
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
-from tatami import db, hardware, preferences, probe, speeds
+from tatami import db, hardware, preferences, probe, search, speeds
 from tatami.config import DataPaths
 from tatami.core import ticks as rules
 from tatami.core.choices import TARGETS, Format, Originals, Quality
-from tatami.core.decide import best_fails, not_worth
+from tatami.core.decide import best_fails, not_worth, stands
 from tatami.core.encode import ENCODERS, Encoder, recipe
 from tatami.core.facts import VERSION as FACTS_VERSION
 from tatami.core.facts import Facts, State, facts_from_json, facts_of, facts_to_json, state_of
@@ -63,7 +64,8 @@ VIDEOS = frozenset(
 _SKIPPED = frozenset(
     {".tatami-work", ".tatami-quarantine", "$recycle.bin", "system volume information"}
 )
-STALE = 60.0  # seconds after which Shrink asking reads every source again
+STALE = 60.0  # seconds after which Shrink or Jobs asking reads every source again
+TELL_EVERY = 2.0  # seconds between the reader's words of what it read, while it reads on
 _REST = 5.0  # seconds the reader rests with nothing to do; a change wakes it at once
 _DEBOUNCE = 2.0  # seconds after the ticks or choices change before the plan's search starts
 CHOICES = "choices"
@@ -176,8 +178,10 @@ def drive_of(path: str) -> str:
     return drive.upper() if drive else (Path(path).anchor or path)
 
 
-def walk(root: str) -> Iterator[tuple[str, int, int]]:
-    """Each video under a folder (or the file itself): its path, size and modified time."""
+def walk(root: str, unseen: list[str] | None = None) -> Iterator[tuple[str, int, int]]:
+    """Each video under a folder (or the file itself): its path, size and modified time. A
+    folder that's there but couldn't be listed (it's locked, or its share dropped a moment) is
+    added to `unseen`: what's in it isn't known, which isn't the same as nothing."""
     if Path(root).is_file():
         if _is_video(root):
             stat = Path(root).stat()
@@ -185,13 +189,17 @@ def walk(root: str) -> Iterator[tuple[str, int, int]]:
         return
     try:
         entries = list(os.scandir(root))
+    except FileNotFoundError, NotADirectoryError:
+        return  # gone: nothing is under it
     except OSError:
+        if unseen is not None:
+            unseen.append(root)
         return
     for entry in entries:
         try:
             if entry.is_dir(follow_symlinks=False):
                 if entry.name.casefold() not in _SKIPPED:
-                    yield from walk(entry.path)
+                    yield from walk(entry.path, unseen)
             elif entry.is_file() and _is_video(entry.name):
                 stat = entry.stat()
                 yield entry.path, stat.st_size, stat.st_mtime_ns
@@ -208,39 +216,55 @@ def _is_video(name: str) -> bool:
     return name.rsplit(".", 1)[-1].casefold() in VIDEOS if "." in name else False
 
 
-def index(conn: sqlite3.Connection, folder: str, now: datetime) -> int:
-    """The file index brought up to date under a folder (or a source file): new videos added,
-    changed ones to be read again, gone ones dropped. Nothing is dropped while its drive isn't
-    there. Returns how many are new or changed."""
+# What a look at a folder found is kept, and a job is made, one at a time. So two looks at once
+# (the reader's and the jobs' worker's) don't both add what's new; and a video is either there as
+# a job is made, and in it if it's the job's to shrink, or found after it, and so the job's to
+# take in (tatami/following.py).
+arriving = threading.Lock()
+
+
+def index(conn: sqlite3.Connection, folder: str, clock: Callable[[], datetime]) -> int:
+    """The file index brought up to date under a folder (or a source file): new videos added
+    (found at the moment `clock` says once the folder's been looked through), changed ones to
+    be read again, gone ones dropped. Nothing is dropped while its drive isn't there, nor under
+    a folder that couldn't be listed. Returns how many are new, changed or gone."""
     if not connected(folder):
         return 0
-    found = {key(path): (path, size, modified) for path, size, modified in walk(folder)}
-    known = {
-        key(row["path"]): row
-        for row in conn.execute("SELECT id, path, size, modified FROM files").fetchall()
-        if rules.at_or_inside(row["path"], folder)
-    }
+    unseen: list[str] = []
+    found = {key(path): (path, size, modified) for path, size, modified in walk(folder, unseen)}
+    if not connected(folder):
+        return 0  # its drive went while it was looked through: nothing's known of it
     changed = 0
-    with conn:
-        for each, row in known.items():
-            if each not in found:
-                conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
-        for each, (path, size, modified) in found.items():
-            row = known.get(each)
-            if row is None:
-                conn.execute(
-                    "INSERT INTO files (path, folder, size, modified, seen_at) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (path, parent_of(path), size, modified, now.isoformat()),
-                )
-                changed += 1
-            elif row["size"] != size or row["modified"] != modified:
-                conn.execute(
-                    "UPDATE files SET size = ?, modified = ?, video_id = NULL, facts = NULL, "
-                    "problem = NULL WHERE id = ?",
-                    (size, modified, row["id"]),
-                )
-                changed += 1
+    with arriving:
+        now = clock().isoformat()
+        known = {
+            key(row["path"]): row
+            for row in conn.execute("SELECT id, path, size, modified FROM files").fetchall()
+            if rules.at_or_inside(row["path"], folder)
+        }
+        with conn:
+            for each, row in known.items():
+                if each not in found and not any(
+                    rules.at_or_inside(row["path"], kept) for kept in unseen
+                ):
+                    conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
+                    changed += 1
+            for each, (path, size, modified) in found.items():
+                row = known.get(each)
+                if row is None:
+                    conn.execute(
+                        "INSERT INTO files (path, folder, size, modified, seen_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (path, parent_of(path), size, modified, now),
+                    )
+                    changed += 1
+                elif row["size"] != size or row["modified"] != modified:
+                    conn.execute(
+                        "UPDATE files SET size = ?, modified = ?, video_id = NULL, "
+                        "facts = NULL, problem = NULL WHERE id = ?",
+                        (size, modified, row["id"]),
+                    )
+                    changed += 1
     return changed
 
 
@@ -320,6 +344,7 @@ class Video:
     ticked: bool
     after: int | None  # its copy, as its quality search predicted
     measured: bool
+    seen_at: str = ""  # when the index first found it
 
     @property
     def tickable(self) -> bool:
@@ -347,10 +372,11 @@ def machine(conn: sqlite3.Connection, format_: Format) -> Machine:
 
 
 class Snapshot:
-    """Every video under the sources with its state and tick, as things are now."""
+    """Every video under the sources with its state and tick, as things are now: by Shrink's
+    choices, or by `chosen` (a job's own, for the job)."""
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
-        self.choices = choices(conn)
+    def __init__(self, conn: sqlite3.Connection, chosen_: Choices | None = None) -> None:
+        self.choices = chosen_ or choices(conn)
         self.machine = machine(conn, self.choices.format)
         self.roots = roots(conn)
         self.ticks = ticked_paths(conn)
@@ -360,8 +386,8 @@ class Snapshot:
         searches: dict[int, sqlite3.Row] = {}
         if encoder is not None:
             for row in conn.execute(
-                "SELECT video_id, setting, predicted_size FROM searches "
-                "WHERE encoder = ? AND quality = ? AND recipe = ?",
+                "SELECT video_id, setting, predicted_size, tried, tried_words, tried_size, "
+                "tried_by FROM searches WHERE encoder = ? AND quality = ? AND recipe = ?",
                 (encoder.name, self.choices.quality, recipe(encoder)),
             ):
                 searches[row["video_id"]] = row
@@ -372,10 +398,12 @@ class Snapshot:
             )
         }
         self.named = named_tracks(conn)
-        chosen_ = self.choices.languages
+        self.in_jobs = in_jobs(conn)
+        languages = self.choices.languages
         self.videos: list[Video] = []
         for row in conn.execute(
-            "SELECT id, path, folder, size, video_id, facts, problem FROM files ORDER BY path"
+            "SELECT id, path, folder, size, video_id, facts, problem, seen_at FROM files "
+            "ORDER BY path"
         ):
             facts = facts_from_json(json.loads(row["facts"])) if row["facts"] else None
             found = searches.get(row["video_id"]) if row["video_id"] is not None else None
@@ -386,11 +414,17 @@ class Snapshot:
                     reason = best_fails(TARGETS[self.choices.quality])
                 else:
                     after = int(found["predicted_size"])
-                    if facts is not None and chosen_ is not None:
+                    left_out = 0  # what the copy leaves out, as bytes in it
+                    if facts is not None and languages is not None:
                         named = self.named.get(row["video_id"], {})
-                        left_out = facts.left_out_bytes(chosen_, named)
-                        after = max(after - in_copy(left_out, _container(row["path"])), 0)
+                        left_out = in_copy(
+                            facts.left_out_bytes(languages, named), _container(row["path"])
+                        )
+                        after = max(after - left_out, 0)
                     reason = not_worth(row["size"], after, least)
+                    if reason is None and (tried := search.tried_of(found)) is not None:
+                        # its copy was made, and left it alone (tatami/search.py)
+                        reason = stands(tried, size=row["size"], left_out=left_out, least=least)
                 if reason is not None:
                     searched = (reason.why, reason.words)
             state, why = state_of(
@@ -403,16 +437,20 @@ class Snapshot:
             )
             video = Video(
                 row["id"], row["path"], row["folder"], row["size"], row["video_id"], facts,
-                state, why, False, after, found is not None,
+                state, why, False, after, found is not None, row["seen_at"],
             )  # fmt: skip
             ticked = video.tickable and rules.ticked(video.path, self.ticks)
-            self.videos.append(video if not ticked else _with_tick(video))
+            self.videos.append(replace(video, ticked=True) if ticked else video)
 
     def under(self, folder: str) -> list[Video]:
         return [each for each in self.videos if rules.at_or_inside(each.path, folder)]
 
     def ticked(self) -> list[Video]:
         return [each for each in self.videos if each.ticked]
+
+    def to_start(self) -> list[Video]:
+        """The ticked videos a job started now would take: those not waiting in one already."""
+        return [each for each in self.ticked() if key(each.path) not in self.in_jobs]
 
     def children(self, folder: str) -> list[str]:
         """A folder's own folders and videos, as the index has them."""
@@ -484,11 +522,17 @@ def _container(path: str) -> str:
     return PureWindowsPath(path).suffix.lower().removeprefix(".")
 
 
-def _with_tick(video: Video) -> Video:
-    return Video(
-        video.id, video.path, video.folder, video.bytes, video.video_id, video.facts,
-        video.state, video.reason, True, video.after, video.measured,
-    )  # fmt: skip
+def in_jobs(conn: sqlite3.Connection) -> frozenset[str]:
+    """The videos waiting or being worked on in a job in line, as paths compared (`key`): a
+    video waits in one job at a time."""
+    return frozenset(
+        key(row["path"])
+        for row in conn.execute(
+            "SELECT job_files.path FROM job_files JOIN jobs ON jobs.id = job_files.job_id "
+            "WHERE jobs.state IN ('waiting', 'running', 'paused') "
+            "AND job_files.state NOT IN ('done', 'left', 'failed', 'put_back')"
+        )
+    )
 
 
 def set_tick(conn: sqlite3.Connection, path: str, ticked: bool) -> None:
@@ -559,10 +603,10 @@ def estimate(
 
 
 def items(conn: sqlite3.Connection, snapshot: Snapshot) -> list[Item]:
-    """The ticked videos as the plan sees them."""
+    """The ticked videos a job started now would take, as the plan sees them."""
     kept = speeds.kept(conn)
     found: list[Item] = []
-    for video in snapshot.ticked():
+    for video in snapshot.to_start():
         steps, guess = estimate(snapshot.machine, kept, video.facts, measured=video.measured)
         facts = video.facts
         kind = (
@@ -597,11 +641,17 @@ class Reader:
         *,
         now: Callable[[], datetime],
         sample: Callable[[Callable[[], bool]], bool] = lambda _stop: False,
+        on_change: Callable[[], object] = lambda: None,
     ) -> None:
+        """`on_change` is told when the index changed or videos were read (while it reads on,
+        every couple of seconds), so the jobs in line follow."""
         self._paths = paths
         self._programs = programs
         self._now = now
         self._sample = sample
+        self._on_change = on_change
+        self._untold = False  # something changed that `on_change` hasn't been told of
+        self._told_at = 0.0
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stopping = threading.Event()
@@ -640,6 +690,7 @@ class Reader:
     def stale(self) -> None:
         """Reads every source again when the last reading is a minute old."""
         if time.monotonic() - self._read_at > STALE:
+            self._read_at = time.monotonic()  # asked: not again till it's a minute old
             self.ask()
 
     def changed(self) -> None:
@@ -689,15 +740,19 @@ class Reader:
             if folders:
                 with self._lock:
                     self._busy.update(folders)
-                for folder in folders:
-                    index(conn, folder, self._now())
+                found = sum(index(conn, folder, self._now) for folder in folders)
                 if everything:
                     self._read_at = time.monotonic()
+                if found:
+                    self._tell()
             programs = self._programs()
             if programs is not None and read_one(conn, programs, self._now()):
                 with self._lock:
                     self._reading = True
+                self._tell(soon=True)
                 return True
+            if self._untold:
+                self._tell()  # the last of what was read
             with self._lock:
                 self._reading = False
                 self._busy.clear()
@@ -707,4 +762,22 @@ class Reader:
         if changed is not None and time.monotonic() - changed < _DEBOUNCE:
             self._wake.wait(_DEBOUNCE)
             return True
-        return self._sample(self._stopping.is_set)
+        if self._sample(self._stopping.is_set):
+            self._tell(soon=True)  # a video measured, or a track named: jobs reckon by it
+            return True
+        if self._untold:
+            self._tell()
+        return False
+
+    def _tell(self, *, soon: bool = False) -> None:
+        """Tells of what was found or read: at once, or with `soon` (a video read, more to
+        come) when the last word is a couple of seconds old."""
+        if soon and time.monotonic() - self._told_at < TELL_EVERY:
+            self._untold = True
+            return
+        self._untold = False
+        self._told_at = time.monotonic()
+        try:
+            self._on_change()
+        except Exception:  # reading goes on whatever became of the word
+            log.exception("Telling of what was read hit a problem")

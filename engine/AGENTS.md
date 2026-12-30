@@ -68,9 +68,13 @@ changes, in Tatami's terms. Build Jobs to them.
   (`UPDATE … WHERE id = ? AND state = 'queued'`), so one cancelled as it's chosen never starts.
 - **Progress is ffmpeg's**: the frames `-progress` reports, never a timer, with each video's step
   (measuring, shrinking, checking, putting in place) and the job's share weighed by work. The time
-  left comes from this PC's speeds for that kind of video. Every video finished measures its speed
-  again and moves the speed kept part of the way toward it, so the estimates become this PC's own;
-  until then they say they're a guess. Each estimate is kept beside what happened.
+  left comes from this PC's speeds for that kind of video. Every video over teaches its speed
+  once for each step, from all the time the step took (every stretch, and a copy made again
+  after its check), and moves the speed kept part of the way toward it, so the estimates become
+  this PC's own; until then they say they're a guess. Each estimate is kept beside what happened.
+- **A job follows its folders** till each video's turn (`following.py`): a video found since
+  under a folder ticked whole joins, one that's gone or no longer worth shrinking leaves, and one
+  read since the job was made gets its estimates. A video waits in one job at a time.
 - **Pieces.** A video is shrunk a few minutes at a time, each piece kept as it's done. Pausing,
   stopping and Tatami closing stop ffmpeg at once and lose one piece at most; at the night's end
   the piece being made finishes first. Either way the video carries on from the next piece, first
@@ -97,11 +101,12 @@ changes, in Tatami's terms. Build Jobs to them.
   place free) and never goes over a file that has taken that place since. All or none. The records
   are how Tatami finds what's in quarantine, so a video's record is never cleared while its
   original waits there.
-- **Deleting for good** happens only by the daily clear-out (after 7 days), by "Delete once
-  checked", and by the owner emptying a quarantine, where Tatami offers that (as Kura does for a
-  full drive). Emptying is asked twice, and the ask carries the count it showed, so more waiting
-  there by then deletes nothing. All three hold the lock that every move of a video holds, and
-  skip lines still `moving`.
+- **Deleting for good** happens only by the daily clear-out (after 7 days) and by "Delete once
+  checked". Tatami has no emptying of a quarantine by hand; if it gets one, it's asked twice, and
+  the ask carries the count it showed, so more waiting there by then deletes nothing (as Kura does
+  for a full drive). The clear-out takes only lines that are `done`, so never one still `moving`
+  or being put back, deletes only inside a quarantine's day folder, and waits for a drive that
+  isn't connected rather than write its originals off.
 - **Another program has it open.** Ask Windows before the work starts whether the original can be
   moved (its sharing rules), so a film isn't shrunk for hours only to stay as it was. One that's
   open waits while the others go and is tried again once they're done; still open then, it's left

@@ -1,7 +1,9 @@
 """The quality search, run (tatami/core/search.py decides each step): short windows of the video
 are encoded at a setting and scored with VMAF against the same frames of the original, till the
 most compressed setting that keeps the look is found. What's found is kept with the video (the
-`searches` table), so the plan's numbers and the job reuse it.
+`searches` table), so the plan's numbers and the job reuse it. So is how making the copy from it
+ended, when the video was left alone after all of that work (`keep_try`): the tree says so, and
+no job makes the same copy again.
 """
 
 import json
@@ -15,9 +17,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from tatami import __version__
 from tatami.core import search
 from tatami.core.choices import TARGETS, Quality
-from tatami.core.decide import FLAC_CONTAINERS, LeftAlone, best_fails, not_worth
+from tatami.core.decide import FLAC_CONTAINERS, LeftAlone, Tried, best_fails, not_worth
 from tatami.core.encode import Encoder, decoding, picture_options, recipe
 from tatami.core.media import Media
 from tatami.core.progress import Progress, Tick
@@ -28,11 +31,17 @@ from tatami.ffmpeg import FfmpegError, Programs, run_decoding
 
 log = logging.getLogger(__name__)
 
+# The tries that stand whatever Tatami made them: the same search makes a copy of the same size.
+# One a check refused (its look too) stands only for the Tatami that tried, as a newer one may
+# check better, or have put right what refused it.
+_LASTING = ("bigger",)
+
 
 @dataclass(frozen=True)
 class Found:
     """What a search found: the setting and what it scored, the copy's predicted size, every
-    probe, and why the video isn't worth shrinking when it isn't."""
+    probe, and why the video isn't worth shrinking when it isn't; and how making the copy from
+    it ended, when that left the video alone (`tried`)."""
 
     setting: float | None
     predicted: int | None
@@ -41,6 +50,7 @@ class Found:
     probes: tuple[Probe, ...]
     left_alone: LeftAlone | None
     seconds: float  # how long it took
+    tried: Tried | None = None
 
 
 def find(
@@ -113,7 +123,7 @@ def _probe(
         )
 
     run_decoding(programs, encoding, "Encoding a sample",
-                 decoding(len(chosen), video.width, video.height),
+                 decoding(len(chosen), video.width, video.height, video.codec),
                  progress=lambda tick: progress(0, tick), stop=stop)  # fmt: skip
     log_path = work / search.VMAF_LOG
     log_path.unlink(missing_ok=True)
@@ -126,7 +136,7 @@ def _probe(
         )  # fmt: skip
 
     run_decoding(programs, scoring, "Scoring a sample",
-                 decoding(len(chosen) + 1, video.width, video.height),
+                 decoding(len(chosen) + 1, video.width, video.height, video.codec),
                  progress=lambda tick: progress(frames, tick), stop=stop, cwd=work)  # fmt: skip
     scores = search.scores_from(json.loads(log_path.read_text(encoding="utf-8")))
     score = search.score(scores, video.rate, search.window_sizes(chosen))
@@ -177,7 +187,45 @@ def remembered(
         left: LeftAlone | None = best_fails(TARGETS[quality])
     else:
         left = not_worth(size, predicted, least)
-    return Found(setting, predicted, row["mean"], row["worst"], probes, left, row["seconds"])
+    return Found(
+        setting, predicted, row["mean"], row["worst"], probes, left, row["seconds"], tried_of(row)
+    )
+
+
+def tried_of(row: sqlite3.Row) -> Tried | None:
+    """The try kept with a search's row, while it counts: one a check refused only for the
+    Tatami that tried."""
+    if row["tried"] is None:
+        return None
+    if row["tried"] not in _LASTING and row["tried_by"] != __version__:
+        return None
+    return Tried(row["tried"], row["tried_words"] or "", row["tried_size"])
+
+
+def keep_try(
+    conn: sqlite3.Connection,
+    video_id: int,
+    encoder: Encoder,
+    quality: Quality,
+    tried: Tried,
+    now: datetime,
+) -> None:
+    """How making the copy ended, kept with the search it was made from."""
+    with conn:
+        conn.execute(
+            "UPDATE searches SET tried = ?, tried_words = ?, tried_size = ?, tried_by = ?, "
+            "tried_at = ? WHERE video_id = ? AND encoder = ? AND quality = ?",
+            (
+                tried.why,
+                tried.words,
+                tried.size,
+                __version__,
+                now.isoformat(),
+                video_id,
+                encoder.name,
+                quality,
+            ),
+        )
 
 
 def keep(
@@ -197,7 +245,10 @@ def keep(
             "setting = excluded.setting, predicted_size = excluded.predicted_size, "
             "mean = excluded.mean, worst = excluded.worst, probes = excluded.probes, "
             "left_alone = excluded.left_alone, why = excluded.why, seconds = excluded.seconds, "
-            "searched_at = excluded.searched_at",
+            "searched_at = excluded.searched_at, "
+            # a new search makes another copy: what became of the last one says nothing of it
+            "tried = NULL, tried_words = NULL, tried_size = NULL, tried_by = NULL, "
+            "tried_at = NULL",
             (
                 video_id,
                 encoder.name,

@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import tempfile
 import zipfile
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -24,6 +25,7 @@ from tatami.backups import (
 )
 from tatami.config import DataPaths
 from tatami.export import export_data
+from tatami.migrations import MIGRATIONS
 
 NIGHT = datetime(2026, 10, 11, 3, 0).astimezone()
 
@@ -283,3 +285,63 @@ def test_backups_made_by_hand_leave_the_nightly_ones_be(paths: DataPaths, conn: 
     assert len([b for b in kept if not b.by_hand]) == 2
     assert kept[0].name == "tatami 2026-10-13 1008 by hand.db"
     assert due(paths, NIGHT + timedelta(days=2, hours=8)) is True  # by hand isn't tonight's
+
+
+def test_a_backup_from_a_newer_tatami_isnt_restored_and_the_records_stay(
+    paths: DataPaths, conn: sqlite3.Connection
+):
+    """Its records would be ones this Tatami can't open: it says so before it touches a thing."""
+    mark(conn, "today")
+    made = back_up(paths, NIGHT)
+    with closing(sqlite3.connect(paths.backups / made.name)) as newer:
+        newer.execute(f"PRAGMA user_version = {len(MIGRATIONS) + 1}")
+
+    with pytest.raises(BackupError, match="newer Tatami"):
+        restore(paths, made.name, NIGHT + timedelta(hours=10))
+
+    assert marker_of(paths) == "today"
+    assert not [b for b in backups(paths) if b.before_restoring]
+    with closing(db.connect(paths.database)) as live:
+        assert db.migrate(live) == len(MIGRATIONS)  # and the engine still starts
+
+
+def test_an_export_whose_records_are_newer_than_it_says_isnt_imported(
+    paths: DataPaths, conn: sqlite3.Connection, tmp_path: Path
+):
+    archive = export_data(paths, tmp_path, NIGHT)
+    assert archive is not None
+    records = tmp_path / "tatami.db"
+    with zipfile.ZipFile(archive) as made:
+        manifest = made.read("manifest.json")
+        records.write_bytes(made.read("tatami.db"))
+    with closing(sqlite3.connect(records)) as newer:
+        newer.execute(f"PRAGMA user_version = {len(MIGRATIONS) + 1}")
+    with zipfile.ZipFile(archive, "w") as again:
+        again.writestr("manifest.json", manifest)
+        again.write(records, "tatami.db")
+
+    with pytest.raises(BackupError, match="newer Tatami"):
+        ask_to_import(paths, archive, NIGHT)
+
+
+def test_a_file_named_like_a_backup_with_no_such_date_is_passed_over(
+    paths: DataPaths, conn: sqlite3.Connection
+):
+    """It isn't one of Tatami's, and mustn't stop the nightly backup being made."""
+    made = back_up(paths, NIGHT)
+    (paths.backups / "tatami 2026-13-45 9999.db").write_bytes(b"not a backup")
+
+    assert [each.name for each in backups(paths)] == [made.name]
+    assert due(paths, NIGHT + timedelta(days=1))
+
+
+def test_a_backup_that_cant_be_started_says_so(
+    paths: DataPaths, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    def full(**_: object) -> tuple[int, str]:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(tempfile, "mkstemp", full)
+
+    with pytest.raises(BackupError, match="couldn't make a backup"):
+        back_up(paths, NIGHT)
