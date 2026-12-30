@@ -417,8 +417,10 @@ Everything decided so far. Don't ask again; change only with the owner.
 
 **The owner's PC**
 - GTX 1660 Super 6 GB (Turing: NVENC HEVC 10-bit, no AV1 encode or decode), i5-9600K (6 cores),
-  24 GB RAM, about 1.7 TB free on D: and F:. Graphics driver 621.47 (fine as it is; never install
-  drivers). No ffmpeg installed: Tatami fetches its own. GitHub CLI signed in as frankgrobbelaar.
+  24 GB RAM, about 1.7 TB free on D: and F: (2026-12-22; on 2026-12-31 its drives were B:, C:, M:
+  and N:, so a drive's letter is never to be relied on). Graphics driver 621.47 (fine as it is;
+  never install drivers). No ffmpeg installed: Tatami fetches its own. GitHub CLI signed in as
+  frankgrobbelaar.
 - Its Windows SDK registry entry points at the wrong folder, so the user variable `RC` names
   rc.exe for Rust builds (see docs/development.md, "Troubleshooting").
 
@@ -465,6 +467,9 @@ Everything decided so far. Don't ask again; change only with the owner.
    drives that aren't connected, Put back with a file held open, dragging jobs in the window,
    and the smaller faults in CHANGELOG.md. Released 2026-12-30. What the review found that's
    still open is listed under it.
+7. Tatami 0.5.1: the work nothing will carry on from cleared out daily (the pieces of videos
+   moved away part way, or that failed), and a size that rounds to a thousand written in the
+   unit above. Released 2026-12-30.
 
 **Still open from that review** (each seen in the code or measured, none built yet):
 - A copy's tracks: an MKV with a cover picture is refused after the whole shrink ("The copy has
@@ -482,6 +487,14 @@ Everything decided so far. Don't ask again; change only with the owner.
   restored records don't know of them).
 - The nights' rows after the PC's clock changes its offset (a time zone, daylight saving); Run
   now on a job for tonight says "Stopped for 39 h".
+- A job at the head of the line that waits for its night can't be started early: Run now is only
+  on the jobs in Next (the engine's `run_now` returns at once for the head job). It needs a
+  control on the job now, which is the owner's to ask for.
+- A drive whose letter changed: its videos are known again under the new letter (what was read
+  and measured comes along), but the journal still names the old letter, so originals kept in
+  its quarantine wait for that letter, and Put back does too.
+- The nights' hours: when the night starts as it ends (the whole day), its row shows 25 labels,
+  two the same.
 - The shell's commands that wait on Windows are synchronous (a slow one holds the window); the
   window may open off-screen on a small display (`preventOverflow`, unverified).
 
