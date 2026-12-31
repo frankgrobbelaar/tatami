@@ -186,6 +186,24 @@ def test_a_video_that_is_gone_leaves_the_job_waiting(
     assert names(conn, job_id) == ["Concert 2018.mkv", "Beach.mkv"]
 
 
+def test_a_video_whose_source_folder_is_missing_stays_in_its_job(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    tmp_path: Path,
+):
+    """Its letter holds another disk: the folder the owner added is missing whole, and that
+    isn't the video being moved or deleted."""
+    job_id = a_job_of(worker[0], conn, videos, "tonight", "Garden.mp4")
+    with conn:
+        conn.execute("DELETE FROM files")  # as an older Tatami's reader left the index then
+    videos.rename(tmp_path / "Elsewhere")
+
+    worker[0].keep_up(conn)
+
+    assert names(conn, job_id) == ["Garden.mp4"]
+
+
 def test_a_video_whose_drive_isnt_connected_stays_in_its_job(
     conn: sqlite3.Connection, videos: Path, paths: DataPaths, stand: Stand
 ):

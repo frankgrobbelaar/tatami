@@ -8,6 +8,17 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+### Fixed
+- After an update that reads more of each video (0.5.0 was one), the videos on a drive that
+  wasn't connected left Shrink one by one, each taken for deleted as its turn to be read came,
+  to be found again as new once the drive was back. They wait for their drive now, as they are.
+- A drive's letter that came to hold another disk (drives swapped, or given new letters by
+  Windows) had every video in the folders added from it taken for deleted: they left Shrink, and
+  the jobs in line dropped them without a word. A folder you added that's missing from its drive
+  is now waited for, as a drive that isn't connected is: Shrink says "Folder not found", a job
+  says which folder it waits for, and nothing read or ticked is lost. A folder you moved or
+  renamed yourself shows the same way: remove it from Shrink and add it where it is now.
+
 ## 0.5.1 - 2026-12-30
 
 ### Fixed

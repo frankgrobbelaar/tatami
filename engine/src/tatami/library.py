@@ -20,7 +20,7 @@ import os
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -172,6 +172,61 @@ def connected(path: str) -> bool:
     return not anchor or Path(anchor).exists()
 
 
+def home_of(path: str, roots_: Sequence[str]) -> str | None:
+    """The folder the owner added that a path is at or under (for a single video added, the
+    folder it's in); None when it's under none of them."""
+    root = next((each for each in roots_ if rules.at_or_inside(path, each)), None)
+    if root is None:
+        return None
+    return str(Path(root).parent) if _is_video(root) else root
+
+
+def homes_missing(roots_: Sequence[str]) -> Callable[[str], str | None]:
+    """For a path on a drive that's there: the folder the owner added that it's under, when
+    that folder is missing from the drive; else None. A drive's letter can come to hold another
+    disk (drives swapped, or given new letters): the folder is then missing whole, which isn't
+    its videos being moved or deleted. So they wait for it, as for a drive that isn't
+    connected, and nothing is forgotten of them. Each folder is asked after once."""
+    seen: dict[str, bool] = {}
+
+    def missing(path: str) -> str | None:
+        home = home_of(path, roots_)
+        if home is None:
+            return None
+        if home not in seen:
+            try:
+                seen[home] = Path(home).is_dir()
+            except OSError:
+                seen[home] = False
+        return None if seen[home] else home
+
+    return missing
+
+
+def there(
+    path: str, roots_: Sequence[str], *, drive_there: Callable[[str], bool] | None = None
+) -> bool:
+    """Whether a video's place is there now: its drive, and on it the folder the owner added
+    that the video is under (`homes_missing`)."""
+    return (drive_there or connected)(path) and homes_missing(roots_)(path) is None
+
+
+def reachable(
+    roots_: Sequence[str], drive_there: Callable[[str], bool] | None = None
+) -> Callable[[str], bool]:
+    """`there` for many paths, asking once after each drive and each folder added."""
+    drives: dict[str, bool] = {}
+    missing = homes_missing(roots_)
+
+    def is_there(path: str) -> bool:
+        drive = drive_of(path)
+        if drive not in drives:
+            drives[drive] = (drive_there or connected)(path)
+        return drives[drive] and missing(path) is None
+
+    return is_there
+
+
 def drive_of(path: str) -> str:
     """A path's drive as Windows names it: "D:", or a share's "\\\\server\\share"."""
     drive = PureWindowsPath(path).drive
@@ -226,13 +281,14 @@ arriving = threading.Lock()
 def index(conn: sqlite3.Connection, folder: str, clock: Callable[[], datetime]) -> int:
     """The file index brought up to date under a folder (or a source file): new videos added
     (found at the moment `clock` says once the folder's been looked through), changed ones to
-    be read again, gone ones dropped. Nothing is dropped while its drive isn't there, nor under
-    a folder that couldn't be listed. Returns how many are new, changed or gone."""
-    if not connected(folder):
+    be read again, gone ones dropped. Nothing is dropped while its drive isn't there (or the
+    folder the owner added is missing from it: `there`), nor under a folder that couldn't be
+    listed. Returns how many are new, changed or gone."""
+    if not there(folder, roots(conn)):
         return 0
     unseen: list[str] = []
     found = {key(path): (path, size, modified) for path, size, modified in walk(folder, unseen)}
-    if not connected(folder):
+    if not there(folder, roots(conn)):
         return 0  # its drive went while it was looked through: nothing's known of it
     changed = 0
     with arriving:
@@ -285,12 +341,18 @@ def read_again(conn: sqlite3.Connection, path: str) -> None:
 
 def read_one(conn: sqlite3.Connection, programs: Programs, now: datetime) -> bool:
     """Reads the next video not yet read with ffprobe, or whose facts an older Tatami worked out
-    (from what was read then, unless the file changed). False when none waits."""
-    row = conn.execute(
+    (from what was read then, unless the file changed). False when none waits that can be
+    reached now: one whose drive isn't there (`there`) waits for it, and is never taken for
+    deleted."""
+    known = roots(conn)
+    is_there = reachable(known)
+    waiting = conn.execute(
         "SELECT id, path FROM files WHERE problem IS NULL AND (facts IS NULL OR "
-        "COALESCE(json_extract(facts, '$.version'), 1) < ?) ORDER BY id LIMIT 1",
+        "COALESCE(json_extract(facts, '$.version'), 1) < ?) ORDER BY id",
         (FACTS_VERSION,),
-    ).fetchone()
+    )
+    row = next((each for each in waiting if is_there(each["path"])), None)
+    waiting.close()
     if row is None:
         return False
     path = Path(row["path"])
@@ -301,8 +363,9 @@ def read_one(conn: sqlite3.Connection, programs: Programs, now: datetime) -> boo
             conn.execute("UPDATE files SET problem = ? WHERE id = ?", (str(error), row["id"]))
         return True
     except OSError:
-        with conn:
-            conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
+        if there(row["path"], known):  # gone, while its place is there
+            with conn:
+                conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
         return True
     stat = path.stat()
     with conn:

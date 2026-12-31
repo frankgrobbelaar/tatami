@@ -421,6 +421,31 @@ def test_a_swap_is_forgotten_once_the_line_changes_otherwise(
     assert line(conn) == [third, second, first]
 
 
+def test_videos_whose_source_folder_is_missing_wait_as_for_a_drive(
+    conn: sqlite3.Connection, videos: Path, paths: DataPaths, stand: Stand, tmp_path: Path
+):
+    """The letter is there but the folder the owner added isn't (another disk under that
+    letter): its videos wait for it, and the job says which folder. They aren't dropped from the
+    job, nor left alone as gone."""
+    found = jobs.Jobs(
+        paths, lambda: Programs(("ffmpeg",), ("ffprobe",)), now=Clock(DAY), shrinker=stand,
+        places=Places(root_of=lambda _: paths.root),
+    )  # fmt: skip
+    job_id = found.add(conn, "now")
+    videos.rename(tmp_path / "Elsewhere")
+    found.start()
+    try:
+        assert found.wait(10)
+    finally:
+        found.stop()
+
+    row = conn.execute("SELECT state, waiting_for FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    assert row["waiting_for"] == f"{videos} to be there"
+    assert stand.order == []
+    assert set(states(conn).values()) == {"waiting"}
+    assert len(states(conn)) == 3
+
+
 def test_a_drive_not_connected_waits(
     conn: sqlite3.Connection, videos: Path, paths: DataPaths, stand: Stand
 ):

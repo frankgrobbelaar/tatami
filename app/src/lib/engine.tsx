@@ -473,6 +473,9 @@ export interface FolderNode {
   tick: "all" | "some" | "none";
   /** False while its drive isn't there. */
   connected: boolean;
+  /** False while its drive is there but the folder added (it, or the one it's under) isn't on
+   * it: the letter may hold another disk now, or the folder was moved or renamed. */
+  found: boolean;
   reading: boolean;
 }
 
@@ -695,7 +698,7 @@ export interface JobNow extends JobSummary {
   why: string | null;
   /** "said 8 h 00, took 7 h 52", in seconds. */
   lastNight: { said: number; took: number } | null;
-  /** "the night (23:00)", "room on D:", "F: to be connected" */
+  /** "the night (23:00)", "room on D:", "F: to be connected", "F:\Phone to be there" */
   waitingFor: string | null;
   file: FileNow | null;
   /** A tonight job's nights, past and planned; none for "now". */

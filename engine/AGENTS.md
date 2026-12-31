@@ -121,7 +121,9 @@ changes, in Tatami's terms. Build Jobs to them.
   there). Without room the job pauses itself and says what it needs.
 - **A drive that isn't connected**: its videos wait while the others go, and one whose drive goes
   mid-way goes back in line, not counted as a try. Each drive is asked once a round, as an
-  unplugged network share can take a while to answer.
+  unplugged network share can take a while to answer. A letter isn't a drive: a folder the owner
+  added that's missing whole from its drive is waited for the same way (`library.there`), never
+  taken for its videos deleted, and nothing is dropped from `files` while its place isn't there.
 - **The PC check** tries each encoder ffmpeg has on a made-up picture (`testsrc2`), keeps what one
   said when it didn't start (a driver too old, say), and times from ffmpeg's own progress, so
   starting doesn't count. It runs in a process of its own, so a driver that fails takes only that

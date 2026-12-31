@@ -51,6 +51,7 @@ export function folder(
     tickedBytes: 0,
     tick: "none",
     connected: true,
+    found: true,
     reading: false,
     ...change,
   };

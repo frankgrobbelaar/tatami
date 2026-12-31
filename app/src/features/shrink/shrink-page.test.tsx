@@ -242,6 +242,20 @@ describe("ShrinkPage", () => {
     expect(screen.getByRole("button", { name: "Open F:\\Phone" })).toBeDisabled();
   });
 
+  it("says a folder that isn't on its drive, and doesn't open it", async () => {
+    engine({
+      "/sources": {
+        ...SOURCES,
+        roots: [VIDEOS, { ...PHONE, found: false }],
+      } satisfies Sources,
+    });
+    renderShrink();
+
+    expect(await screen.findByText("Folder not found")).toBeInTheDocument();
+    expect(screen.queryByText("Drive not connected")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open F:\\Phone" })).toBeDisabled();
+  });
+
   it("keeps the choices: where the copies go, the originals, quality and format", async () => {
     const fetch = engine();
     renderShrink(READY);

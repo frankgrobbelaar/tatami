@@ -12,6 +12,7 @@ import pytest
 
 from tatami import library
 from tatami.config import DataPaths
+from tatami.ffmpeg import Programs
 from tests.working import DAY, FOUND, MB
 
 
@@ -96,6 +97,52 @@ def test_nothing_is_dropped_when_the_drive_goes_while_its_looked_through(
     monkeypatch.setattr(library, "walk", nothing)
 
     assert library.index(conn, str(videos), lambda: DAY) == 0
+    assert len(paths_in(conn)) == 3
+
+
+def test_a_source_whose_folder_is_missing_keeps_its_videos(
+    conn: sqlite3.Connection, videos: Path, tmp_path: Path
+):
+    """A drive's letter can come to hold another disk (drives swapped, or given new letters):
+    the folder the owner added is missing whole, which isn't its videos being deleted. Nothing
+    is forgotten: it's as a drive that isn't connected."""
+    videos.rename(tmp_path / "Elsewhere")
+
+    assert not library.there(str(videos / "Garden.mp4"), library.roots(conn))
+    assert library.index(conn, str(videos), lambda: DAY) == 0
+    assert library.index(conn, str(videos / "Holidays"), lambda: DAY) == 0
+    assert len(paths_in(conn)) == 3
+
+
+def test_the_reader_forgets_nothing_it_cant_reach(
+    conn: sqlite3.Connection, videos: Path, tmp_path: Path
+):
+    """Videos to be read (again, after an update that reads more of them) whose folder isn't
+    there now wait for it: they aren't taken for deleted."""
+    with conn:
+        conn.execute("UPDATE files SET facts = NULL")
+    videos.rename(tmp_path / "Elsewhere")
+
+    assert library.read_one(conn, Programs(("ffmpeg",), ("ffprobe",)), DAY) is False
+
+    assert len(paths_in(conn)) == 3
+
+
+def test_the_reader_forgets_nothing_on_a_drive_that_isnt_connected(
+    conn: sqlite3.Connection, videos: Path, monkeypatch: pytest.MonkeyPatch
+):
+    with conn:
+        conn.execute("UPDATE files SET facts = NULL")
+    for name in ("Concert 2018.mkv", "Holidays/Beach.mkv", "Garden.mp4"):
+        (videos / name).unlink()  # as a drive that went: nothing under its letter
+
+    def not_there(_path: str) -> bool:
+        return False
+
+    monkeypatch.setattr(library, "connected", not_there)
+
+    assert library.read_one(conn, Programs(("ffmpeg",), ("ffprobe",)), DAY) is False
+
     assert len(paths_in(conn)) == 3
 
 

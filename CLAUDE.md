@@ -274,6 +274,12 @@ Everything decided so far. Don't ask again; change only with the owner.
   - Work nothing will carry on from (the pieces of a video moved away part way, failed for good,
     or whose job is over) is cleared out daily once it's 7 days old and no job in line holds its
     video (0.5.1): Tatami's own files only, as a cancel clears them.
+  - A letter isn't a drive (0.5.2; the owner's drives had other letters from one day to the
+    next): a folder the owner added that's missing whole from a drive that's there (the letter
+    holds another disk now, or the folder was moved or renamed) is waited for as a drive that
+    isn't connected is. Shrink says "Folder not found", a job says which folder it waits for,
+    and nothing read or ticked is forgotten; removing a folder that's really gone is the
+    owner's. A video still to be read on a drive that isn't there waits for it too.
 - Kura's care carries over: a copy is checked (its length, every stream, a full decode, VMAF)
   before it takes an original's place; the room on a drive is checked first; a file keeps its name,
   extension and dates (so media server apps keep their watched marks and nothing shows as new); a
@@ -491,8 +497,11 @@ Everything decided so far. Don't ask again; change only with the owner.
   on the jobs in Next (the engine's `run_now` returns at once for the head job). It needs a
   control on the job now, which is the owner's to ask for.
 - A drive whose letter changed: its videos are known again under the new letter (what was read
-  and measured comes along), but the journal still names the old letter, so originals kept in
-  its quarantine wait for that letter, and Put back does too.
+  and measured comes along) once the owner adds its folders there, but the folders added, the
+  ticks, the jobs in line and the journal still name the old letter: they wait for it, and so
+  do originals kept in its quarantine, and Put back. A whole drive added as a folder (`E:\`)
+  can't be told from another disk under its letter. Knowing a drive by its volume, not its
+  letter, would settle all of it.
 - The nights' hours: when the night starts as it ends (the whole day), its row shows 25 labels,
   two the same.
 - The shell's commands that wait on Windows are synchronous (a slow one holds the window); the

@@ -2594,6 +2594,10 @@
             "type": "boolean",
             "title": "Connected"
           },
+          "found": {
+            "type": "boolean",
+            "title": "Found"
+          },
           "reading": {
             "type": "boolean",
             "title": "Reading"
@@ -2609,6 +2613,7 @@
           "tickedBytes",
           "tick",
           "connected",
+          "found",
           "reading"
         ],
         "title": "Folder"

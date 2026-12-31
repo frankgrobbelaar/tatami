@@ -188,7 +188,7 @@ Built so far, in `app/src/components/`:
 | `nights.tsx` | **A tonight job's nights**: `Nights` with the job's `nights` and the night's hours. One row a night, each video a block as long as it takes (done solid, the one now with its own fill, the rest dotted), the hours along the top, a line where it is now and the accent's line where it ends |
 | `compare.tsx` | **Before and after**: `Compare` with the two pictures, their names (`beforeLabel`, `afterLabel`) and a `caption`. A line between them, dragged with the pointer, or moved from the keyboard on its handle (a slider: arrows by 5, Shift by 10, Page Up and Down by 20, Home and End) |
 | `tick-box.tsx` | A tick's look: `TickBox` with `tick` (`all`, `some` or `none`). What it ticks is the row around it, a button with `role="checkbox"` and `aria-checked` (`mixed` for some) |
-| `tag.tsx` | A word on a row in a dashed pill: why a video is left alone, a drive not connected |
+| `tag.tsx` | A word on a row in a dashed pill: why a video is left alone, a drive not connected, a folder not found |
 | `arrow.tsx` | The arrow between two things ("2.4 TB → 0.9 TB", "D:\\Videos → replace the originals"), drawn as an icon as the themes' fonts have none, read as "to" |
 | `status-mark.tsx` | **A status by its shape**: `StatusMark` with `status` (`done`, the stamped square, Sumi's seal; `working`, pulsing; `planned`, dotted; `problem`, hatched) and `className`. Hidden from screen readers: the words beside it say what it is |
 | `theme-picker.tsx` | The three themes as cards with their swatches, `value` and `onChange` (Settings › General). The one part that shows a theme other than the one worn |

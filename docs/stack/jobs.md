@@ -24,8 +24,12 @@ low priority, one at a time. `probe.py` keeps ffprobe's report by path, size and
 video read before isn't read again. From the report it keeps what the tree and the plan need
 (`core/facts.py`): the picture's label ("H.264 · 1080p"), size, rate, HDR and length, whether
 Tatami made it, and why it's left alone in each format (`core/decide.py`), so the tree never
-reads a report again. A drive that isn't connected keeps its videos; Shrink reads every source
-again when asked and the last reading is a minute old. A video a job shrinks in its place, or puts
+reads a report again. A drive that isn't connected keeps its videos, and a letter isn't a drive:
+a folder the owner added that's missing whole from a drive that's there keeps its videos too
+(`library.there`: the letter may hold another disk now, or the folder was moved or renamed). The
+tree says "Drive not connected" or "Folder not found", a video still to be read waits for its
+place, and nothing read or ticked is forgotten; a folder added that's really gone is the owner's
+to remove. Shrink reads every source again when asked and the last reading is a minute old. A video a job shrinks in its place, or puts
 back, is read again at once (`library.read_again`): the tree shows it shrunk straight away, then
 its copy's label once read, and an original put back with its own size.
 
@@ -140,8 +144,9 @@ it and frozen for the bar once the job begins.
   video caught mid-step is done (its swap finished), back in line, or failed once a crash cut it
   short twice.
 - **Drives gone, files held open, room.** A video whose drive isn't connected waits ("F: to be
-  connected") while the others go; one that isn't there though its drive is, is left alone ("It
-  isn't there any more: it was moved, renamed or deleted."). One open in another program is tried again after the others,
+  connected") while the others go, and so does one whose folder, as the owner added it, is
+  missing from its drive ("F:\Phone to be there"); one that isn't there though its place is, is
+  left alone ("It isn't there any more: it was moved, renamed or deleted."). One open in another program is tried again after the others,
   then every 30 s for 10 minutes, then left alone with the reason. A drive without room for the
   copy makes the video wait ("room on D:") and the owner is told once; the job carries on by
   itself when there's room, looked at every 30 s.

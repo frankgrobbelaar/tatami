@@ -126,7 +126,8 @@ function FolderRow({
   depth: number;
   actions: TreeActions;
 }) {
-  const open = actions.open.has(folder.path) && folder.connected;
+  const there = folder.connected && folder.found;
+  const open = actions.open.has(folder.path) && there;
   const root = depth === 0;
   const Chevron = open ? ChevronDown : ChevronRight;
   const counts = useId();
@@ -137,7 +138,7 @@ function FolderRow({
           type="button"
           aria-label={`${open ? "Close" : "Open"} ${folder.name}`}
           aria-expanded={open}
-          disabled={!folder.connected}
+          disabled={!there}
           onClick={() => actions.toggle(folder.path)}
           className="press inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-4 text-muted after:absolute after:-inset-2.5 hover:text-fg disabled:cursor-default disabled:opacity-40"
         >
@@ -168,12 +169,16 @@ function FolderRow({
             className={cn(
               "min-w-0 flex-1 truncate",
               root && "font-mono text-13.5",
-              !folder.connected && "text-faint",
+              !there && "text-faint",
             )}
           >
             {folder.name}
           </span>
-          {!folder.connected && <Tag className="text-muted">Drive not connected</Tag>}
+          {!there && (
+            <Tag className="text-muted">
+              {folder.connected ? "Folder not found" : "Drive not connected"}
+            </Tag>
+          )}
           {folder.reading && folder.videos === 0 ? (
             <span id={counts} className="flex items-center gap-2 text-12.5 text-muted">
               <StatusMark status="working" />

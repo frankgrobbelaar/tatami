@@ -45,7 +45,8 @@ class Folder(ApiModel):
     ticked: int
     ticked_bytes: int
     tick: Tick
-    connected: bool
+    connected: bool  # its drive is there
+    found: bool  # on a drive that's there: the folder the owner added, which it is or is under
     reading: bool
 
 
@@ -338,6 +339,7 @@ def _sources(conn: Database, reader: Reading) -> Sources:
 def _folder(snapshot: library.Snapshot, reader: Reading, path: str, name: str) -> Folder:
     under = snapshot.under(path)
     chosen = [each for each in under if each.ticked]
+    connected = library.connected(path)
     return Folder(
         path=path,
         name=name,
@@ -346,7 +348,8 @@ def _folder(snapshot: library.Snapshot, reader: Reading, path: str, name: str) -
         ticked=len(chosen),
         ticked_bytes=sum(each.bytes for each in chosen),
         tick=ticks.state(len(chosen), sum(1 for each in under if each.tickable)),
-        connected=library.connected(path),
+        connected=connected,
+        found=not connected or library.there(path, snapshot.roots),
         reading=reader.reading(path),
     )
 

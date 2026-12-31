@@ -142,6 +142,18 @@ def test_jobs_in_line_move_and_one_runs_now_in_place_of_the_job_now(
     assert over["bytesAfter"] == over["bytesBefore"]  # cancelled before any was shrunk
 
 
+def test_a_folder_added_that_is_missing_from_its_drive_says_so(client: TestClient, tmp_path: Path):
+    folder = tmp_path / "Videos"
+    folder.mkdir()
+    (folder / "Concert 2018.mkv").write_bytes(b"\0" * MB)
+    client.post("/sources", json={"paths": [str(folder)]})
+    folder.rename(tmp_path / "Elsewhere")
+
+    root = client.get("/sources").json()["roots"][0]
+
+    assert (root["connected"], root["found"]) == (True, False)  # its drive is there; it isn't
+
+
 def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path: Path):
     folder = tmp_path / "Videos"
     (folder / "Holidays").mkdir(parents=True)
@@ -153,7 +165,8 @@ def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path:
     added = client.post("/sources", json={"paths": [str(folder)]}).json()
     assert added["roots"][0] | {"reading": False} == {
         "kind": "folder", "path": str(folder), "name": str(folder), "videos": 0, "bytes": 0,
-        "ticked": 0, "tickedBytes": 0, "tick": "none", "connected": True, "reading": False,
+        "ticked": 0, "tickedBytes": 0, "tick": "none", "connected": True, "found": True,
+        "reading": False,
     }  # fmt: skip
     again = client.post("/sources", json={"paths": [str(folder / "Holidays")]}).json()
     assert len(again["roots"]) == 1  # inside a source already

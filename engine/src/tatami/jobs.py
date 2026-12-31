@@ -495,6 +495,9 @@ class Jobs:
         if not rows:
             return None
         drives: dict[str, bool] = {}
+        # On a drive that's there, the folder the owner added must be too: a letter that holds
+        # another disk isn't the drive the video is on (library.homes_missing).
+        missing = library.homes_missing(library.roots(conn))
         waits: list[str] = []
         others_left = any(row["held_since"] is None for row in rows)
         for row in rows:
@@ -503,6 +506,10 @@ class Jobs:
                 drives[drive] = self._connected(row["path"])
             if not drives[drive]:
                 waits.append(f"{drive} to be connected")
+                continue
+            home = missing(row["path"])
+            if home is not None:
+                waits.append(f"{home} to be there")
                 continue
             until = moment(row["held_until"])
             if until is not None and until > now:

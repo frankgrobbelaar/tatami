@@ -102,6 +102,8 @@ def follow(
         return set()
     kept = speeds.kept(conn)
     held = set(library.in_jobs(conn))
+    # A video's place: its drive, and the folder the owner added on it (library.there).
+    connected = library.reachable(library.roots(conn), connected)
     snapshots: dict[str, tuple[library.Snapshot, dict[str, library.Video]]] = {}
     changed: set[int] = set()
     for job in line:
