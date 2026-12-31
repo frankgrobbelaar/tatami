@@ -8,6 +8,8 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-31
+
 ### Added
 - **End after this video.** The job now's menu ends the job once the video it's working on is
   done: that video is finished, checked and put in place, no other starts, and the rest stay as
