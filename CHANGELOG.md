@@ -8,6 +8,8 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+## 0.5.2 - 2026-12-31
+
 ### Fixed
 - After an update that reads more of each video (0.5.0 was one), the videos on a drive that
   wasn't connected left Shrink one by one, each taken for deleted as its turn to be read came,
