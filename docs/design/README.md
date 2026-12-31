@@ -47,3 +47,9 @@ video it's on with Keep going, Done with a job that ended early, and a job waiti
 with Start now, in Sumi dark and light, its pictures in [controls/](controls/). They're drawn by
 `app/src/features/jobs/controls-screens.test.tsx` and taken again the same way, from
 `controls-<screen>-sumi-<scheme>.png`.
+
+[shrink-says.html](shrink-says.html) is what Shrink says before a job starts (2026-12-31), drawn
+after it was built too: the videos a copy couldn't keep whole, each with why under its name, and a
+drive that isn't connected, in Sumi dark and light, its pictures in [shrink-says/](shrink-says/).
+They're drawn by `app/src/test/pages-screens.test.tsx` and taken again the same way, from
+`shrink-<screen>-sumi-<scheme>.png`.

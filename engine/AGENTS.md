@@ -9,8 +9,8 @@ videos, measuring them, shrinking them and checking every copy. Python 3.14, run
 
 | What | Where |
 | --- | --- |
-| Rules about videos: what's worth shrinking, plans, quality targets, checks, estimates and times | `src/tatami/core/`, pure functions only: `media` (what a video holds), `decide` (left alone, and why), `encode` (each encoder's options), `search` (the quality search's steps), `pieces` and `manifest` (shrinking in pieces), `layers` and `matroska` (Dolby Vision and HDR10+ carried over), `checks`, `speeds`, `sizes`, `progress`, `hardware`, `languages` (languages as files name them) and `keeping` (which tracks Only these languages keeps), `whisper` (where Whisper listens and what its answers come to) |
-| Reaching the world: files, ffmpeg, the graphics card | modules beside `core/`, one per outside thing, each small and replaceable: `ffmpeg` (running it), `probe`, `trial` (a copy tried before the work), `search`, `shrink` (one video, start to end), `layers` (dovi_tool and hdr10plus_tool), `verify`, `swap` (the journaled swap and put back), `places` (work and quarantine folders), `quarantine` (the clear-out), `speeds`, `hardware` and `pc_check` (this PC), `preferences` (the settings the engine reads), `whisper` (the model, on ONNX Runtime) and `naming` (naming sound tracks' languages, in the background and in a job) |
+| Rules about videos: what's worth shrinking, plans, quality targets, checks, estimates and times | `src/tatami/core/`, pure functions only: `media` (what a video holds), `decide` (left alone, and why), `encode` (each encoder's options), `search` (the quality search's steps), `pieces` and `manifest` (shrinking in pieces), `layers` and `matroska` (Dolby Vision and HDR10+ carried over), `checks`, `speeds`, `sizes`, `progress`, `hardware`, `languages` (languages as files name them) and `keeping` (which tracks Only these languages keeps), `letters` (paths on a drive that has another letter now), `whisper` (where Whisper listens and what its answers come to) |
+| Reaching the world: files, ffmpeg, the graphics card | modules beside `core/`, one per outside thing, each small and replaceable: `ffmpeg` (running it), `probe`, `trial` (a copy tried before the work), `search`, `shrink` (one video, start to end), `layers` (dovi_tool and hdr10plus_tool), `verify`, `swap` (the journaled swap and put back), `places` (work and quarantine folders), `quarantine` (the clear-out), `drives` (each drive known by its volume, on `system.volumes`), `speeds`, `hardware` and `pc_check` (this PC), `preferences` (the settings the engine reads), `whisper` (the model, on ONNX Runtime) and `naming` (naming sound tracks' languages, in the background and in a job) |
 | The API the UI calls | `src/tatami/api/<feature>.py`, one `APIRouter` per feature, included in `api/__init__.py` |
 | Shared API pieces | `src/tatami/api/common.py` (`ApiModel`, `Paths`, `Database`, `Toolbox`) |
 | The schema | `src/tatami/migrations.py`, append-only |
@@ -121,9 +121,22 @@ changes, in Tatami's terms. Build Jobs to them.
   there). Without room the job pauses itself and says what it needs.
 - **A drive that isn't connected**: its videos wait while the others go, and one whose drive goes
   mid-way goes back in line, not counted as a try. Each drive is asked once a round, as an
-  unplugged network share can take a while to answer. A letter isn't a drive: a folder the owner
-  added that's missing whole from its drive is waited for the same way (`library.there`), never
-  taken for its videos deleted, and nothing is dropped from `files` while its place isn't there.
+  unplugged network share can take a while to answer. A folder the owner added that's missing whole
+  from its drive is waited for the same way (`library.Reach`), never taken for its videos deleted,
+  and nothing is dropped from `files` while its place isn't there.
+- **A letter isn't a drive** ([docs/stack/jobs.md](../docs/stack/jobs.md#a-drives-letter)). What's
+  kept with a path that must outlive its letter keeps the drive's volume beside it
+  (`system.volume_at`): a folder added, a job's own folders, a swap, the folder copies go to. A new
+  record like these does too, and `drives.follow` brings it along. Before anything is moved or
+  deleted at a path from the records, ask `system.same_drive`: another drive may have its letter.
+  Compare and name by `system.on_drive`, never the whole path, what's on the drive itself (work
+  folders, manifests). For a job ask by its own folders (`library.sources_of`), never Shrink's list:
+  the owner may have taken them off it.
+- **Paths change under you**: `drives.follow` rewrites them all at once. What reads a path or the
+  choices to write them again does both inside `db.writing` (a transaction from its first read),
+  and a screen sends only what was changed (`PUT /choices`): what it shows of the rest may be old.
+- **A drive can go at any moment**, in the check too. Before a problem is laid at a video's door
+  (left alone, or failed for good), ask whether its drive, or the work's, is still there.
 - **The PC check** tries each encoder ffmpeg has on a made-up picture (`testsrc2`), keeps what one
   said when it didn't start (a driver too old, say), and times from ffmpeg's own progress, so
   starting doesn't count. It runs in a process of its own, so a driver that fails takes only that
@@ -131,7 +144,9 @@ changes, in Tatami's terms. Build Jobs to them.
   be the job's too.
 - **Tests** never write to a drive's real quarantine: a fixture keeps it in the test's own folder.
   They drive the worker until nothing more can be done now, and they hold a file open with
-  Python's `open()` to have it open in another program, as Windows sees it.
+  Python's `open()` to have it open in another program, as Windows sees it. They see none of this
+  PC's drives (`no_real_drives`): the `letters` fixture makes some up, to unplug, plug in under
+  another letter, or put another one in place of.
 
 How Tatami runs ffmpeg is in [docs/stack/ffmpeg.md](../docs/stack/ffmpeg.md#running-it).
 

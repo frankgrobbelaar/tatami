@@ -15,7 +15,7 @@ from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
-from tatami import jobs, library, probe
+from tatami import jobs, library, probe, system
 from tatami.api.common import ApiModel, Database, Paths, Reading, Toolbox, Working
 from tatami.core import moved, timeline
 from tatami.core.facts import label
@@ -885,7 +885,10 @@ def card_of(
         still_kept
         and not put_back_ok
         and kept["keep"] == "week"
-        and not library.connected(kept["quarantine"])
+        and not (
+            library.connected(kept["quarantine"])
+            and system.same_drive(kept["quarantine"], kept["volume"], system.volumes())
+        )
     )
     quality = choices.get("quality")
     tracks = _tracks(conn, programs, target)

@@ -1,12 +1,14 @@
 """What the engine asks of Windows: that the programs it starts end with it; whether a file is in
-use; the drive a path is on (its volume's top folder); and a file's times and attributes, which a
-copy takes from its original."""
+use; the drive a path is on (its volume's top folder), and what stands behind each drive's letter
+now; and a file's times and attributes, which a copy takes from its original."""
 
 import ctypes
 import os
+import string
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 _KILL_ON_JOB_CLOSE = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 _EXTENDED_LIMITS = 9  # JobObjectExtendedLimitInformation
@@ -19,6 +21,10 @@ _OPEN_EXISTING = 3
 _BACKUP_SEMANTICS = 0x02000000  # FILE_FLAG_BACKUP_SEMANTICS: lets a folder be opened too
 _SHARING_VIOLATION = 32  # ERROR_SHARING_VIOLATION
 _INVALID_ATTRIBUTES = 0xFFFFFFFF
+_REMOVABLE, _FIXED, _REMOTE = 2, 3, 4  # DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_REMOTE
+_QUIET = 0x0001  # SEM_FAILCRITICALERRORS: an empty card reader doesn't ask for a card
+_SHARE = "\\\\"  # how a network drive's share begins
+_NOT_A_SHARE = 2250  # ERROR_NOT_CONNECTED: the letter stands for no share
 HIDDEN = 0x2  # FILE_ATTRIBUTE_HIDDEN
 READ_ONLY = 0x1  # FILE_ATTRIBUTE_READONLY
 # The attributes a copy takes from its original: read-only, hidden, system, archive, not
@@ -224,6 +230,114 @@ def volume_of(path: Path) -> Path:
     if not _kernel().GetVolumePathNameW(str(path), buffer, len(buffer)):
         return Path(path.anchor)
     return Path(buffer.value)
+
+
+def top_of(path: str) -> str:
+    """The top folder of a path's drive, by its letter ("D:\\"), or a share's."""
+    anchor = PureWindowsPath(path).anchor or Path(path).anchor
+    return anchor.upper() if anchor[1:2] == ":" else anchor
+
+
+def on_drive(path: str) -> str:
+    """Where a path is on its drive, to compare and name by: the same whatever letter the drive
+    has, in any case."""
+    return path[len(top_of(path)) :].casefold()
+
+
+def volumes() -> dict[str, str]:
+    """The drives that have a letter now: each one's top folder ("E:\\"), with what tells the
+    drive from every other whatever its letter. A disk has its volume's serial number
+    ("1A2B-3C4D"), its own till it's formatted; a network drive its share
+    ("\\\\server\\films"); and "" is one with neither to go by (a letter that stands for a
+    folder). One that can't be asked now (locked, or a card reader with no card) isn't in it.
+    No network drive is asked anything, so one whose server is off holds nothing up."""
+    if sys.platform != "win32":
+        return {}
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetDriveTypeW.argtypes = (ctypes.c_wchar_p,)
+    kernel.QueryDosDeviceW.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32)
+    before = ctypes.c_uint32()
+    kernel.SetThreadErrorMode(_QUIET, ctypes.byref(before))
+    found: dict[str, str] = {}
+    try:
+        there = kernel.GetLogicalDrives()
+        for place, letter in enumerate(string.ascii_uppercase):
+            if not there >> place & 1:
+                continue
+            top = f"{letter}:\\"
+            kind = kernel.GetDriveTypeW(top)
+            if kind == _REMOTE:
+                if (share := _share_of(f"{letter}:")) is not None:
+                    found[top] = share
+            elif kind in (_FIXED, _REMOVABLE):
+                target = ctypes.create_unicode_buffer(1024)
+                kernel.QueryDosDeviceW(f"{letter}:", target, len(target))
+                if target.value.startswith("\\??\\"):  # a folder given a letter (subst)
+                    found[top] = ""
+                elif (serial := _serial(kernel, top)) is not None:
+                    found[top] = serial
+    finally:
+        kernel.SetThreadErrorMode(before.value, None)
+    return found
+
+
+def _serial(kernel: ctypes.WinDLL, top: str) -> str | None:
+    """A volume's serial number as Windows writes it; "" for one that has none, and None when
+    the volume can't be asked."""
+    serial = ctypes.c_uint32()
+    asked = kernel.GetVolumeInformationW(
+        ctypes.c_wchar_p(top), None, 0, ctypes.byref(serial), None, None, None, 0
+    )
+    if not asked:
+        return None
+    return f"{serial.value >> 16:04X}-{serial.value & 0xFFFF:04X}" if serial.value else ""
+
+
+def _share_of(letter: str) -> str | None:
+    """The share a network drive's letter stands for; "" when it stands for none (another kind
+    of network's), and None when Windows can't say now (it isn't signed in to it yet, say)."""
+    buffer = ctypes.create_unicode_buffer(1024)
+    length = ctypes.c_uint32(len(buffer))
+    network = ctypes.WinDLL("mpr")
+    code = network.WNetGetConnectionW(ctypes.c_wchar_p(letter), buffer, ctypes.byref(length))
+    if buffer.value.startswith(_SHARE):
+        return buffer.value.casefold()
+    return "" if code in (0, _NOT_A_SHARE) else None
+
+
+def volume_at(path: str, now: Mapping[str, str]) -> str | None:
+    """What tells the drive at a path's letter from every other, by `volumes` as they are `now`;
+    "" when it has nothing to go by (a share named in the path too: it's its own name), and
+    None when it isn't there or can't be asked."""
+    top = top_of(path)
+    return "" if top.startswith(_SHARE) else now.get(top)
+
+
+def same_drive(path: str, volume: str | None, now: Mapping[str, str]) -> bool:
+    """Whether the drive at a path's letter is the one known there as `volume` (or could be:
+    nothing is known to tell it by)."""
+    return not volume or volume_at(path, now) == volume
+
+
+def same_volume(one: str | None, other: str | None) -> bool:
+    """Whether two drives known by these are one, or could be: there's nothing to tell one of
+    them by."""
+    return not one or not other or one == other
+
+
+def is_share(volume: str) -> bool:
+    return volume.startswith(_SHARE)
+
+
+def same_but_server(one: str, other: str) -> bool:
+    """Whether two shares are the same but for the server's name: it may be one server, by its
+    name and by its address."""
+    return is_share(one) and is_share(other) and _on_server(one) == _on_server(other)
+
+
+def _on_server(share: str) -> str:
+    """What a share is called on its server: "films" for "\\\\server\\films"."""
+    return share.removeprefix(_SHARE).partition("\\")[2]
 
 
 def in_use(path: Path) -> bool:

@@ -2,14 +2,19 @@
 
 import os
 import sqlite3
+from dataclasses import replace
 from datetime import timedelta
 from fractions import Fraction
 from pathlib import Path
 
-from tatami import jobs, leftovers, shrink
+from tatami import hardware, jobs, leftovers, library, shrink
+from tatami.config import DataPaths
+from tatami.core.encode import ENCODERS
+from tatami.core.hardware import GIB
 from tatami.core.manifest import Manifest, Piece, Source
+from tatami.hardware import Facts as PcFacts
 from tatami.places import WORK, Places
-from tests.working import DAY, Clock, a_job_of
+from tests.working import CHECKED, DAY, MB, NVIDIA, Clock, Letters, a_job_of, read
 
 OLD = timedelta(days=8)
 
@@ -104,6 +109,45 @@ def test_only_tatamis_own_work_is_cleared(conn: sqlite3.Connection, videos: Path
     assert (someones / "notes.txt").is_file()
     assert (unreadable / "manifest.json").is_file()
     assert (top / "stray.bin").is_file()
+
+
+def test_work_goes_on_being_a_jobs_when_its_drive_has_another_letter(
+    conn: sqlite3.Connection, letters: Letters, paths: DataPaths
+):
+    """The manifest still names the video by the letter its drive had."""
+    top = letters.plug("M", "1A2B-3C4D")
+    (top / "Videos").mkdir()
+    (top / "Videos" / "Garden.mp4").write_bytes(b"\0" * MB)
+    library.add_sources(conn, [str(top / "Videos")], DAY)
+    library.index(conn, str(top / "Videos"), lambda: DAY)
+    read(conn)
+    hardware.keep(conn, PcFacts((NVIDIA,), "Intel Core i5-9600K", 6, 24 * GIB), CHECKED)
+    worker = jobs.Jobs(paths, lambda: None, now=Clock(DAY), places=letters.places())
+    a_job_of(worker, conn, top / "Videos", "tonight", "Garden.mp4")
+    left = _work(top, top.with_name("E") / "Videos" / "Garden.mp4", age=OLD)
+    apart = _work(top, top.with_name("E") / "Videos" / "Walk.mkv", age=OLD, name="00f0")
+
+    assert leftovers.clear(conn, DAY, letters.places(), connected=letters.connected) == 1
+
+    assert left.is_dir()
+    assert not apart.exists()
+
+
+def test_a_film_part_done_carries_on_from_its_manifest_under_another_letter(letters: Letters):
+    top = letters.plug("E", "1A2B-3C4D")
+    video = top / "Videos" / "Concert 2018.mkv"
+    left = _work(top, video, age=OLD)
+    source = Source(str(video), 1_000_000, 1_700_000_000_000_000_000)
+
+    def made(source: Source) -> Manifest | None:
+        return shrink._manifest(left, source, ENCODERS["hevc_nvenc"], 24.0, "same")  # pyright: ignore[reportPrivateUsage]
+
+    moved = replace(source, path=str(top.with_name("M") / "Videos" / "Concert 2018.mkv"))
+    found = made(moved)
+    assert found is not None
+    assert found.source == moved
+    assert made(replace(source, path=str(top / "Trips" / "Concert 2018.mkv"))) is None
+    assert made(replace(source, size=2_000_000)) is None  # another video in its place
 
 
 def test_work_on_a_drive_that_isnt_connected_waits_for_it(

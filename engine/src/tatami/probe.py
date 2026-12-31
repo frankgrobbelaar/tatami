@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
+from tatami import system
 from tatami.core.fields import Json
 from tatami.core.media import Media, container_of, media_from_ffprobe
 from tatami.core.pieces import MUXERS, Frames, frames_from_packets
@@ -89,7 +90,8 @@ def _moved(conn: sqlite3.Connection, path: Path, size: int, modified: int) -> sq
     (the one read last, of several). So what was read and measured of it (its quality search,
     the tracks named, how a copy of it ended) is kept. A file's size to the byte and its time
     to a ten-millionth of a second don't meet by chance; one still where it was read has a copy
-    here, which is read for itself."""
+    here, which is read for itself. So is one whose drive isn't connected: this may be its
+    backup."""
     found = next(
         (
             row
@@ -99,7 +101,7 @@ def _moved(conn: sqlite3.Connection, path: Path, size: int, modified: int) -> sq
                 (size, modified, str(path)),
             ).fetchall()
             if PureWindowsPath(row["path"]).suffix.casefold() == path.suffix.casefold()
-            and (key(row["path"]) == key(str(path)) or not Path(row["path"]).exists())
+            and (key(row["path"]) == key(str(path)) or _gone(row["path"]))
         ),
         None,
     )
@@ -110,6 +112,11 @@ def _moved(conn: sqlite3.Connection, path: Path, size: int, modified: int) -> sq
         conn.execute("UPDATE videos SET path = ? WHERE id = ?", (str(path), found["id"]))
     log.info("%s was moved or renamed: what was read of it is kept", path.name)
     return found
+
+
+def _gone(path: str) -> bool:
+    """Whether a file isn't there any more, though its drive is."""
+    return not Path(path).exists() and Path(system.top_of(path)).exists()
 
 
 def frames(programs: Programs, path: Path, media: Media) -> Frames:

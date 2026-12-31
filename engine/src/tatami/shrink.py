@@ -24,7 +24,7 @@ from fractions import Fraction
 from pathlib import Path, PurePath
 from typing import Literal, cast
 
-from tatami import __version__, layers, probe, search, swap, trial, verify
+from tatami import __version__, layers, library, probe, search, swap, trial, verify
 from tatami.core import manifest as manifests
 from tatami.core import pieces as cut
 from tatami.core import speeds
@@ -71,7 +71,7 @@ from tatami.naming import Naming
 from tatami.places import Places
 from tatami.speeds import learn
 from tatami.swap import InUseError, Keep, Swap
-from tatami.system import file_times
+from tatami.system import file_times, on_drive
 from tatami.system import in_use as open_elsewhere
 
 log = logging.getLogger(__name__)
@@ -152,7 +152,7 @@ def shrink(
     ShrinkError when something isn't the video's fault. With "Only these languages", `naming`
     names the sound tracks that don't say their language first (when the owner has it on)."""
     if not path.exists():
-        if not Path(path.anchor).exists():
+        if not library.connected(str(path)):
             return Outcome(path, offline(), 0)
         return Outcome(path, gone(), 0)  # moved, renamed or deleted since: nothing went wrong
     seconds: dict[Step, float] = {}
@@ -201,6 +201,10 @@ def shrink(
             places=places, now=now, report=report, stop=stop, rest=rest, seconds=seconds,
             before=before, every=every, accessed=accessed, keep=keep,
         )  # fmt: skip
+        if outcome.left_alone is not None and not (
+            library.connected(str(path)) and library.connected(str(work))
+        ):  # its drive went, or its copy's: what couldn't be read says nothing of the copy
+            return Outcome(path, offline(), before, seconds=outcome.seconds)
         _remember(conn, video_id, encoder, choice, media, keep, outcome, now())
         return outcome
     except FfmpegError as error:
@@ -442,6 +446,8 @@ def _make(
     try:
         as_it_is = path.stat()
     except FileNotFoundError:
+        if not library.connected(str(path)):  # the checked copy is kept for when it's back
+            return Outcome(path, offline(), before, seconds=seconds)
         _clear(work)
         return Outcome(path, gone(), before, seconds=seconds, work=worth)
     if (as_it_is.st_size, as_it_is.st_mtime_ns) != (source.size, source.modified):
@@ -604,13 +610,15 @@ def _manifest(
     if not isinstance(data, dict):
         return None
     found = manifests.from_json(cast("Json", data))
-    if found is None:
+    if found is None or found.encoder != encoder.name or found.quality != quality:
         return None
-    if found.source != source or found.encoder != encoder.name or found.quality != quality:
+    if (found.source.size, found.source.modified) != (source.size, source.modified):
+        return None
+    if on_drive(found.source.path) != on_drive(source.path):
         return None
     if found.setting != setting and not found.retried:
         return None
-    return found
+    return replace(found, source=source)  # its drive may have another letter since
 
 
 def _as_made(work: Path, plan: Manifest, copy: Path) -> Manifest:

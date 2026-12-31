@@ -5,10 +5,11 @@
  *
  *   node scripts/readme-pictures.mjs --screens app/src/test/pages-screens.test.tsx --out <folder>
  *
- * Shrink with nothing added, reading, measuring, measured and not fitting, while it loads and when
- * the engine couldn't answer or isn't running; Jobs running, waiting for the night, paused and with
- * nothing running, a job's videos and a finished video's card over it, and Cancel's question;
- * Setup's Tools step downloading, to download, ready and failed, and its last step, This PC,
+ * Shrink with nothing added, reading, measuring, measured and not fitting, with videos left alone
+ * and why, with a drive that isn't connected, while it loads and when the engine couldn't answer or
+ * isn't running; Jobs running, waiting for the night, paused and with nothing running, a job's
+ * videos and a finished video's card over it, and Cancel's question; Setup's Tools step
+ * downloading, to download, ready and failed, and its last step, This PC,
  * testing, done and on a PC with no graphics card; each of Settings' sections: Shrinking with the
  * processor doing the work, on a PC with no card and with a time it can't read; This PC testing,
  * not tested, with an encoder that didn't start and with no card; Restore's card with a backup
@@ -27,8 +28,11 @@ import { draw, engine, FFMPEG, framesShown, PENDING, press, shellAnswers, shot }
 import { SHOTS } from "./shots";
 import {
   CHOICES,
+  DRIVE_AWAY,
+  HOLIDAYS,
   JOBS,
   JOBS_NOW,
+  LEFT_ALONE,
   MEASURING,
   NO_SOURCES,
   NOT_FITTING,
@@ -38,7 +42,9 @@ import {
   PLAN,
   SHRINK_NOW,
   SOURCES,
+  TREES,
   VIDEOS,
+  video,
   WAITING,
 } from "./shrinking";
 
@@ -95,6 +101,29 @@ describe.runIf(SHOTS)("Every page and its states", () => {
     );
   });
 
+  it("shrink-left-alone", async () => {
+    // Why a copy couldn't keep each, in full, however narrow its row.
+    vi.useFakeTimers({ toFake: ["Date"], now: SHRINK_NOW });
+    shellAnswers();
+    const hike = video({ path: "D:\\Videos\\Holidays\\Hike.mp4", name: "Hike.mp4", bytes: 6.1e9 });
+    engine({
+      "/tree": (_init: RequestInit | undefined, url: URL) =>
+        url.searchParams.get("path") === HOLIDAYS.path
+          ? { path: HOLIDAYS.path, children: [...LEFT_ALONE, hike] }
+          : TREES[url.searchParams.get("path") ?? ""],
+      "/sources": { ...SOURCES, alreadySmall: 21 },
+    });
+    await shot(
+      "shrink-left-alone",
+      /Saves about/,
+      () => draw("/", "/", <ShrinkPage />),
+      async () => {
+        (await screen.findByRole("button", { name: "Open Holidays" })).click();
+        await screen.findByText("Picnic.mkv");
+      },
+    );
+  });
+
   it("shrink-long-path", async () => {
     // A root added deep in a drive: its whole path is its name, and it must narrow to fit.
     vi.useFakeTimers({ toFake: ["Date"], now: SHRINK_NOW });
@@ -126,6 +155,7 @@ describe.runIf(SHOTS)("Every page and its states", () => {
         ticked: 297,
         tickedBytes: 2.28e12,
         leftAlone: 0,
+        alreadySmall: 0,
       },
       "/plan": MEASURING,
     });
@@ -150,6 +180,16 @@ describe.runIf(SHOTS)("Every page and its states", () => {
       },
     });
     await shot("shrink-not-fitting", /Not enough room on D:/, () => draw("/", "/", <ShrinkPage />));
+  });
+
+  it("shrink-drive-away", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: SHRINK_NOW });
+    shellAnswers();
+    engine({
+      "/plan": DRIVE_AWAY,
+      "/sources": { ...SOURCES, roots: [VIDEOS, { ...PHONE, connected: false }] },
+    });
+    await shot("shrink-drive-away", /Connect F:/, () => draw("/", "/", <ShrinkPage />));
   });
 
   it("shrink-folder", async () => {

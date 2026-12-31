@@ -45,7 +45,10 @@ subtitle and chapter, and tells you honestly how long it will take.
 Add your video folders, or single videos, and tick what to shrink, all the way down from a drive to
 a single video. All, None and Worth it do it in one go; Worth it ticks only the videos that will
 save enough. Each folder shows how many videos it holds and how big they are. A video that's
-already small is greyed out and says why.
+already small, or that a copy couldn't keep whole, is greyed out and says why.
+
+A drive is known whatever letter Windows gives it: your folders, your ticks and the jobs waiting go
+along with it. While it isn't connected, everything on it waits.
 
 ### 2. Choose where it goes
 
@@ -133,6 +136,9 @@ This PC lists each way of shrinking that Tatami found here, tested and timed on 
 - **The picture, checked.** The picture is made again at the smallest setting that VMAF scores as
   looking the same as the original. It's judged on its worst moments, not its average, and every
   finished copy is scored again.
+- **Tried before the work.** Each video's copy is tried first, with a moment's made-up picture and
+  everything else the video holds. One that couldn't keep it all is left alone within a second,
+  with the reason, not after hours of work.
 - **Left alone when it doesn't pay.** A video that wouldn't save at least 10% is left as it is,
   with the reason.
 - **Shrunk once.** A tag inside each copy marks it as done, so Tatami never shrinks it twice.

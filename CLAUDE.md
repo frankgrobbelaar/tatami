@@ -7,15 +7,17 @@ never commercial, no sign-in. The code is shared under the MIT licence: anyone m
 the repo takes no contributions. It's the sibling of Kura (an anime library), Maku (TV series and
 films) and Mado (pictures), and stands on their foundations.
 
-**Where it stands (2026-12-22):** Tatami 0.1.0, the first release, went out on 2026-12-22,
+**Where it stands (2026-12-31):** Tatami 0.1.0, the first release, went out on 2026-12-22,
 built in a day from Mado's first commit, with Mado's worker and Kura's queue ported. It has Setup
-fetching ffmpeg and testing this PC; Shrink (sources ticked at any depth, where the copies go, the
-choices, and the plan measured on this PC in the background); shrinking (the VMAF quality search,
-the copy made in pieces, every check, and the journaled swap with quarantine and Put back); Jobs
-(now or tonight, pause, resume, cancel, Run again, the bar by work, the time left and the finish,
+fetching ffmpeg and testing this PC; Shrink (sources ticked at any depth on drives known by their
+volume, where the copies go, the choices, only the languages wanted, and the plan measured on this
+PC in the background); shrinking (each copy tried first, the VMAF quality search, the copy made in
+pieces with Dolby Vision and HDR10+ kept, every check, and the journaled swap with quarantine and
+Put back); Jobs (now or tonight, moved in line, run or started now, paused, ended after a video,
+cancelled and run again, each following its folders; the bar by work, the time left and the finish,
 the nights' timeline, and waits for drives, room and files held open, with recovery); a finished
 video's card with before and after; Settings (General with the three themes, Shrinking, This PC,
-Your data, About); and the tray, the taskbar's progress and notifications. It was tested end to
+Your data, About); and the tray, the taskbar's progress and notifications. 0.1.0 was tested end to
 end in the real app on made-up videos. CHANGELOG.md has every release since. Next:
 [What's next](#whats-next).
 
@@ -306,12 +308,31 @@ Everything decided so far. Don't ask again; change only with the owner.
   - Work nothing will carry on from (the pieces of a video moved away part way, failed for good,
     or whose job is over) is cleared out daily once it's 7 days old and no job in line holds its
     video (0.5.1): Tatami's own files only, as a cancel clears them.
-  - A letter isn't a drive (0.5.2; the owner's drives had other letters from one day to the
-    next): a folder the owner added that's missing whole from a drive that's there (the letter
-    holds another disk now, or the folder was moved or renamed) is waited for as a drive that
-    isn't connected is. Shrink says "Folder not found", a job says which folder it waits for,
-    and nothing read or ticked is forgotten; removing a folder that's really gone is the
-    owner's. A video still to be read on a drive that isn't there waits for it too.
+  - A folder the owner added that's missing whole from its drive (moved or renamed) is waited
+    for as a drive that isn't connected is (0.5.2). Shrink says "Folder not found", a job says
+    which folder it waits for, and nothing read or ticked is forgotten; removing a folder that's
+    really gone is the owner's. A video still to be read on a drive that isn't there waits too.
+- A letter isn't a drive (the owner's drives had other letters from one day to the next; the
+  owner, 2026-12-31: "Do the 3", knowing a drive by its volume among them; decided for the owner,
+  as below; built in 0.6.0; [docs/stack/jobs.md](docs/stack/jobs.md), "A drive's letter"):
+  - A disk is known by its volume's serial number, a network drive by its share. When it has
+    another letter, all that's recorded of it goes along: the folders added, what was read and
+    measured, the ticks, the jobs, work part done, the originals kept there, and the new folder
+    copies go to.
+  - Another drive with its letter, another share too, is never taken for it: the right one is
+    "Drive not connected", and its videos wait. A folder can't be added where the absent drive's
+    was; Shrink says to take that one off the list first. A new disk in an old one's place is
+    another drive too, though it holds the same videos: a backup plugged in would else be shrunk
+    for the library.
+  - Folders from 0.5.3 and before find their drive once, by the videos read there, and never take
+    a backup for it: another disk is looked on only when Tatami's own hidden folder is at its top.
+    Network drives aren't looked through, but one share under another name of its server's is known
+    by the videos on it.
+  - A drive that goes while its video is worked on, or checked, puts the video back in line, and a
+    job waits for the drive its copies go to. A swap cut short as its drive went is settled once
+    it's back. An original goes back only on its own drive.
+  - A job keeps to its own folders' drives though they leave Shrink's list. While Shrink is open, a
+    drive plugged in is found within seconds.
 - Kura's care carries over: a copy is checked (its length, every stream, a full decode, VMAF)
   before it takes an original's place; the room on a drive is checked first; a file keeps its name,
   extension and dates (so media server apps keep their watched marks and nothing shows as new); a
@@ -514,24 +535,27 @@ Everything decided so far. Don't ask again; change only with the owner.
    2026-12-31.
 9. Tatami 0.5.3: a finished video's card says an original is still kept while its drive isn't
    connected (it had said deleted). Released 2026-12-31.
+10. Tatami 0.6.0 (the owner, 2026-12-31: "Do the 3. Also I want to add the ability to end a job
+    after the current file", the 3 being what 0.5.0's review left as theirs to ask for): End after
+    this video, and Start now on a job waiting for its night (Decisions › The job now's controls);
+    each copy tried before the work, so what it couldn't keep is known at once (Decisions › What
+    a copy couldn't keep); a drive known by its volume, whatever its letter (Decisions › A letter
+    isn't a drive); and Shrink saying why a video is left alone, and that a drive isn't connected,
+    on a line of their own. Drawn after building in
+    [docs/design/controls.html](docs/design/controls.html) and
+    [docs/design/shrink-says.html](docs/design/shrink-says.html).
 
 **Still open from that review** (each seen in the code or measured, none built yet):
 - Transport streams fail the look check after two full encodes (the windows' seeking in a TS).
 - A swap that fails comes out as Windows' own words and leaves the checked copy behind (its
-  work is cleared out a week on, as below); a "Save to a new folder" target that's already there
-  isn't seen up front.
+  work is cleared out a week on); a "Save to a new folder" target that's already there isn't seen
+  up front.
 - A video that doesn't start on a keyframe gets past the frame-count guard; a `#` in a path when
   the work folder sits beside the video.
 - The check doesn't notice hidden MKV chapters or IETF language tags lost in a copy.
 - After a restore from backup, originals quarantined since the backup are never cleared out (the
   restored records don't know of them).
 - The nights' rows after the PC's clock changes its offset (a time zone, daylight saving).
-- A drive whose letter changed: its videos are known again under the new letter (what was read
-  and measured comes along) once the owner adds its folders there, but the folders added, the
-  ticks, the jobs in line and the journal still name the old letter: they wait for it, and so
-  do originals kept in its quarantine, and Put back. A whole drive added as a folder (`E:\`)
-  can't be told from another disk under its letter. Knowing a drive by its volume, not its
-  letter, would settle all of it.
 - The nights' hours: when the night starts as it ends (the whole day), its row shows 25 labels,
   two the same.
 - The shell's commands that wait on Windows are synchronous (a slow one holds the window); the

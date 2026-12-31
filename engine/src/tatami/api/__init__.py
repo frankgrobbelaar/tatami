@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from tatami import __version__, db, preferences, swap
+from tatami import __version__, db, drives, preferences, swap
 from tatami.api import backups, data, health, jobs, pc, records, settings, shrink, tools
 from tatami.backups import restore_asked
 from tatami.care import Care
@@ -88,8 +88,9 @@ def create_app(
             return
         with closing(db.connect(paths.database)) as conn:
             db.migrate(conn)
-            if work:
-                swap.recover(conn, _now())  # swaps a crash cut short, before anything else
+            if work:  # before anything else
+                drives.follow(conn)  # drives that have another letter since Tatami last ran
+                swap.recover(conn, _now())  # swaps a crash cut short
             set_up = preferences.set_up(conn)
         care: Care = running.state.care
         if work:
@@ -133,8 +134,9 @@ def create_app(
 
     # What the reader finds or reads, the jobs in line follow (tatami/following.py).
     app.state.reader = Reader(
-        paths, programs, now=_now, sample=background, on_change=app.state.jobs.keep_up
-    )
+        paths, programs, now=_now, sample=background, on_change=app.state.jobs.keep_up,
+        find_drives=drives.look,
+    )  # fmt: skip
     # The middleware added last runs first: CORS answers the webview's preflight
     # checks, then only requests addressed to this PC get through.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)

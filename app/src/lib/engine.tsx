@@ -457,7 +457,8 @@ export interface Choices {
 }
 
 export const useChoices = () => useEngineQuery<Choices>("/choices");
-/** Keeps Shrink's choices: `save.mutate({ path: "/choices", body: choices })`. */
+/** Keeps the choices sent, and leaves the others as they're kept:
+ * `save.mutate({ path: "/choices", body: { quality: "closer" } })`. */
 export const useSaveChoices = () => useEngineAction<Choices>(["/choices", "/plan"], "PUT");
 
 /** A folder under Shrink's From: a root (its name its whole path, "D:\Videos") or one inside. */
@@ -488,7 +489,7 @@ export interface VideoNode {
   /** "H.264 · 1080p", null until it's been read. */
   label: string | null;
   state: "worth" | "small" | "left" | "shrunk" | "unknown";
-  /** With small, left or shrunk: "Already small: it's HEVC". */
+  /** With small, left or shrunk: "Already small: it's HEVC.", or a sentence. */
   reason: string | null;
   ticked: boolean;
 }
@@ -505,6 +506,9 @@ export interface Sources {
   tickedBytes: number;
   /** Videos not worth it: "24 already small, left alone". */
   leftAlone: number;
+  /** Of those, the small ones: as they are, or shrunk by Tatami. The rest can't be shrunk as they
+   * are, or wouldn't save enough. */
+  alreadySmall: number;
   /** Still walking or reading the videos in the background. */
   reading: boolean;
 }
@@ -534,15 +538,33 @@ export const useRemoveSource = () => useEngineAction<Sources>(SOURCES_CHANGE, "D
 
 /**
  * Once the engine has read what was added through, the open folders and the plan are asked again:
- * the last of them may have been answered while it was still reading.
+ * the last of them may have been answered while it was still reading. And the choices: it looks
+ * for the drives before it reads, and the one copies go to may have another letter.
  */
 export function useAfterReading(reading: boolean | undefined) {
   const refresh = useRefresh();
   const was = useRef(reading);
   useEffect(() => {
-    if (was.current && reading === false) void refresh(["/tree", "/plan"]);
+    if (was.current && reading === false) void refresh(["/tree", "/plan", "/choices"]);
     was.current = reading;
   }, [reading, refresh]);
+}
+
+/**
+ * Once a drive that Shrink waited for is there, or one has gone, what was added is asked again,
+ * and where the copies go: a drive can come back under another letter. The plan, asked every few
+ * seconds, says what isn't there (`away`).
+ */
+export function useAfterDrives(away: string[] | undefined) {
+  const refresh = useRefresh();
+  const now = away?.join("\n");
+  const was = useRef(now);
+  useEffect(() => {
+    if (was.current !== undefined && now !== undefined && now !== was.current) {
+      void refresh(["/sources", "/tree", "/choices"]);
+    }
+    was.current = now;
+  }, [now, refresh]);
 }
 
 /** A drive a job touches, and the room it needs there. */
@@ -581,6 +603,9 @@ export interface Plan {
   guess: boolean;
   encoder: { name: string; label: string; place: "card" | "processor" } | null;
   drives: Drive[];
+  /** What Shrink waits for: each folder or video added that isn't there now (its drive isn't
+   * connected, or it's gone from it), and the folder copies go to when its drive isn't. */
+  away: string[];
   /** When Start tonight would be done (nights only), and Start now. */
   finishTonight: string | null;
   finishNow: string | null;

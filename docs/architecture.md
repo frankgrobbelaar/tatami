@@ -78,11 +78,11 @@ Change a contract on both sides in the same commit.
 | `GET /backups`, `POST /backups`, `POST /backups/import`, `POST /backups/{name}/restore` | The backups, one made by hand, importing an export, restoring one as the engine starts again |
 | `GET /data`, `POST /export` | What the data folder holds, by part, and the export zip |
 | `GET /records`, `POST /records/restore`, `POST /records/new` | Records damaged past use, and the two ways back |
-| `GET /choices`, `PUT /choices` | Shrink's choices for the next job (replace or a folder, the originals, quality, format), from Settings' defaults |
+| `GET /choices`, `PUT /choices` | Shrink's choices for the next job (replace or a folder, the originals, quality, format, the languages kept), from Settings' defaults; only the choices sent change |
 | `GET /sources`, `POST /sources`, `DELETE /sources?path=` | Shrink's From: the folders and files added, with their videos, ticks and what's left alone |
 | `GET /tree?path=` | A folder's folders and videos, each with its tick and state |
 | `POST /ticks`, `POST /ticks/all`, `POST /ticks/none`, `POST /ticks/worth` | Ticking a folder or video, All, None and Worth it |
-| `GET /plan` | The numbers under Shrink, of the ticked videos no job in line holds: size now and after, the work, each drive's room, the finish now or by nights (behind the jobs in line), how many are still being read and how many wait in a job already |
+| `GET /plan` | The numbers under Shrink, of the ticked videos no job in line holds: size now and after, the work, each drive's room, the finish now or by nights (behind the jobs in line), how many are still being read, how many wait in a job already, and which of the folders aren't there now (`away`) |
 | `POST /jobs`, `GET /jobs`, `GET /jobs/{id}` | Making a job of the ticks, the Jobs screen (the job now with its bar, time left and nights, what's next, what's done by day, how many of each job's videos are still being read), a job's videos |
 | `POST /jobs/look` | Looking at the folders of the jobs in line again (Jobs asks while it's open): the sources are read again, and each job follows what's found |
 | `POST /jobs/{id}/pause`, `/resume`, `/cancel`, `/again` | The actions on a job |
@@ -105,30 +105,32 @@ drive; `quarantine.py` clears out originals whose days are up, and `leftovers.py
 nothing will carry on from. See [stack/shrinking.md](stack/shrinking.md).
 
 Shrink and Jobs sit around it (`library.py` reads the sources in the background and keeps the
-ticks, `naming.py` has Whisper name sound tracks that don't say their language when that's on,
-`planning.py` measures for the plan, `jobs.py` is the worker, `following.py` keeps the jobs in
-line up with their folders; the pure parts are
-`core/ticks.py`, `core/facts.py`, `core/keeping.py`, `core/plan.py` and `core/timeline.py`). See
-[stack/jobs.md](stack/jobs.md).
+ticks, `drives.py` knows each drive by its volume, so what's recorded of it goes along when it has
+another letter, `naming.py` has Whisper name sound tracks that don't say their language when that's
+on, `planning.py` measures for the plan, `jobs.py` is the worker, `following.py` keeps the jobs in
+line up with their folders; the pure parts are `core/ticks.py`, `core/facts.py`, `core/letters.py`,
+`core/keeping.py`, `core/plan.py` and `core/timeline.py`). See [stack/jobs.md](stack/jobs.md).
 
 | Table | Holds |
 | --- | --- |
 | `videos` | Each video read: path, size, modified time, ffprobe's report, whether `idet` found it interlaced, and why a trial of its copy refused it, with the Tatami that tried (`refused…`) |
 | `searches` | Each quality search: video, encoder, quality, the encoder's options, the setting, the size predicted, the worst moment and mean, every probe; and how making the copy from it ended when that left the video alone (`tried…`: why, its words, the size it came to, the Tatami that tried, and when) |
-| `swaps` | The journal of every copy put in place, saved elsewhere or put back: its state (moving, deleting, done, cleared, putting back, put back, failed), the paths, sizes, keep or delete, and when |
-| `sources` | Shrink's From: each folder or file added, in the order added |
+| `swaps` | The journal of every copy put in place, saved elsewhere or put back: its state (moving, deleting, done, cleared, putting back, put back, failed), the paths and the volume of the drive they're on, sizes, keep or delete, and when |
+| `sources` | Shrink's From: each folder or file added, in the order added, with the volume of its drive (`volume`: a disk's serial number or a network drive's share; not set till it's known) |
+| `read_before` | The videos read before Tatami 0.6.0, till the drive of every folder added is known by them |
 | `ticks` | The paths ticked, none under another: a video is ticked when it or a folder above it is |
 | `files` | Each video found under the sources: path, folder, size, modified time, its `videos` row, what the tree and the plan need of it (`core/facts.py`, its sound and subtitle tracks with their languages and sizes too) or why it couldn't be read |
 | `named` | The language Whisper named for each sound track that doesn't say its own (or that it couldn't tell), with how sure it was, by its `videos` row and track |
-| `jobs` | Each job: its title, now or tonight (and when one for tonight was told to run now), its choices and the ticks it was made from, its state and place in line, what it waits for (and last waited for), how long it was paused, the video it's to end after when asked, and when |
+| `jobs` | Each job: its title, now or tonight (and when one for tonight was told to run now), its choices, the ticks it was made from and the folders they're under with the volumes of their drives (`sources`), its state and place in line, what it waits for (and last waited for), how long it was paused, the video it's to end after when asked, and when |
 | `job_files` | Each job's videos: state, reason, sizes, codecs, the look and where the check found its worst second, length, each step's estimate and what it took, tries, a video held open's times, each stretch of work, its swap, what Only these languages left out of its copy, and when it joined a job already made (`added_at`) |
 
 The settings table holds the owner's choices (`/settings`), and the engine's own: `pc` (what this
 PC has and what checking it found) and `speeds` (this PC's measured speeds). Each drive a video is
 on gets two hidden folders at its top (or in the video's folder where the top can't be written):
 `.tatami-work` (a folder for each video being shrunk) and `.tatami-quarantine\<date>\…`
-(originals kept for 7 days). The engine settles any swap a crash cut short as it starts, before
-anything else, and `tatami/care.py` runs the daily clear-out.
+(originals kept for 7 days). As it starts, the engine finds the drives that have another letter and
+settles any swap a crash cut short, before anything else, and `tatami/care.py` runs the daily
+clear-out.
 
 ## Data
 

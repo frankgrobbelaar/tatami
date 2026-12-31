@@ -26,7 +26,10 @@ The API opens one connection per request (the `Database` dependency) and closes 
 Connections may move between threads but are never shared by two at once.
 
 Write in transactions: `with conn: conn.execute(...)` commits on success and rolls back on error.
-Always pass values as parameters (`?`), never with f-strings.
+That keeps others from writing only from its first write on, so what's written by what was read
+first (the ticks, the choices, the paths of a drive that has another letter) goes in
+`with db.writing(conn):`, which holds from its first read. A `with conn` inside it ends it, so that
+comes last. Always pass values as parameters (`?`), never with f-strings.
 
 ## Migrations
 
@@ -41,11 +44,9 @@ tables, give every table a primary key, and add the new data to the export.
 
 ## The tables
 
-| Table | Since | Holds |
-| --- | --- | --- |
-| `settings` | 1 | The owner's choices (so far whether Setup is done), and what the engine notes for itself (how the last restore went), one JSON value per key |
-
-Each of Tatami's tools adds its tables as it's built.
+`settings` holds the owner's choices and what the engine notes for itself (what this PC can do, how
+the last restore went), one JSON value per key. The others, the videos, the jobs and the journal
+among them, are listed in [architecture.md](../architecture.md#shrinking-a-video).
 
 ## Backups and export
 

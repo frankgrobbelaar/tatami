@@ -210,7 +210,9 @@ def unnamed(media: Media, named: dict[int, str | None]) -> list[Stream]:
 
 def next_to_name(conn: sqlite3.Connection, skipped: set[int]) -> tuple[int, str] | None:
     """The next video under the sources with a sound track to name (its probe's row and path):
-    the ticked ones first, then by path. Videos in `skipped` aren't."""
+    the ticked ones first, then by path. Videos in `skipped` aren't, nor is one whose drive isn't
+    connected: it waits for it."""
+    reach = library.Reach(library.sources(conn))
     ticked = [row["path"] for row in conn.execute("SELECT path FROM ticks")]
     named = library.named_tracks(conn)
     waiting: list[tuple[bool, str, int]] = []
@@ -229,10 +231,9 @@ def next_to_name(conn: sqlite3.Connection, skipped: set[int]) -> tuple[int, str]
         if silent and not silent <= named.get(video_id, {}).keys():
             chosen = any(at_or_inside(row["path"], each) for each in ticked)
             waiting.append((not chosen, row["path"], video_id))
-    if not waiting:
-        return None
-    _, path, video_id = min(waiting)
-    return video_id, path
+    return next(
+        ((video_id, path) for _, path, video_id in sorted(waiting) if reach.there(path)), None
+    )
 
 
 def sound(

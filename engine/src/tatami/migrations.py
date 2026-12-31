@@ -197,4 +197,24 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     ALTER TABLE videos ADD COLUMN refused TEXT;     -- why, in plain words
     ALTER TABLE videos ADD COLUMN refused_by TEXT;  -- the Tatami that tried: "0.6.0"
     """,
+    # 9. Drives known by their volume, not their letter (tatami/drives.py): the one each folder
+    # added is on, and the one each copy was put on (its original's quarantine with it). A disk's
+    # is its serial number, a network drive's its share; '' is one with neither; NULL isn't known
+    # yet. The folder the copies go to has its own beside it, in the choices, and so have the
+    # folders a job's videos are under: the job is asked for, whatever becomes of them on Shrink.
+    # And the videos read till then, as they were: they tell which drive each folder was on.
+    """
+    ALTER TABLE sources ADD COLUMN volume TEXT;  -- "1A2B-3C4D"
+    ALTER TABLE swaps ADD COLUMN volume TEXT;
+    ALTER TABLE jobs ADD COLUMN sources TEXT;    -- JSON: {"D:\\Videos": "1A2B-3C4D"}
+
+    CREATE TABLE read_before (  -- emptied once each folder's drive is known
+        path     TEXT PRIMARY KEY,
+        size     INTEGER NOT NULL,
+        modified INTEGER NOT NULL,
+        listed   INTEGER NOT NULL  -- still there when its folder was last looked at
+    ) STRICT;
+    INSERT INTO read_before SELECT path, size, modified,
+        EXISTS (SELECT 1 FROM files WHERE files.video_id = videos.id) FROM videos;
+    """,
 )

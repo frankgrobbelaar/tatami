@@ -148,7 +148,14 @@ export function FromPanel({ sources, className }: { sources: Sources; className?
             Reading the videos
           </span>
         ) : (
-          sources.leftAlone > 0 && <span>{sources.leftAlone} already small, left alone</span>
+          sources.leftAlone > 0 && (
+            <span>
+              {sources.leftAlone}{" "}
+              {sources.alreadySmall === sources.leftAlone
+                ? "already small, left alone"
+                : "left alone"}
+            </span>
+          )
         )}
       </div>
     </Panel>

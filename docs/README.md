@@ -10,7 +10,8 @@ Coding agents start at [AGENTS.md](../AGENTS.md); each area (`engine/`, `app/`, 
 | [development.md](development.md) | Setting up this PC, running Tatami, checks, updating dependencies |
 | [conventions.md](conventions.md) | How we write code: Python, TypeScript, Rust, tests, commits |
 | [design.md](design.md) | UI and UX rules, Tatami's look and its tokens, patterns |
-| [stack/shrinking.md](stack/shrinking.md) | How one video is shrunk: the quality search, the pieces, the checks, the swap, and what was measured |
+| [stack/shrinking.md](stack/shrinking.md) | How one video is shrunk: the copy tried first, the quality search, the pieces, the checks, the swap, and what was measured |
+| [stack/jobs.md](stack/jobs.md) | Shrink and Jobs in the engine: the folders added, a drive known by its volume, the ticks, the plan, the queue and what can be asked of it, and the times and how they're learnt |
 | [stack/whisper.md](stack/whisper.md) | Whisper naming sound tracks that don't say their language, for Only these languages |
 | [stack/dolby-vision.md](stack/dolby-vision.md) | Keeping a Dolby Vision or HDR10+ video's extra layer in its copy, frame by frame |
 | [releasing.md](releasing.md) | Versions, the installer, updates, third-party notices, the signing key |

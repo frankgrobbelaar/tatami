@@ -24,15 +24,14 @@ low priority, one at a time. `probe.py` keeps ffprobe's report by path, size and
 video read before isn't read again. From the report it keeps what the tree and the plan need
 (`core/facts.py`): the picture's label ("H.264 · 1080p"), size, rate, HDR and length, whether
 Tatami made it, and why it's left alone in each format (`core/decide.py`), so the tree never
-reads a report again. A drive that isn't connected keeps its videos, and a letter isn't a drive:
-a folder the owner added that's missing whole from a drive that's there keeps its videos too
-(`library.there`: the letter may hold another disk now, or the folder was moved or renamed). The
-tree says "Drive not connected" or "Folder not found", a video still to be read waits for its
-place, and nothing read or ticked is forgotten; a folder added that's really gone is the owner's
-to remove. Shrink reads every source again when asked and the last reading is a minute old. A
-video a job shrinks in its place, or puts back, is read again at once (`library.read_again`): the
-tree shows it shrunk straight away, then its copy's label once read, and an original put back
-with its own size.
+reads a report again. A drive that isn't connected keeps its videos, and so does a folder the
+owner added that's missing whole from its drive (moved or renamed: `library.Reach`). The tree says
+"Drive not connected" or "Folder not found", a video still to be read waits for its place, and
+nothing read or ticked is forgotten; a folder added that's really gone is the owner's to remove.
+Shrink reads every source again when asked and the last reading is a minute old. A video a job
+shrinks in its place, or puts back, is read again at once (`library.read_again`): the tree shows
+it shrunk straight away, then its copy's label once read, and an original put back with its own
+size.
 
 A video moved or renamed is the same video (`probe._moved`): a path nothing was read for, whose
 size and modified time are those of exactly one video that's no longer where it was, takes that
@@ -46,6 +45,60 @@ A video's state comes from its facts with the choices as they are now: Tatami's 
 "shrunk", one `decide.left_alone` leaves (already small, unreadable, a picture to keep) is "small"
 or "left", HDR10 the encoder can't keep is "left", and once its quality search has run, one not
 worth it is "left" with the search's reason. The rest are "worth", or "unknown" till read.
+
+## A drive's letter
+
+`tatami/drives.py`, with `core/letters.py` (pure). Windows gives a drive whichever letter is free,
+so the library's E: can be M: tomorrow, and E: another disk. So Tatami knows a drive by its volume
+(the owner, 2026-12-31: "Do the 3", this among them):
+
+- **What tells a drive from another** (`system.volumes`, asked of Windows in about a millisecond,
+  and of no network server): a disk's volume serial number ("1A2B-3C4D"), its own till it's
+  formatted; a network drive's share ("\\server\films"); and nothing for a letter that stands for a
+  folder, or a share named in the path itself, which is its own name. It's kept with each folder
+  added (`sources`), the folders each job was made of (`jobs.sources`), each copy put in place
+  (`swaps`: the original's quarantine is on that drive too), and the folder copies go to, in
+  Shrink's choices and each job's.
+- **Another letter** (`drives.follow`): all that's recorded of the drive goes along with it, in one
+  transaction: the folders added, the videos known with what was read and measured of them, the
+  ticks, the jobs (their videos, their ticks and their names), the journal, and the folder copies
+  go to. A film part done carries on, as its work folder is named by where the video is on its
+  drive; Run again finds its videos; and an original kept is put back, or cleared out on its day,
+  where it is now. A folder that's on the list under two letters (added again after a change, as
+  0.5.2 asked for) comes together as one, with what was read of it last. After a problem in any of
+  it nothing goes along: it's logged, and the drive waits as it was.
+- **When Tatami looks**: as the engine starts (before it settles a swap a stop cut short), before
+  it reads every source again, while a job waits for a drive, and before the day's clear-out. While
+  Shrink is open it looks as soon as a drive comes or goes: the plan is asked every few seconds,
+  and Windows then says which drives there are, so none is woken (`Reader.drives_changed`). The
+  plan names what isn't there (`away`), and when that changes Shrink asks for its folders again.
+- **Another drive with its letter** is never taken for it, be it a backup of the same videos or
+  another share. The tree says "Drive not connected", the plan that E: isn't connected, a job waits
+  ("E:\Videos to be there"), and nothing of what's recorded is forgotten, or read, shrunk, put back
+  or cleared out on the wrong drive. A folder can't be added there where one of the other drive's
+  was, as its videos would be taken for the other's: Shrink says so, and to take that one off the
+  list first. A job keeps to the drives of its own folders, off the list or on it. When a drive
+  comes back under a letter where another known drive's folder of the same name is recorded, it
+  stays as recorded, and waits: a path is one place, never two.
+- **A drive that goes** while one of its videos is worked on puts the video back in line, and what
+  couldn't be read as it went is never held against it, by the check least of all. A swap or a put
+  back it cut short is settled once the drive is back, whether Tatami has run on or not.
+- **What 0.5.3 and before recorded**, by letter alone, finds its drive once (`drives.learn`), by
+  the videos read there: up to 40 of them, spread over the folder, by path, size and modified time,
+  a quarter of which must be there (some may have been moved or changed since). They're looked for
+  on what has the letter now, and on each other disk with a folder of Tatami's own at its top
+  (`.tatami-work` or `.tatami-quarantine`), which a backup of the videos hasn't; where Tatami has
+  put copies in place, only a disk with its quarantine will do. What has the letter is the drive
+  when no other disk has them, or when Tatami has worked on it; else it's the other, when there's
+  only one. Till it's found, the letter is all there is to go by, as it was. What was read by then
+  is put by for this (`read_before`), till every folder's drive is known.
+- **Network drives aren't looked through** for that: a folder on one whose letter changed before
+  0.6.0 is to be added again. One share under two names of its server's (its address, say) looks
+  like two, so when a letter's share differs by the server's name alone, the videos on it say
+  whether it's the same one.
+- Two disks with one serial number (one a clone of the other) can't be told apart: while both are
+  there, each goes by its letter. A drive that has a new number each time (one made in memory) is
+  a new drive each time.
 
 ## The ticks
 
@@ -179,7 +232,10 @@ it and frozen for the bar once the job begins.
 - **Drives gone, files held open, room.** A video whose drive isn't connected waits ("F: to be
   connected") while the others go, and so does one whose folder, as the owner added it, is
   missing from its drive ("F:\Phone to be there"); one that isn't there though its place is, is
-  left alone ("It isn't there any more: it was moved, renamed or deleted."). One open in another
+  left alone ("It isn't there any more: it was moved, renamed or deleted."). One whose drive goes
+  while it's worked on goes back in line, not failed and not counted as a try, and carries on
+  once the drive is there again, whatever its letter. A job whose copies go to a new folder waits
+  for that folder's drive too, before it starts on any video. One open in another
   program is tried again after the others, then every 30 s for 10 minutes, then left alone with
   the reason. A drive without room for the copy makes the video wait ("room on D:") and the owner
   is told once; the job carries on by itself when there's room, looked at every 30 s.

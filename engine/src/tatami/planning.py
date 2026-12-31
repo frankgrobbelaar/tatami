@@ -71,7 +71,7 @@ class Sampler:
             encoder = snapshot.machine.encoder
             if encoder is None:
                 return False
-            found = library.items(conn, snapshot)
+            found = in_reach(library.items(conn, snapshot), library.Reach(snapshot.sources))
             if sum(1 for item in found if item.measured) >= plan.SAMPLES:
                 return False
             quality = snapshot.choices.quality
@@ -126,3 +126,8 @@ class Sampler:
                 with suppress(OSError):  # the video's work folder, when nothing else is in it
                     self._places.work_folder(Path(path), Path(path)).rmdir()
         return True
+
+
+def in_reach(items: list[plan.Item], reach: library.Reach) -> list[plan.Item]:
+    """The videos that can be measured now: one whose drive isn't connected waits for it."""
+    return [each for each in items if reach.there(each.path)]

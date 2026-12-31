@@ -12,17 +12,21 @@ undoes it (`recover`). From Kura's journal (kura/changes.py), as Tatami needs it
   returns to its path, and the copy is deleted.
 
 Which file is which, after a crash, is told by size: a copy is always smaller (the checks see to
-it). Tatami deletes only its own files, and an original only when the owner chose that.
+it). Each waits for the drive it's on, by its volume (tatami/drives.py): a disk that's a copy of
+that one is never touched. Tatami deletes only its own files, and an original only when the owner
+chose that.
 """
 
 import contextlib
 import logging
 import sqlite3
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from tatami import library, system
 from tatami.places import Places
 from tatami.quarantine import tidy
 from tatami.system import (
@@ -42,6 +46,10 @@ type Keep = Literal["week", "delete"]
 type Kind = Literal["replace", "folder"]
 
 ASIDE = ".tatami-copy"  # a copy stepping aside while its original is put back
+UNSETTLED = ("moving", "deleting", "putting_back")
+
+# One put back, or one settling of what was cut short, at a time: a put back under way isn't one.
+_moving = threading.Lock()
 
 
 class SwapError(Exception):
@@ -67,6 +75,8 @@ class Swap:
     problem: str | None
     done_at: str | None
     cleared_at: str | None
+    started_at: str
+    volume: str | None = None  # the drive it was put on (tatami/drives.py)
 
 
 def replace(
@@ -142,6 +152,11 @@ def put_back(conn: sqlite3.Connection, swap_id: int, now: datetime) -> Swap:
         )
     if swap.state == "put_back":
         return swap
+    if swap.state == "done" and not _is_there(swap):
+        raise SwapError(
+            f"{swap.target.name}'s original is on a drive that isn't connected now. Connect it "
+            "and try again."
+        )
     if swap.state != "done" or not swap.quarantine.exists():
         raise SwapError(
             f"{swap.original.name}'s original isn't kept any more, so it can't come back."
@@ -155,13 +170,16 @@ def put_back(conn: sqlite3.Connection, swap_id: int, now: datetime) -> Swap:
             f"{swap.target.name}'s original is open in another program, so it can't be moved "
             "now. Try again in a moment."
         )
-    _set(conn, swap_id, "putting_back", None)
-    try:
-        return _put_back(conn, _row(conn, swap_id), now)
-    except OSError as error:
-        if _sized(swap.target, swap.copy_size) and swap.quarantine.exists():
-            _set(conn, swap_id, "done", None)  # nothing moved: as it was
-        raise SwapError(f"{swap.target.name}'s original couldn't be put back: {error}") from error
+    with _moving:
+        _set(conn, swap_id, "putting_back", None)
+        try:
+            return _put_back(conn, _row(conn, swap_id), now)
+        except OSError as error:
+            if _sized(swap.target, swap.copy_size) and swap.quarantine.exists():
+                _set(conn, swap_id, "done", None)  # nothing moved: as it was
+            raise SwapError(
+                f"{swap.target.name}'s original couldn't be put back: {error}"
+            ) from error
 
 
 def latest(conn: sqlite3.Connection, target: Path) -> Swap | None:
@@ -182,21 +200,35 @@ def made_by_tatami(conn: sqlite3.Connection, path: Path, size: int) -> bool:
 
 
 def recover(conn: sqlite3.Connection, now: datetime) -> list[Swap]:
-    """Settles swaps a crash cut short, by what's on disk: a swap that got as far as moving the
-    original aside is finished when its copy is there to take its place, and undone when it
-    isn't; one that hadn't is marked failed (the original is as it was); a put back carries on.
-    Run as the engine starts, before any shrink."""
+    """Settles swaps a crash cut short, or their drive's going, by what's on disk: a swap that
+    got as far as moving the original aside is finished when its copy is there to take its
+    place, and undone when it isn't; one that hadn't is marked failed (the original is as it
+    was); a put back carries on. One whose drive isn't connected waits for it. Run as the engine
+    starts, before any shrink, and between them after that (tatami/jobs.py)."""
     settled: list[Swap] = []
-    rows = conn.execute(
-        "SELECT * FROM swaps WHERE state IN ('moving', 'deleting', 'putting_back') ORDER BY id"
-    ).fetchall()
-    for row in rows:
-        swap = _swap(row)
-        try:
-            settled.append(_settle(conn, swap, now))
-        except (OSError, SwapError) as error:  # never in the way of the engine starting
-            log.warning("Couldn't settle swap %s (%s): %s", swap.id, swap.original, error)
+    with _moving:
+        for swap in cut_short(conn):
+            if not _is_there(swap):
+                continue
+            try:
+                settled.append(_settle(conn, swap, now))
+            except (OSError, SwapError) as error:  # never in the way of the engine starting
+                log.warning("Couldn't settle swap %s (%s): %s", swap.id, swap.original, error)
     return settled
+
+
+def cut_short(conn: sqlite3.Connection) -> list[Swap]:
+    """The swaps and puts back not yet settled."""
+    rows = conn.execute(
+        f"SELECT * FROM swaps WHERE state IN {UNSETTLED!r} ORDER BY id"  # noqa: S608 - fixed words
+    )
+    return [_swap(row) for row in rows]
+
+
+def _is_there(swap: Swap) -> bool:
+    """Whether the drive a swap was made on is there now, and not another with its letter."""
+    target = str(swap.target)
+    return library.connected(target) and system.same_drive(target, swap.volume, system.volumes())
 
 
 def _settle(conn: sqlite3.Connection, swap: Swap, now: datetime) -> Swap:
@@ -257,7 +289,7 @@ def _put_back(conn: sqlite3.Connection, swap: Swap, now: datetime) -> Swap:
     aside = swap.quarantine.with_name(swap.quarantine.name + ASIDE)
     if not any(each.exists() for each in (swap.target, swap.quarantine, aside)):
         # Neither the copy nor the original can be seen: their drive isn't connected. A put
-        # back cut short stays so, and is finished at a start that finds the drive.
+        # back cut short stays so, and is finished once the drive is there.
         raise FileNotFoundError(f"{swap.target.anchor or swap.target} isn't connected")
     if _sized(swap.target, swap.copy_size):
         writable(swap.target).rename(aside)
@@ -293,7 +325,8 @@ def _journal(
     with conn:
         cursor = conn.execute(
             "INSERT INTO swaps (kind, original, copy, target, quarantine, keep, original_size, "
-            "copy_size, state, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'moving', ?)",
+            "copy_size, state, started_at, volume) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'moving', ?, ?)",
             (
                 kind,
                 str(original),
@@ -304,6 +337,7 @@ def _journal(
                 original.stat().st_size,
                 copy.stat().st_size,
                 now.isoformat(),
+                system.volume_at(str(target), system.volumes()),
             ),
         )
     return int(cursor.lastrowid or 0)
@@ -351,6 +385,8 @@ def _swap(row: sqlite3.Row) -> Swap:
         problem=row["problem"],
         done_at=row["done_at"],
         cleared_at=row["cleared_at"],
+        started_at=row["started_at"],
+        volume=row["volume"],
     )
 
 

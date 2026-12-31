@@ -199,9 +199,10 @@ _DIES = """
 import json, os, pathlib, sys
 from contextlib import closing
 from datetime import datetime
-from tatami import db, swap
+from tatami import db, swap, system
 from tatami.places import Places
 
+system.volumes = dict  # no real drive's, as in the test
 where, step, keep = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
 real_rename, real_unlink = pathlib.Path.rename, pathlib.Path.unlink
 renamed = 0

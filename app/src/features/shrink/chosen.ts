@@ -9,9 +9,11 @@ function same(a: Choices, b: Choices): boolean {
 
 /**
  * Shrink's choices as the owner makes them: a change shows at once and is kept by the engine
- * (`PUT /choices`), the plan following. What shows is the change till the engine's own choices
- * have caught up with it, so nothing flickers back between, and a second change builds on the
- * first. A change the engine refuses goes back to what it keeps, and says why.
+ * (`PUT /choices`), the plan following. Only the change is sent: what this screen still shows of
+ * the others may be from before (the folder copies go to, once its drive has another letter).
+ * What shows is the change till the engine's own choices have caught up with it, so nothing
+ * flickers back between, and a second change builds on the first. A change the engine refuses
+ * goes back to what it keeps, and says why.
  */
 export function useChosen(saved: Choices | undefined) {
   const save = useSaveChoices();
@@ -26,7 +28,7 @@ export function useChosen(saved: Choices | undefined) {
     const next = { ...shown, ...change };
     setDraft(next);
     save.mutate(
-      { path: "/choices", body: next },
+      { path: "/choices", body: change },
       {
         // The engine answers with what it keeps, which may tidy what it was sent.
         onSuccess: (kept) => setDraft((now) => (now === next && kept ? kept : now)),

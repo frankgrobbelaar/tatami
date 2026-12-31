@@ -67,7 +67,7 @@ Each reason is a short kind for the records and the words shown (`LeftAlone`):
 - as its turn comes: it isn't there any more (moved, renamed or deleted, its drive connected);
 - as its copy is about to take its place: it changed while the copy was made (its size or its
   modified time isn't as it was read), so the copy, which is of what it was, goes, and the video
-  stays as it is now; or it's gone;
+  stays as it is now; or it's gone (when it's its drive that went, the checked copy waits for it);
 - for now: open in another program, on a drive that isn't connected, or no room on the drive for
   the work (the copy, about twice over, and 200 MB).
 
@@ -150,12 +150,13 @@ worst-moment score, the windows a check uses afresh, and the search's steps.
 
 The copy's picture is made in pieces of about 3 minutes, each from a keyframe (a last piece under a
 third of one joins the one before), so a stop, a crash or the night's end loses one piece at most.
-The work folder (`<drive>\.tatami-work\<digest of the path>\`, hidden) holds the pieces and
-`manifest.json`: the original (path, size, modified time), the encoder and setting, every piece's
-frames and times, and the pieces done with their sizes. A shrink started again carries on from it
-when it's for the same original made the same way (the encoder, its setting and the quality asked
-for); a piece whose file is gone or another size is made again. Tatami deletes only its own
-files: its work folders, pieces and copies.
+The work folder (`<drive>\.tatami-work\<digest>\`, hidden, the digest that of the video's path on
+its drive, without the letter) holds the pieces and `manifest.json`: the original (path, size,
+modified time), the encoder and setting, every piece's frames and times, and the pieces done with
+their sizes. A shrink started again carries on from it when it's for the same original (the same
+place on its drive, whatever letter the drive has by then: [jobs.md](jobs.md#a-drives-letter)) made
+the same way (the encoder, its setting and the quality asked for); a piece whose file is gone or
+another size is made again. Tatami deletes only its own files: its work folders, pieces and copies.
 
 Work nothing will carry on from is cleared out daily (`tatami/leftovers.py`, with the clear-out):
 a video moved or renamed part way, one that failed for good, or one whose job is over, leaves its
@@ -279,16 +280,20 @@ when the engine next starts (`swap.recover`, before anything else):
   touched.
 - **Put back**, while the original is kept: the copy steps aside (`.tatami-copy`), the original
   returns with its own times, and the copy, Tatami's own file, is deleted. It's refused, with
-  nothing moved, while the copy or the kept original is open in another program; if Windows
-  refuses a move part way, the copy goes back where it was and the swap stays as it stood, to be
-  asked again. One cut short whose drive isn't connected waits for the drive.
+  nothing moved, while the copy or the kept original is open in another program, and while the
+  drive they're on isn't connected (another may have its letter); if Windows refuses a move part
+  way, the copy goes back where it was and the swap stays as it stood, to be asked again.
+- A swap or a put back cut short whose drive isn't connected waits for it, and is settled once
+  it's there: the jobs worker looks between videos too (`swap.cut_short`), so it takes no new
+  start, and the video shows as done, or put back, in its job.
 - An original open in another program isn't moved: the video waits ("open in another program").
 - The daily clear-out deletes originals 7 days after their copies took their places, and only
   from a quarantine's day folder, whatever the records say. An original whose drive isn't
   connected waits for it: its swap stays as it is (and can still be put back) till the drive is
-  there, rather than be written off as cleared while the file is still on it. (Up to 0.4.0 it
-  was written off; a swap marked cleared whose original is still in quarantine is set right as
-  the clear-out runs.)
+  there, rather than be written off as cleared while the file is still on it. Each swap keeps its
+  drive's volume, so the drive is known under another letter, and another drive with its letter
+  isn't taken for it. (Up to 0.4.0 an original on a drive that wasn't connected was written off; a
+  swap marked cleared whose original is still in quarantine is set right as the clear-out runs.)
 
 ## Graphics card or processor
 

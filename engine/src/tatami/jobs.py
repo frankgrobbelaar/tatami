@@ -18,10 +18,12 @@ asked to, and runs straight through from then.
 
 Pausing and cancelling stop ffmpeg at once and lose one piece at most; neither counts as a try.
 Only a crash does: a video a crash cut short twice is marked as not working. A video whose drive
-isn't connected waits while the others go; one open in another program waits and is tried again
-after the others, and once nothing else is left, every 30 s for 10 minutes, then it's left alone
-with the reason (Run again tries it). A drive without room for the next copy makes the job wait,
-telling the owner once, and the job carries on by itself once there's room.
+isn't connected waits while the others go, and so does one whose drive goes while it's worked on;
+a drive that comes back under another letter is known by its volume (tatami/drives.py). One open in
+another program waits and is tried again after the others, and once nothing else is left, every
+30 s for 10 minutes, then it's left alone with the reason (Run again tries it). A drive without
+room for the next copy makes the job wait, telling the owner once, and the job carries on by itself
+once there's room; so it does for the drive its copies go to, when that isn't connected.
 
 A job asked to end after the video it's on finishes that one (checked and put in place), starts
 no other and ends there, the rest as they were for Run again; the ask can be taken back till then.
@@ -41,12 +43,12 @@ import threading
 import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any, Literal, cast
 
-from tatami import db, following, library, preferences, speeds, swap
+from tatami import db, drives, following, library, preferences, speeds, swap, system
 from tatami.config import DataPaths
 from tatami.core import moved, timeline
 from tatami.core.choices import DAYS_KEPT, Quality
@@ -55,12 +57,12 @@ from tatami.core.keeping import LeftOut, left_out_to_json
 from tatami.core.languages import chosen as chosen_languages
 from tatami.core.progress import STEPS, Progress, Step
 from tatami.core.speeds import Kind
-from tatami.core.ticks import at_or_inside, key
+from tatami.core.ticks import at_or_inside, key, touch
 from tatami.core.timeline import FileWork, Hours, Pace, StepWork
 from tatami.events import Notify
 from tatami.ffmpeg import Programs, Stopped
 from tatami.naming import Naming
-from tatami.places import Places
+from tatami.places import PlaceError, Places
 from tatami.shrink import Choice, Outcome, ShrinkError, shrink
 from tatami.swap import SwapError
 
@@ -248,6 +250,8 @@ class Jobs:
         chosen = following.choices_of(row)
         with self._following, library.arriving:
             snapshot = library.Snapshot(conn, chosen)
+            own = library.sources_of(conn, job_id)
+            others = library.of_another_drive(snapshot.sources, own)
             # Those a job shrank already (replaced, or copied to a folder): the reader may not
             # have read them again yet.
             shrunk = {
@@ -263,6 +267,7 @@ class Jobs:
                 and key(video.path) not in shrunk
                 and key(video.path) not in snapshot.in_jobs
                 and any(at_or_inside(video.path, each) for each in decided)
+                and not any(at_or_inside(video.path, each) for each in others)
             ]
             if not videos:
                 return None  # every video it took in is shrunk, or waits in a job
@@ -279,7 +284,7 @@ class Jobs:
             with closing(db.connect(self._paths.database)) as own:
                 self.keep_up(own)
             return
-        with self._following:
+        with self._following, library.arriving:  # no path changes its letter meanwhile
             changed = following.follow(conn, self._now(), connected=self._connected)
         if changed:
             with self._lock:
@@ -465,6 +470,7 @@ class Jobs:
     def _next(self) -> bool:
         """Works on the next video that may go now. False when none can."""
         with closing(db.connect(self._paths.database)) as conn:
+            self._settle(conn)
             self.keep_up(conn)
             if self._end_as_asked(conn):
                 return True
@@ -495,7 +501,11 @@ class Jobs:
             if chosen is None and only is None:  # nothing left, unless its folders hold more now
                 self._look(conn, job, at_once=True)
                 chosen = self._choose(conn, job["id"], now)
+            if isinstance(chosen, int):
+                chosen = self._folder_away(kept) or chosen
             if isinstance(chosen, str):
+                if drives.look(conn):  # a drive that has another letter now
+                    return True
                 wait_for(conn, job["id"], chosen)
                 return False
             if chosen is None:
@@ -512,6 +522,15 @@ class Jobs:
             with _awake(awake):
                 self._run(conn, job, file, programs, machine, live)
             return True
+
+    def _settle(self, conn: sqlite3.Connection) -> None:
+        """A swap or a put back cut short as its drive went is settled once the drive is back
+        (tatami/swap.py), whatever letter it has, and its video with it."""
+        if not swap.cut_short(conn):
+            return
+        drives.follow(conn)
+        for each in swap.recover(conn, self._now()):
+            settled(conn, each, self._now())
 
     def _take(self, conn: sqlite3.Connection, live: Live) -> sqlite3.Row | None:
         """Marks the job as running and its video as being worked on, when the job is still
@@ -593,20 +612,14 @@ class Jobs:
         ).fetchall()
         if not rows:
             return None
-        drives: dict[str, bool] = {}
-        # On a drive that's there, the folder the owner added must be too: a letter that holds
-        # another disk isn't the drive the video is on (library.homes_missing).
-        missing = library.homes_missing(library.roots(conn))
+        reach = library.Reach(library.sources_of(conn, job_id), self._connected)
         waits: list[str] = []
         others_left = any(row["held_since"] is None for row in rows)
         for row in rows:
-            drive = library.drive_of(row["path"])
-            if drive not in drives:
-                drives[drive] = self._connected(row["path"])
-            if not drives[drive]:
-                waits.append(f"{drive} to be connected")
+            if not reach.drive(row["path"]):
+                waits.append(f"{library.drive_of(row['path'])} to be connected")
                 continue
-            home = missing(row["path"])
+            home = reach.missing(row["path"])  # its letter may be another drive's now
             if home is not None:
                 waits.append(f"{home} to be there")
                 continue
@@ -618,6 +631,25 @@ class Jobs:
                 continue  # open in another program: tried again once the others are done
             return int(row["id"])
         return waits[0] if waits else None
+
+    def _folder_away(self, kept: dict[str, Any]) -> str | None:
+        """What a job waits for when its copies go to a folder whose drive isn't there now."""
+        folder = kept.get("folder") if kept.get("to") == "folder" else None
+        if not folder:
+            return None
+        if not self._connected(folder):
+            return f"{library.drive_of(folder)} to be connected"
+        if not system.same_drive(folder, kept.get("volume"), system.volumes()):
+            return f"{folder} to be there"
+        return None
+
+    def _went(
+        self, conn: sqlite3.Connection, job_id: int, path: Path, kept: dict[str, Any]
+    ) -> bool:
+        """Whether the video's drive, or the one its copy goes to, went while it was worked on:
+        that's no fault of the video's."""
+        reach = library.Reach(library.sources_of(conn, job_id), self._connected)
+        return not reach.there(str(path)) or self._folder_away(kept) is not None
 
     def _run(
         self,
@@ -633,7 +665,8 @@ class Jobs:
         job_id, file_id, began = live.job_id, live.file_id, live.began
         kept = cast("dict[str, Any]", json.loads(job["choices"]))
         path = Path(file["path"])
-        choice = _choice(conn, kept, path, json.loads(job["ticks"]), encoder.format)
+        roots = [each.path for each in library.sources_of(conn, job_id)]
+        choice = _choice(conn, kept, path, [*roots, *json.loads(job["ticks"])], encoder.format)
 
         def report(progress: Progress) -> None:
             moment = time.monotonic()
@@ -676,18 +709,26 @@ class Jobs:
             )  # fmt: skip
         except Stopped:
             self._stopped(conn, job_id, file_id, began, path, choice, self._so_far(live))
-        except ShrinkError as error:
-            log.warning("Shrinking %s failed: %s %s", path, error, error.said[-5:])
-            self._over(
-                conn, file_id, began, "failed", reason=str(error), seconds=self._steps_done(live)
-            )
-        except Exception:
-            log.exception("Shrinking %s hit a problem", path)
-            self._over(
-                conn, file_id, began, "failed", reason=_WENT_WRONG, seconds=self._steps_done(live)
-            )
+        except Exception as error:
+            known = isinstance(error, ShrinkError)
+            if known:
+                log.warning("Shrinking %s failed: %s %s", path, error, error.said[-5:])
+            else:
+                log.exception("Shrinking %s hit a problem", path)
+            if self._went(conn, job_id, path, kept):  # back in line, till it's there again
+                self._back(conn, file_id, began, seconds=self._so_far(live))
+            else:
+                self._over(
+                    conn, file_id, began, "failed", reason=str(error) if known else _WENT_WRONG,
+                    seconds=self._steps_done(live),
+                )  # fmt: skip
         else:
-            self._outcome(conn, job_id, file_id, began, outcome, encoder.format)
+            left = outcome.left_alone
+            if left is not None and left.final and self._went(conn, job_id, path, kept):
+                # Not there, or not to be read, as its drive went: that says nothing of it.
+                self._back(conn, file_id, began, seconds=dict(outcome.seconds))
+            else:
+                self._outcome(conn, job_id, file_id, began, outcome, encoder.format)
         finally:
             self._let_go(job_id)
 
@@ -709,7 +750,7 @@ class Jobs:
             target = choice.folder / (choice.inside or path.name) if choice.folder else path
             try:
                 work = self._places.work_folder(path, target)
-            except OSError:
+            except OSError, PlaceError:  # its drive isn't there: cleared out later
                 return
             shutil.rmtree(work, ignore_errors=True)  # Tatami's own pieces only
 
@@ -942,8 +983,14 @@ def _new_job(
     job), each with its steps' estimates."""
     machine = snapshot.machine
     kept = speeds.kept(conn)
-    roots = [each for each in snapshot.roots if any(_touches(each, d) for d in decisions)]
-    title = ", ".join(roots) or ", ".join(decisions)
+    folders = {
+        each.path: each.volume
+        for each in snapshot.sources
+        if any(touch(each.path, decided) for decided in decisions)
+    }
+    title = ", ".join(folders) or ", ".join(decisions)
+    if chosen.folder and chosen.volume is None:
+        chosen = replace(chosen, volume=system.volume_at(chosen.folder, system.volumes()))
     choices = library.choices_json(chosen)
     with conn:
         if starts == "now":
@@ -956,13 +1003,14 @@ def _new_job(
             position = (last or 0) + 1
         job_id = int(
             conn.execute(
-                "INSERT INTO jobs (title, starts, choices, ticks, state, position, created_at) "
-                "VALUES (?, ?, ?, ?, 'waiting', ?, ?) RETURNING id",
+                "INSERT INTO jobs (title, starts, choices, ticks, sources, state, position, "
+                "created_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?) RETURNING id",
                 (
                     title,
                     starts,
                     json.dumps(choices),
                     json.dumps(list(decisions)),
+                    json.dumps(folders),
                     position,
                     now.isoformat(),
                 ),
@@ -992,25 +1040,19 @@ def _new_job(
     return job_id
 
 
-def _touches(root: str, decided: str) -> bool:
-    return at_or_inside(decided, root) or at_or_inside(root, decided)
-
-
 def _choice(
     conn: sqlite3.Connection,
     kept: dict[str, Any],
     path: Path,
-    decisions: list[str],
+    under: Sequence[str],
     format_: str,
 ) -> Choice:
-    """How a job's video is shrunk, by the job's choices: in a new folder, under its source's
-    name and the same sub-folders."""
+    """How a job's video is shrunk, by the job's choices: in a new folder, under the name of the
+    folder it's `under` (the job's own, then what was ticked) and the same sub-folders."""
     folder = kept.get("folder") if kept.get("to") == "folder" else None
     inside: PurePath | None = None
     if folder:
-        roots = library.roots(conn)
-        root = next((each for each in roots if at_or_inside(str(path), each)), None)
-        base = root or next((each for each in decisions if at_or_inside(str(path), each)), None)
+        base = next((each for each in under if at_or_inside(str(path), each)), None)
         if base is not None and key(base) != key(str(path)):
             parent = PureWindowsPath(base)
             inside = PurePath(parent.name or "") / PureWindowsPath(str(path)).relative_to(parent)
@@ -1132,8 +1174,13 @@ def _end(
 
 def recover(conn: sqlite3.Connection, now: datetime) -> None:
     """After Tatami stopped mid-video: a video whose copy got into place (the swap journal says
-    so, tatami/swap.py settled it first) is done; the rest go back in line, unless a crash cut
-    them short twice."""
+    so, tatami/swap.py settled it first) is done, and one whose original got back is put back;
+    the rest go back in line, unless a crash cut them short twice."""
+    with conn:
+        conn.execute(
+            "UPDATE job_files SET state = 'put_back' WHERE state = 'done' "
+            "AND swap_id IN (SELECT id FROM swaps WHERE state = 'put_back')"
+        )
     for row in conn.execute(
         f"SELECT * FROM job_files WHERE state IN {WORKING!r}"  # noqa: S608 - fixed words
     ).fetchall():
@@ -1156,6 +1203,23 @@ def recover(conn: sqlite3.Connection, now: datetime) -> None:
                 )
             else:
                 conn.execute("UPDATE job_files SET state = 'waiting' WHERE id = ?", (row["id"],))
+
+
+def settled(conn: sqlite3.Connection, done: swap.Swap, now: datetime) -> None:
+    """A swap cut short has been settled (tatami/swap.py), and its job's video with it: done when
+    its copy got into place, put back when its original did, else in line as it was."""
+    with conn:
+        if done.state == "put_back":
+            conn.execute("UPDATE job_files SET state = 'put_back' WHERE swap_id = ?", (done.id,))
+        elif done.state in ("done", "cleared"):
+            conn.execute(
+                "UPDATE job_files SET state = 'done', bytes_after = ?, swap_id = ?, ended_at = ?, "
+                "reason = NULL, held_since = NULL, held_until = NULL WHERE id = ("
+                "SELECT id FROM job_files WHERE path = ? AND state IN ('waiting', 'failed') "
+                "AND started_at <= ? ORDER BY started_at DESC, id DESC LIMIT 1)",
+                (done.copy_size, done.id, now.isoformat(), str(done.original), done.started_at),
+            )
+    library.read_again(conn, str(done.target))
 
 
 def put_back(conn: sqlite3.Connection, file_id: int, now: datetime) -> None:

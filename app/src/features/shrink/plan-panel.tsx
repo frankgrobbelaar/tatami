@@ -111,8 +111,18 @@ function Sizes({ plan }: { plan: Plan }) {
   );
 }
 
+/** A drive that isn't there has no size: nothing's known of the room on it. */
+const isAway = (drive: Drive) => drive.size === 0;
+
 /** A drive's line under its bar, and what its bar says to a screen reader. */
 function driveWords(drive: Drive, choices: Choices, measured: boolean) {
+  if (isAway(drive)) {
+    return {
+      line: drive.fits ? "Not connected · its videos wait till it is" : null,
+      label: `${drive.drive} isn't connected`,
+      short: "",
+    };
+  }
   const full = drive.size > 0 ? Math.round(((drive.size - drive.free) / drive.size) * 100) : 0;
   const back = bytesLike(drive.comesBack, drive.size);
   const later = choices.originals === "keep" ? " after 7 days" : "";
@@ -175,6 +185,7 @@ function Drives({ plan, choices }: { plan: Plan; choices: Choices }) {
       {plan.drives.map((drive) => {
         const measured = plan.after !== null;
         const words = driveWords(drive, choices, measured);
+        const away = isAway(drive);
         return (
           <div key={drive.drive} className="flex flex-col gap-1.5">
             <div className="flex items-center gap-3">
@@ -182,19 +193,21 @@ function Drives({ plan, choices }: { plan: Plan; choices: Choices }) {
               <RoomBar
                 size={drive.size}
                 free={drive.free}
-                comesBack={measured ? drive.comesBack : 0}
-                needs={drive.needs}
+                comesBack={measured && !away ? drive.comesBack : 0}
+                needs={away ? 0 : drive.needs}
                 label={words.label}
                 className="flex-1"
               />
               <span className="w-23 shrink-0 text-right font-mono text-12.5 text-muted">
-                {bytes(drive.free)} free
+                {!away && `${bytes(drive.free)} free`}
               </span>
             </div>
-            <span className="ml-8.5 text-13 text-soft">{words.line}</span>
+            {words.line && <span className="ml-8.5 text-13 text-soft">{words.line}</span>}
             {!drive.fits && (
               <Problem className="ml-8.5 text-13">
-                Not enough room on {drive.drive}. {words.short}
+                {away
+                  ? `${drive.drive} isn't connected.`
+                  : `Not enough room on ${drive.drive}. ${words.short}`}
               </Problem>
             )}
           </div>
@@ -205,15 +218,25 @@ function Drives({ plan, choices }: { plan: Plan; choices: Choices }) {
 }
 
 /** "D:", "D: and F:", "D:, E: and F:". */
-function listed(drives: string[]): string {
-  return drives.length < 2
-    ? (drives[0] ?? "the drives")
-    : `${drives.slice(0, -1).join(", ")} and ${drives.at(-1)}`;
+function listed(drives: Drive[]): string {
+  const names = drives.map((drive) => drive.drive);
+  return names.length < 2
+    ? (names[0] ?? "the drives")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** What would let a job that doesn't fit start: room made, or the choice that needs less. */
+/**
+ * What would let a job that doesn't fit start: a drive connected, room made, or the choice that
+ * needs less.
+ */
 function whatFits(plan: Plan, choices: Choices): string {
-  const short = listed(plan.drives.filter((drive) => !drive.fits).map((drive) => drive.drive));
+  const unfit = plan.drives.filter((drive) => !drive.fits);
+  const away = unfit.filter(isAway);
+  if (away.length > 0)
+    return choices.to === "folder"
+      ? `Connect ${listed(away)}, or choose a folder on another drive.`
+      : `Connect ${listed(away)}, or untick ${away.length === 1 ? "its" : "their"} videos.`;
+  const short = listed(unfit);
   if (choices.to === "folder") return `Make room on ${short}, or choose a folder on another drive.`;
   return choices.originals === "keep"
     ? `Make room on ${short}, or choose Delete once checked: it needs room for one video at a time.`

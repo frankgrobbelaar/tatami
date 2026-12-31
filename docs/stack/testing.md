@@ -23,10 +23,12 @@ and all of them run locally with the commands in [../development.md](../developm
   videos, file names and folders).
 - **The real ffmpeg** runs in `tests/media/`, on clips made with ffmpeg's lavfi sources and named
   as made-up videos, through hevc_nvenc and SVT-AV1 where the PC has them. It needs
-  `TATAMI_FFMPEG_DIR` set to a folder holding ffmpeg 9.1 (about 4 minutes on the owner's PC);
-  without it those tests skip, as on CI. Each is also marked `slow` (`-m "not slow"` leaves them
-  out). An autouse fixture in `conftest.py` hides every `TATAMI_*_DIR` from the other tests, so
-  setting the variable never changes what the tools tests see.
+  `TATAMI_FFMPEG_DIR` set to a folder holding ffmpeg 9.1, and the Dolby Vision and HDR10+ ones
+  `TATAMI_DOVI_TOOL_DIR` and `TATAMI_HDR10PLUS_TOOL_DIR` too; without them those tests skip, as on
+  CI. No two of its files share anything, so run them side by side, a few to a run: in four runs
+  they take about 3 minutes on the owner's PC, for the 8 they'd take one after another. Each is
+  also marked `slow` (`-m "not slow"` leaves them out). An autouse fixture in `conftest.py` hides
+  every `TATAMI_*_DIR` from the other tests, so setting one never changes what the tools tests see.
 
 ### Videos, ffmpeg and the queue in tests
 
@@ -41,6 +43,9 @@ The family's patterns, from Kura's and Mado's tests:
   The real ffmpeg, on made-up video, tests the commands themselves.
 - **The quarantine stays in the test's folder**: a fixture keeps it there, never on a drive's real
   one.
+- **Drives are made up**: no test sees this PC's (`no_real_drives`). The `letters` fixture
+  (`tests/working.py`'s `Letters`) makes a letter a folder of the test's own, with a volume to know
+  it by, so a drive is unplugged, or plugged in under another letter, by renaming a folder.
 - **The worker is driven, not waited on**: a test runs it until nothing more can be done now, then
   looks.
 - **Another program's hold** is a file the test opens with Python's `open()`: Windows then won't

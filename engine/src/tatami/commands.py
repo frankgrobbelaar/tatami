@@ -17,7 +17,7 @@ from typing import Annotated, NoReturn
 
 import typer
 
-from tatami import db, hardware, jobs, pc_check, preferences, probe, search, speeds, swap
+from tatami import db, drives, hardware, jobs, pc_check, preferences, probe, search, speeds, swap
 from tatami.config import DataPaths
 from tatami.core import timeline
 from tatami.core.choices import TARGETS, Format, Quality
@@ -154,6 +154,7 @@ def shrink_command(
     programs = _programs()
     end_programs_with_engine()
     with _database() as conn:
+        drives.follow(conn)
         swap.recover(conn, _now())
         encoder, checked = _encoder(conn, programs, format_ or preferences.chosen_format(conn))
         if keep is None:
@@ -199,6 +200,7 @@ def shrink_command(
 def put_back_command(file: FileArgument) -> None:
     """Put a shrunk video's original back in its place, deleting Tatami's copy."""
     with _database() as conn:
+        drives.follow(conn)  # the journal by the letter the drive has now
         swap.recover(conn, _now())
         found = swap.latest(conn, file)
         if found is None:

@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from tatami import probe, shrink, swap
+from tatami import library, probe, shrink, swap, verify
 from tatami.core.encode import Encoder
 from tatami.core.media import Media
 from tatami.core.pieces import Frames
@@ -206,6 +206,88 @@ def test_an_original_changed_while_its_copy_was_made_stays_as_it_is_now(
     assert conn.execute("SELECT COUNT(*) FROM swaps").fetchone()[0] == 0
     assert not (drive / QUARANTINE).exists()
     assert not list((drive / WORK).rglob("copy.*"))  # the copy of what it was is gone
+
+
+def test_a_checked_copy_waits_for_a_drive_that_went_just_as_it_was_ready(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    encoder: Encoder,
+    clips: Clips,
+    drive: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Its copy is made on another drive, so only the original's goes: the hours of work done are
+    kept, and the copy is put in place once the drive is back."""
+    video = on_drive(clips.holiday(), drive)
+    places = Places(root_of=lambda _: tmp_path / "Copies")
+    choice = Choice(folder=tmp_path / "Copies" / "Small", least=ANY_SAVING)
+    away = tmp_path / "away.mkv"
+    steps: list[str] = []
+
+    def connected(_path: str) -> bool:
+        return not away.exists()
+
+    def goes(progress: Progress) -> None:
+        if progress.step == "swapping" and progress.done == 0:
+            video.rename(away)
+
+    monkeypatch.setattr(library, "connected", connected)
+    first = shrunk(conn, programs, video, encoder, places, choice=choice, report=goes)
+    assert first.left_alone is not None
+    assert (first.left_alone.why, first.left_alone.final) == ("offline", False)
+
+    away.rename(video)
+    second = shrunk(
+        conn, programs, video, encoder, places, choice=choice,
+        report=lambda progress: steps.append(progress.step),
+    )  # fmt: skip
+
+    assert second.done, second.left_alone
+    assert set(steps) == {"swapping"}  # neither made nor checked again
+    assert (tmp_path / "Copies" / "Small" / video.name).is_file()
+
+
+def test_a_copy_whose_drive_goes_as_its_checked_isnt_judged(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    encoder: Encoder,
+    clips: Clips,
+    drive: Path,
+    places: Places,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """What can't be read as the cable comes loose isn't a copy that differs, nor kept as one: the
+    video waits for its drive, and its copy is checked again once it's back."""
+    video = on_drive(clips.holiday(), drive)
+    away = drive.with_name("away")
+    steps: list[str] = []
+    run = verify.run
+
+    def connected(_path: str) -> bool:
+        return drive.exists()
+
+    def goes(*command: Any, **named: Any) -> Ran:
+        if not steps:
+            drive.rename(away)
+            steps.append("unplugged")
+        return run(*command, **named)
+
+    monkeypatch.setattr(library, "connected", connected)
+    monkeypatch.setattr(verify, "run", goes)
+    first = shrunk(conn, programs, video, encoder, places)
+    assert first.left_alone is not None
+    assert (first.left_alone.why, first.left_alone.final) == ("offline", False)
+    assert conn.execute("SELECT tried FROM searches").fetchone()["tried"] is None
+
+    away.rename(drive)
+    second = shrunk(
+        conn, programs, video, encoder, places,
+        report=lambda progress: steps.append(progress.step),
+    )  # fmt: skip
+
+    assert second.done, second.left_alone
+    assert "measuring" not in steps
 
 
 def test_an_original_gone_while_its_copy_was_made_is_left_alone_as_gone(

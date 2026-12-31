@@ -1,5 +1,6 @@
 """A file's times and attributes, and where Tatami keeps its work and the originals it keeps."""
 
+import hashlib
 import subprocess
 import sys
 import time
@@ -22,6 +23,7 @@ from tatami.system import (
     volume_of,
     writable,
 )
+from tests.working import Letters
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows' own file times")
 
@@ -140,6 +142,34 @@ def test_where_the_top_folder_cant_be_written_the_videos_own_folder_holds_it(tmp
     assert places.work_folder(video, video).parent == video.parent / WORK
     kept = places.quarantine_path(video, date(2026, 12, 22))
     assert kept == video.parent / QUARANTINE / "2026-12-22" / "Concert 2018.mkv"
+
+
+def test_work_is_found_again_when_its_drive_has_another_letter(letters: Letters):
+    """A film part done when its disk was unplugged carries on, whatever letter it has next."""
+    top = letters.plug("E", "1A2B-3C4D")
+    work = letters.places().work_folder(*[top / "Videos" / "Concert 2018.mkv"] * 2)
+    work.mkdir()
+    (work / "piece0000.nut").write_bytes(b"\0")
+    letters.unplug("E")
+    now = letters.plug("M", "1A2B-3C4D")
+
+    found = letters.places().work_folder(*[now / "Videos" / "Concert 2018.mkv"] * 2)
+
+    assert found.parent == now / WORK
+    assert (found / "piece0000.nut").is_file()
+
+
+def test_work_named_by_its_drives_letter_too_is_found(tmp_path: Path):
+    """As Tatami 0.5.3 and before named it."""
+    video = tmp_path / "Videos" / "Concert 2018.mkv"
+    before = hashlib.sha256(str(video).casefold().encode()).hexdigest()[:16]
+    (tmp_path / WORK / before).mkdir(parents=True)
+    (tmp_path / WORK / before / "piece0000.nut").write_bytes(b"\0")
+
+    work = Places(root_of=lambda _: tmp_path).work_folder(video, video)
+
+    assert (work / "piece0000.nut").is_file()
+    assert [each.name for each in (tmp_path / WORK).iterdir()] == [work.name]
 
 
 def test_nowhere_to_write_says_so(tmp_path: Path):

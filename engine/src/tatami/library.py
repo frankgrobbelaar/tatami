@@ -23,13 +23,14 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
+from copy import copy
 from dataclasses import dataclass, replace
 from datetime import datetime
 from fractions import Fraction
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
-from tatami import db, hardware, preferences, probe, search, speeds, trial
+from tatami import db, hardware, preferences, probe, search, speeds, system, trial
 from tatami.config import DataPaths
 from tatami.core import ticks as rules
 from tatami.core.choices import TARGETS, Format, Originals, Quality
@@ -84,6 +85,7 @@ class Choices:
     format: Format
     # Sound and subtitles: the languages "Only these languages" keeps ("eng"); None keeps all.
     languages: tuple[str, ...] | None = None
+    volume: str | None = None  # of the drive `folder` is on (system.volumes), once it's known
 
 
 def choices(conn: sqlite3.Connection) -> Choices:
@@ -102,6 +104,7 @@ def choices(conn: sqlite3.Connection) -> Choices:
     folder = kept.get("folder")
     quality = kept.get("quality")
     format_ = kept.get("format")
+    volume = kept.get("volume")
     return Choices(
         to="folder" if to == "folder" else "replace",
         originals=originals if originals in ("keep", "delete") else preferences.originals(conn),
@@ -109,6 +112,7 @@ def choices(conn: sqlite3.Connection) -> Choices:
         quality=quality if quality in ("same", "closer", "smaller") else preferences.quality(conn),
         format=format_ if format_ in ("hevc", "av1") else preferences.chosen_format(conn),
         languages=chosen_languages(kept.get("languages")),
+        volume=volume if isinstance(volume, str) else None,
     )
 
 
@@ -121,6 +125,7 @@ def choices_json(chosen_: Choices) -> dict[str, object]:
         "quality": chosen_.quality,
         "format": chosen_.format,
         "languages": list(chosen_.languages) if chosen_.languages is not None else None,
+        "volume": chosen_.volume,
     }
 
 
@@ -134,33 +139,103 @@ def keep_choices(conn: sqlite3.Connection, chosen_: Choices) -> None:
         )
 
 
+class SourceError(Exception):
+    """A folder that can't be added as things are, in plain words."""
+
+
+@dataclass(frozen=True)
+class Source:
+    """A folder or a video the owner added, and the volume of the drive it's on
+    (system.volumes), as a letter can come to hold another drive; None till it's known. One a
+    job keeps (`sources_of`) may have been taken off the list since."""
+
+    path: str
+    volume: str | None
+    listed: bool = True
+
+    @property
+    def home(self) -> str:
+        """The folder itself, or the one a single video is in."""
+        return parent_of(self.path) if _is_video(self.path) else self.path
+
+
+def sources(conn: sqlite3.Connection) -> list[Source]:
+    rows = conn.execute("SELECT path, volume FROM sources ORDER BY id")
+    return [Source(row["path"], row["volume"]) for row in rows]
+
+
+def sources_of(conn: sqlite3.Connection, job_id: int) -> list[Source]:
+    """The folders a job's videos are under, on the drives they were on as the job was made: as
+    the list has them now, or `listed` False when it hasn't (another drive's folder may be there
+    instead). A job from before Tatami 0.6.0 kept none, so the list's are its own."""
+    listed = sources(conn)
+    row = conn.execute("SELECT sources FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    if row is None or row["sources"] is None:
+        return listed
+    found: list[Source] = []
+    for path, volume in cast("dict[str, str | None]", json.loads(row["sources"])).items():
+        now = next((each for each in listed if rules.at_or_inside(path, each.path)), None)
+        if now is None or not system.same_volume(now.volume, volume):
+            found.append(Source(path, volume, listed=False))
+        else:
+            found.append(Source(now.path, now.volume or volume))
+    return found
+
+
+def of_another_drive(listed: Sequence[Source], own: Sequence[Source]) -> list[str]:
+    """The folders on the list where a job's own were (`sources_of`), but on another drive: they
+    were added since, and what's in them isn't the job's."""
+    return [
+        each.path
+        for each in listed
+        if any(
+            rules.touch(each.path, mine.path) and not system.same_volume(each.volume, mine.volume)
+            for mine in own
+        )
+    ]
+
+
 def roots(conn: sqlite3.Connection) -> list[str]:
-    return [row["path"] for row in conn.execute("SELECT path FROM sources ORDER BY id")]
+    return [each.path for each in sources(conn)]
 
 
 def add_sources(conn: sqlite3.Connection, paths: list[str], now: datetime) -> None:
-    """Adds folders or files: one inside a source already isn't added again, and a folder
-    holding sources takes them in."""
-    for given in paths:
-        path = os.path.normpath(given)
-        existing = roots(conn)
-        if any(rules.at_or_inside(path, each) for each in existing):
-            continue
-        with conn:
+    """Adds folders or files, each with its drive's volume: one inside a source already isn't
+    added again, and a folder holding sources takes them in. Raises SourceError, adding none,
+    when one is where a source of another drive was: that drive isn't connected and this one
+    has its letter, so its videos would be taken for the other's."""
+    drives = system.volumes()
+    with db.writing(conn):
+        for path in [os.path.normpath(each) for each in paths]:
+            existing = sources(conn)
             for each in existing:
-                if rules.inside(each, path):
-                    conn.execute("DELETE FROM sources WHERE path = ?", (each,))
+                if (
+                    rules.touch(path, each.path)
+                    and system.volume_at(path, drives) is not None
+                    and not system.same_drive(each.path, each.volume, drives)
+                ):
+                    raise SourceError(
+                        f"{each.path} was added from another drive that was {drive_of(path)} "
+                        "then. Take it off the list to add folders from the drive that's "
+                        f"{drive_of(path)} now."
+                    )
+            if any(rules.at_or_inside(path, each.path) for each in existing):
+                continue
+            for each in existing:
+                if rules.inside(each.path, path):
+                    conn.execute("DELETE FROM sources WHERE path = ?", (each.path,))
             conn.execute(
-                "INSERT INTO sources (path, added_at) VALUES (?, ?)", (path, now.isoformat())
+                "INSERT INTO sources (path, added_at, volume) VALUES (?, ?, ?)",
+                (path, now.isoformat(), system.volume_at(path, drives)),
             )
 
 
 def remove_source(conn: sqlite3.Connection, path: str) -> None:
     """Takes a source away, with its ticks and the videos found under it."""
-    found = next((each for each in roots(conn) if key(each) == key(path)), None)
-    if found is None:
-        return
-    with conn:
+    with db.writing(conn):
+        found = next((each for each in roots(conn) if key(each) == key(path)), None)
+        if found is None:
+            return
         conn.execute("DELETE FROM sources WHERE path = ?", (found,))
         for each in [row["path"] for row in conn.execute("SELECT path FROM ticks")]:
             if rules.at_or_inside(each, found):
@@ -176,59 +251,70 @@ def connected(path: str) -> bool:
     return not anchor or Path(anchor).exists()
 
 
-def home_of(path: str, roots_: Sequence[str]) -> str | None:
-    """The folder the owner added that a path is at or under (for a single video added, the
-    folder it's in); None when it's under none of them."""
-    root = next((each for each in roots_ if rules.at_or_inside(path, each)), None)
-    if root is None:
-        return None
-    return str(Path(root).parent) if _is_video(root) else root
+class Reach:
+    """What can be reached now of the folders the owner added, each drive and each folder asked
+    after once (an unplugged network share can take a while to answer).
 
+    A letter isn't a drive. It can come to hold another one (drives swapped, or given new
+    letters), and the folder added can go from its own (moved or renamed): everything under it
+    is then missing whole, which isn't its videos being moved or deleted. So they wait for it,
+    as for a drive that isn't connected, and nothing is forgotten of them."""
 
-def homes_missing(roots_: Sequence[str]) -> Callable[[str], str | None]:
-    """For a path on a drive that's there: the folder the owner added that it's under, when
-    that folder is missing from the drive; else None. A drive's letter can come to hold another
-    disk (drives swapped, or given new letters): the folder is then missing whole, which isn't
-    its videos being moved or deleted. So they wait for it, as for a drive that isn't
-    connected, and nothing is forgotten of them. Each folder is asked after once."""
-    seen: dict[str, bool] = {}
+    def __init__(
+        self, sources_: Sequence[Source], drive_there: Callable[[str], bool] | None = None
+    ) -> None:
+        """`drive_there` says whether a path's letter is there (`connected`)."""
+        self.sources = sources_
+        self._drive_there = drive_there or connected
+        self.volumes = system.volumes()
+        self._drives: dict[str, bool] = {}
+        self._homes: dict[str, bool] = {}
 
-    def missing(path: str) -> str | None:
-        home = home_of(path, roots_)
-        if home is None:
-            return None
-        if home not in seen:
-            try:
-                seen[home] = Path(home).is_dir()
-            except OSError:
-                seen[home] = False
-        return None if seen[home] else home
+    def of(self, sources_: Sequence[Source]) -> Reach:
+        """The same for a job's own folders (`sources_of`), no drive asked after twice."""
+        found = copy(self)
+        found.sources, found._homes = sources_, {}
+        return found
 
-    return missing
-
-
-def there(
-    path: str, roots_: Sequence[str], *, drive_there: Callable[[str], bool] | None = None
-) -> bool:
-    """Whether a video's place is there now: its drive, and on it the folder the owner added
-    that the video is under (`homes_missing`)."""
-    return (drive_there or connected)(path) and homes_missing(roots_)(path) is None
-
-
-def reachable(
-    roots_: Sequence[str], drive_there: Callable[[str], bool] | None = None
-) -> Callable[[str], bool]:
-    """`there` for many paths, asking once after each drive and each folder added."""
-    drives: dict[str, bool] = {}
-    missing = homes_missing(roots_)
-
-    def is_there(path: str) -> bool:
+    def drive(self, path: str) -> bool:
+        """Whether something has the path's letter now."""
         drive = drive_of(path)
-        if drive not in drives:
-            drives[drive] = (drive_there or connected)(path)
-        return drives[drive] and missing(path) is None
+        if drive not in self._drives:
+            self._drives[drive] = self._drive_there(path)
+        return self._drives[drive]
 
-    return is_there
+    def another(self, path: str) -> bool:
+        """Whether what has the path's letter is another drive than its folder was added on."""
+        source = self.source(path)
+        return source is not None and not system.same_drive(path, source.volume, self.volumes)
+
+    def missing(self, path: str) -> str | None:
+        """For a path whose letter is there: the folder the owner added that it's under, when
+        that isn't there (another drive has the letter, or it's gone from its own); else None.
+        One gone from its own drive isn't waited for once it's off the list: that's how the
+        owner says it's gone for good."""
+        source = self.source(path)
+        if source is None:
+            return None
+        home = source.home
+        if home not in self._homes:
+            self._homes[home] = not self.another(path) and (not source.listed or _is_dir(home))
+        return None if self._homes[home] else home
+
+    def there(self, path: str) -> bool:
+        """Whether a video's place is there: its drive, and on it the folder it's under."""
+        return self.drive(path) and self.missing(path) is None
+
+    def source(self, path: str) -> Source | None:
+        """What the owner added that a path is, or is under."""
+        return next((each for each in self.sources if rules.at_or_inside(path, each.path)), None)
+
+
+def _is_dir(path: str) -> bool:
+    try:
+        return Path(path).is_dir()
+    except OSError:
+        return False
 
 
 def drive_of(path: str) -> str:
@@ -285,17 +371,19 @@ arriving = threading.Lock()
 def index(conn: sqlite3.Connection, folder: str, clock: Callable[[], datetime]) -> int:
     """The file index brought up to date under a folder (or a source file): new videos added
     (found at the moment `clock` says once the folder's been looked through), changed ones to
-    be read again, gone ones dropped. Nothing is dropped while its drive isn't there (or the
-    folder the owner added is missing from it: `there`), nor under a folder that couldn't be
-    listed. Returns how many are new, changed or gone."""
-    if not there(folder, roots(conn)):
+    be read again, gone ones dropped. Nothing is dropped while its place isn't there (`Reach`),
+    nor under a folder that couldn't be listed, and nothing is kept of one that isn't under a
+    source any more. Returns how many are new, changed or gone."""
+    if not Reach(sources(conn)).there(folder):
         return 0
     unseen: list[str] = []
     found = {key(path): (path, size, modified) for path, size, modified in walk(folder, unseen)}
-    if not there(folder, roots(conn)):
+    if not Reach(sources(conn)).there(folder):
         return 0  # its drive went while it was looked through: nothing's known of it
     changed = 0
     with arriving:
+        if not any(rules.at_or_inside(folder, each) for each in roots(conn)):
+            return 0  # taken off the list, or its drive has another letter, since it was asked
         now = clock().isoformat()
         known = {
             key(row["path"]): row
@@ -352,11 +440,10 @@ def read_one(
 ) -> bool:
     """Reads the next video not yet read with ffprobe, or whose facts an older Tatami worked out
     (from what was read then, unless the file changed). False when none waits that can be
-    reached now: one whose drive isn't there (`there`) waits for it, and is never taken for
-    deleted. `is_there` is what the caller knows of which places are there (`reachable`), when
-    it asked a moment ago."""
-    known = roots(conn)
-    is_there = is_there or reachable(known)
+    reached now: one whose place isn't there (`Reach`) waits for it, and is never taken for
+    deleted. `is_there` is what the caller knows of which places are there, when it asked a
+    moment ago."""
+    is_there = is_there or Reach(sources(conn)).there
     waiting = conn.execute(
         "SELECT id, path FROM files WHERE problem IS NULL AND (facts IS NULL OR "
         "COALESCE(json_extract(facts, '$.version'), 1) < ?) ORDER BY id",
@@ -374,7 +461,7 @@ def read_one(
             conn.execute("UPDATE files SET problem = ? WHERE id = ?", (str(error), row["id"]))
         return True
     except OSError:
-        if not there(row["path"], known):
+        if not Reach(sources(conn)).there(row["path"]):
             return False  # its place went a moment ago: it waits, till the places are asked after
         with conn:  # gone, while its place is there
             conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
@@ -453,7 +540,8 @@ class Snapshot:
     def __init__(self, conn: sqlite3.Connection, chosen_: Choices | None = None) -> None:
         self.choices = chosen_ or choices(conn)
         self.machine = machine(conn, self.choices.format)
-        self.roots = roots(conn)
+        self.sources = sources(conn)
+        self.roots = [each.path for each in self.sources]
         self.ticks = ticked_paths(conn)
         encoder = self.machine.encoder
         format_ = encoder.format if encoder is not None else self.choices.format
@@ -609,17 +697,20 @@ def in_jobs(conn: sqlite3.Connection) -> frozenset[str]:
 
 def set_tick(conn: sqlite3.Connection, path: str, ticked: bool) -> None:
     """Ticks or unticks a folder (all under it) or a video, by the tick rules."""
-    snapshot = Snapshot(conn)
     path = os.path.normpath(path)
-    if ticked:
-        found = rules.tick(snapshot.ticks, path, snapshot.ancestors(path), snapshot.tickable_under)
-    else:
-        found = rules.untick(snapshot.ticks, path, snapshot.children)
-    keep_ticks(conn, found)
+    with db.writing(conn):
+        snapshot = Snapshot(conn)
+        if ticked:
+            above = snapshot.ancestors(path)
+            found = rules.tick(snapshot.ticks, path, above, snapshot.tickable_under)
+        else:
+            found = rules.untick(snapshot.ticks, path, snapshot.children)
+        keep_ticks(conn, found)
 
 
 def tick_all(conn: sqlite3.Connection) -> None:
-    keep_ticks(conn, frozenset(roots(conn)))
+    with db.writing(conn):
+        keep_ticks(conn, frozenset(roots(conn)))
 
 
 def tick_none(conn: sqlite3.Connection) -> None:
@@ -629,14 +720,14 @@ def tick_none(conn: sqlite3.Connection) -> None:
 def tick_worth(conn: sqlite3.Connection) -> None:
     """Exactly the videos worth shrinking, each folder whose every video may be ticked and is
     taking them in whole."""
-    snapshot = Snapshot(conn)
-    found: frozenset[str] = frozenset()
-    for video in snapshot.videos:
-        if video.state == "worth":
-            found = rules.tick(
-                found, video.path, snapshot.ancestors(video.path), snapshot.tickable_under
-            )
-    keep_ticks(conn, found)
+    with db.writing(conn):
+        snapshot = Snapshot(conn)
+        found: frozenset[str] = frozenset()
+        for video in snapshot.videos:
+            if video.state == "worth":
+                above = snapshot.ancestors(video.path)
+                found = rules.tick(found, video.path, above, snapshot.tickable_under)
+        keep_ticks(conn, found)
 
 
 def estimate(
@@ -714,14 +805,17 @@ class Reader:
         now: Callable[[], datetime],
         sample: Callable[[Callable[[], bool]], bool] = lambda _stop: False,
         on_change: Callable[[], object] = lambda: None,
+        find_drives: Callable[[sqlite3.Connection], bool] = lambda _conn: False,
     ) -> None:
         """`on_change` is told when the index changed or videos were read (while it reads on,
-        every couple of seconds), so the jobs in line follow."""
+        every couple of seconds), so the jobs in line follow. `find_drives` looks for drives
+        that have another letter now (tatami/drives.py) before every source is read."""
         self._paths = paths
         self._programs = programs
         self._now = now
         self._sample = sample
         self._on_change = on_change
+        self._find_drives = find_drives
         self._untold = False  # something changed that `on_change` hasn't been told of
         self._told_at = 0.0
         self._lock = threading.Lock()
@@ -732,6 +826,7 @@ class Reader:
         self._asked: set[str] = set()
         self._all = False
         self._read_at = 0.0
+        self._volumes: dict[str, str] | None = None  # the drives there, as all was last read
         self._places: tuple[float, Callable[[str], bool]] | None = None  # which are there
         self._busy: set[str] = set()  # folders being walked or read
         self._reading = False
@@ -764,6 +859,12 @@ class Reader:
         """Reads every source again when the last reading is a minute old."""
         if time.monotonic() - self._read_at > STALE:
             self._read_at = time.monotonic()  # asked: not again till it's a minute old
+            self.ask()
+
+    def drives_changed(self) -> None:
+        """Reads every source again at once when a drive came or went, or has another letter,
+        since the last reading. Windows says which are there, so no drive is woken to ask."""
+        if self._volumes is not None and system.volumes() != self._volumes:
             self.ask()
 
     def changed(self) -> None:
@@ -809,6 +910,9 @@ class Reader:
             everything, asked = self._all, set(self._asked)
             self._all, self._asked = False, set()
         with closing(db.connect(self._paths.database)) as conn:
+            if everything:
+                self._volumes = system.volumes()
+                self._untold |= self._find_drives(conn)
             folders = roots(conn) if everything else sorted(asked)
             if folders:
                 with self._lock:
@@ -846,10 +950,10 @@ class Reader:
         return False
 
     def _is_there(self, conn: sqlite3.Connection) -> Callable[[str], bool]:
-        """Which places are there (`reachable`), asked after once for a while of reading."""
+        """Which places are there (`Reach`), asked after once for a while of reading."""
         kept = self._places
         if kept is None or time.monotonic() - kept[0] > _ASK_EVERY:
-            kept = (time.monotonic(), reachable(roots(conn)))
+            kept = (time.monotonic(), Reach(sources(conn)).there)
             self._places = kept
         return kept[1]
 

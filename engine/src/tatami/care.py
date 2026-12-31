@@ -10,7 +10,7 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import date, datetime, timedelta
 
-from tatami import backups, db, jobs, leftovers, quarantine
+from tatami import backups, db, drives, jobs, leftovers, quarantine
 from tatami.backups import BackupError
 from tatami.config import DataPaths
 from tatami.places import Places
@@ -65,6 +65,7 @@ class Care:
         and forgets the jobs' records older than Settings keeps, once a day."""
         try:
             with closing(db.connect(self._paths.database)) as conn:
+                drives.look(conn)  # an original kept may be under another letter now
                 quarantine.clear_out(conn, now)
                 leftovers.clear(conn, now, self._places)
                 jobs.forget_old(conn, now)

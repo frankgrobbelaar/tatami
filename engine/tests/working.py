@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from tatami import jobs, library
+from tatami import jobs, library, swap
 from tatami.core.decide import fetching, in_use, look_lost, no_room
 from tatami.core.encode import Encoder
 from tatami.core.facts import Facts, facts_to_json
@@ -16,6 +16,7 @@ from tatami.core.hardware import GIB, Card, Checked, Tried
 from tatami.core.progress import Progress, Step
 from tatami.core.speeds import kind_of
 from tatami.ffmpeg import Programs, Stopped
+from tatami.places import WORK, Places
 from tatami.shrink import Choice, Outcome, ShrinkError
 
 NVIDIA = Card("NVIDIA GeForce GTX 1660 SUPER", "nvidia", 6 * GIB, False, "617.42")
@@ -32,6 +33,78 @@ H264 = Facts("H.264 · 1080p", "h264", 1920, 1080, 25.0, "none", 600.0, False,
              {"hevc": None, "av1": None})  # fmt: skip
 HEVC = Facts("HEVC · 1080p", "hevc", 1920, 1080, 25.0, "none", 600.0, False,
              {"hevc": ("small", "Already small: it's HEVC."), "av1": None})  # fmt: skip
+
+
+class Letters:
+    """Made-up drives, each known by its volume: a letter is a folder of the test's own (`E` for
+    E:), so a drive given another letter is that folder renamed, and one unplugged is away."""
+
+    def __init__(self, where: Path) -> None:
+        self._where = where
+        self._volumes: dict[str, str] = {}  # what has each letter now
+
+    def plug(self, letter: str, volume: str) -> Path:
+        """A drive plugged in as `letter`: a new one, or one unplugged before. Its top folder."""
+        top = self._where / letter
+        away = self._away(volume)
+        if away.exists():
+            away.rename(top)
+        else:
+            top.mkdir(parents=True)
+        self._volumes[letter] = volume
+        return top
+
+    def unplug(self, letter: str) -> None:
+        (self._where / letter).rename(self._away(self._volumes.pop(letter)))
+
+    def rename(self, letter: str, share: str) -> None:
+        """A share that goes by another name now, with all that's on it."""
+        self._volumes[letter] = share
+
+    def _away(self, volume: str) -> Path:
+        return self._where / f"away {volume.replace('\\', ' ').strip()}"
+
+    def now(self) -> dict[str, str]:
+        return {f"{self._where / letter}\\": volume for letter, volume in self._volumes.items()}
+
+    def top_of(self, path: str) -> str:
+        """As system.top_of finds it; for a path not on a made-up drive, all of the path."""
+        try:
+            letter = Path(path).relative_to(self._where).parts[0]
+        except ValueError, IndexError:
+            return path
+        return f"{self._where / letter}\\"
+
+    def drive_of(self, path: str) -> str:
+        return f"{Path(self.top_of(path)).name}:"
+
+    def connected(self, path: str) -> bool:
+        return Path(self.top_of(path)).name in self._volumes
+
+    def places(self) -> Places:
+        return Places(root_of=lambda path: Path(self.top_of(str(path))))
+
+
+LIBRARY, OTHER = "1A2B-3C4D", "5E6F-7A8B"  # two made-up drives' volumes
+FILMS, SERIES = "\\\\server\\films", "\\\\server\\series"  # and two network drives' shares
+NAMES = ("Concert 2018.mkv", "Garden.mp4", "Holidays/Beach.mkv")
+
+
+def videos_on(top: Path, first: int = 2) -> Path:
+    """Three made-up videos in a drive's Videos folder, of `first` MB and up."""
+    folder = top / "Videos"
+    (folder / "Holidays").mkdir(parents=True)
+    for size, name in enumerate(NAMES, start=first):
+        (folder / name).write_bytes(b"\0" * size * MB)
+    return folder
+
+
+def shrunk(conn: sqlite3.Connection, letters: Letters, video: Path) -> swap.Swap:
+    """A video replaced by its copy, its original kept."""
+    copy = Path(letters.top_of(str(video))) / WORK / "f00d" / f"copy{video.suffix}"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_bytes(b"\0" * MB)
+    return swap.replace(conn, video, copy, keep="week", now=DAY, places=letters.places())
 
 
 class Clock:
@@ -123,6 +196,20 @@ def read(conn: sqlite3.Connection, facts: Facts = H264) -> None:
     with conn:
         conn.execute(
             "UPDATE files SET facts = ? WHERE facts IS NULL", (json.dumps(facts_to_json(facts)),)
+        )
+
+
+def before_volumes(conn: sqlite3.Connection) -> None:
+    """The records as Tatami 0.5.3 left them, with no drive's volume, and the update made of
+    them: what was read till then is put by (tatami/migrations.py, 9)."""
+    with conn:
+        conn.execute("UPDATE sources SET volume = NULL")
+        conn.execute("UPDATE swaps SET volume = NULL")
+        conn.execute("UPDATE jobs SET sources = NULL")
+        conn.execute("DELETE FROM read_before")
+        conn.execute(
+            "INSERT INTO read_before SELECT path, size, modified, "
+            "EXISTS (SELECT 1 FROM files WHERE files.video_id = videos.id) FROM videos"
         )
 
 

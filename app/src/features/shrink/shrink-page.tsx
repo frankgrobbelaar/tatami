@@ -10,6 +10,7 @@ import {
   type Choices,
   type Plan,
   type Sources,
+  useAfterDrives,
   useAfterReading,
   useChoices,
   useEngine,
@@ -35,6 +36,7 @@ export function ShrinkPage() {
   const choices = useChoices();
   const plan = usePlan();
   useAfterReading(sources.data?.reading);
+  useAfterDrives(plan.data?.away);
 
   if (settings.data && !settings.data.setUp) return <Navigate to="/setup" replace />;
 

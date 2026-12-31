@@ -21,6 +21,13 @@ export interface TreeActions {
   reading: boolean;
 }
 
+/**
+ * The longest reason a tag holds beside a video's name: "Already small: it's HEVC". A longer one
+ * is a sentence to read ("It's an MP4 inside, though it's named .mkv: rename it…"), so it has a line
+ * of its own under the name, as in a job's videos.
+ */
+const TAG_LENGTH = 32;
+
 /** A video that's not worth shrinking: never ticked, greyed, with why. */
 export function standsAside(video: VideoNode): boolean {
   return video.state === "small" || video.state === "left" || video.state === "shrunk";
@@ -266,15 +273,20 @@ function VideoRow({
   actions: TreeActions;
 }) {
   const aside = standsAside(video);
+  const reason = aside ? video.reason : null;
+  const brief = reason !== null && reason.length <= TAG_LENGTH;
   const counts = useId();
   return (
     <li>
-      <div className={cn(ROW, aside && "text-faint")} style={indent(depth)}>
+      <div
+        className={cn(ROW, aside && "text-faint", reason && !brief && "h-auto py-1.5")}
+        style={indent(depth)}
+      >
         <span aria-hidden="true" className="w-4 shrink-0" />
         <TickButton
           tick={video.ticked ? "all" : "none"}
           disabled={aside}
-          name={aside && video.reason ? `${video.name}, left alone: ${video.reason}` : video.name}
+          name={reason ? `${video.name}, left alone: ${reason}` : video.name}
           counts={counts}
           onTick={() => actions.tick(video, !video.ticked)}
         >
@@ -284,8 +296,11 @@ function VideoRow({
             aria-hidden="true"
             className={cn("shrink-0", aside ? "text-faint" : "text-muted")}
           />
-          <span className="min-w-0 flex-1 truncate">{video.name}</span>
-          {aside && video.reason && <Tag>{video.reason}</Tag>}
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate">{video.name}</span>
+            {reason && !brief && <span className="text-12.5 text-muted">{reason}</span>}
+          </span>
+          {brief && <Tag>{reason.replace(/\.$/, "")}</Tag>}
           <span id={counts} className={cn("shrink-0 font-mono text-12.5", !aside && "text-muted")}>
             {videoCounts(video)}
           </span>

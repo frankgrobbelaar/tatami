@@ -95,6 +95,7 @@ export const SOURCES: Sources = {
   ticked: 312,
   tickedBytes: 2.41 * TB,
   leftAlone: 24,
+  alreadySmall: 24,
   reading: false,
 };
 
@@ -104,6 +105,7 @@ export const NO_SOURCES: Sources = {
   ticked: 0,
   tickedBytes: 0,
   leftAlone: 0,
+  alreadySmall: 0,
   reading: false,
 };
 
@@ -139,9 +141,29 @@ export const SMALL = video({
   bytes: 4.1 * GB,
   label: "HEVC · 1080p",
   state: "small",
-  reason: "Already small: it's HEVC",
+  reason: "Already small: it's HEVC.",
   ticked: false,
 });
+
+/** Videos left alone as a copy couldn't keep all they hold, each with the engine's own words. */
+export const LEFT_ALONE: VideoNode[] = [
+  [
+    "Beach.mkv",
+    "It's an MP4 inside, though it's named .mkv: rename it to .mp4 for Tatami to shrink it.",
+  ],
+  ["Picnic.mkv", "It has a cover picture inside, which a .mkv copy couldn't keep as a cover."],
+  ["Snow day.mp4", "A .mp4 copy would turn on its subtitles, which are off unless they're chosen."],
+  ["Summer by the sea, the whole of it.mp4", "Already small: it's HEVC."],
+].map(([name, reason]) =>
+  video({
+    path: `D:\\Videos\\Holidays\\${name}`,
+    name: name as string,
+    bytes: 3.4 * GB,
+    state: "left",
+    reason: reason as string,
+    ticked: false,
+  }),
+);
 
 /** What's in each folder, by the address the tree asks at. */
 export const TREES: Record<string, Tree> = {
@@ -173,6 +195,7 @@ export const PLAN: Plan = {
     },
     { drive: "F:", size: 2.0 * TB, free: 1.1 * TB, comesBack: 0.1 * TB, needs: 6 * GB, fits: true },
   ],
+  away: [],
   finishTonight: at(25, 4, 12),
   finishNow: at(22, 19, 7),
   giveOrTake: 20 * 60,
@@ -218,6 +241,18 @@ export const NOT_FITTING: Plan = {
   fits: false,
   problem:
     "D: needs 38 GB free to work in, and has 12 GB. Make room there, or save to a new folder.",
+};
+
+/** The plan while F: isn't connected: nothing's known of the room on it. */
+export const DRIVE_AWAY: Plan = {
+  ...PLAN,
+  drives: [
+    ...PLAN.drives.slice(0, 1),
+    { drive: "F:", size: 0, free: 0, comesBack: 0.1 * TB, needs: 6 * GB, fits: false },
+  ],
+  away: ["F:\\Phone"],
+  fits: false,
+  problem: "F: isn't connected. Connect it, or untick its videos.",
 };
 
 /** Lengths for so many blocks, adding up to `total` minutes: the boards' own spread. */

@@ -22,6 +22,18 @@ Tatami shows these notes when it offers the update.
 - Shrink says as soon as a video is read, and unticks it, when it has a cover picture inside an
   MKV, which a copy couldn't keep as one, and when it isn't the kind of file its name says (an MP4
   named .mkv), with what to rename it to.
+- **A drive is known whatever its letter.** When Windows gives a drive another letter, everything
+  Tatami knows of it goes along: the folders you added, what was read and measured of their
+  videos, your ticks, the jobs waiting (a film part done carries on), and the originals kept
+  there, which can still be put back and are cleared out on their day. It's known by its volume
+  (a network drive by its share). Folders added before this version find their drive the first
+  time it's connected, by the videos on it.
+- Another drive that has the letter now is never taken for it. Shrink says "Drive not connected"
+  and jobs wait for the right one; before, a folder of the same name on it, a backup's say, would
+  have been shrunk in its place. Adding a folder there where the other drive's was says to take
+  that one off the list first.
+- A drive plugged in while Shrink is open is found within seconds. Before, Shrink went on saying it
+  wasn't connected till you left the page, or came back to Tatami from another window.
 
 ### Fixed
 - An MP4 with Dolby TrueHD sound failed once all of its shrinking was done. It's shrunk, its
@@ -38,6 +50,24 @@ Tatami shows these notes when it offers the update.
   for" all the daytime hours it had only been waiting for its nights.
 - The night's hours changed in Settings while a video was being worked on counted only from the
   next video, though Jobs already showed them. They count at once.
+- A drive unplugged while a video on it was being worked on marked the video as failed. It goes
+  back in line, and carries on once the drive is there.
+- A job saving to a new folder on a drive that wasn't connected failed its videos one after
+  another. It waits for the drive.
+- Shrink said a drive that wasn't connected had "0 KB free" and not enough room. It says the
+  drive isn't connected, and what to do.
+- Shrink counted every video it leaves alone as "already small". It says so only when they are.
+- On Shrink, a longer reason for leaving a video alone pushed the video's name out of sight. It has
+  a line of its own under the name.
+- A drive unplugged while a finished copy was being checked could have the video left alone, as if
+  its copy hadn't been good enough. It goes back in line, and carries on once the drive is there.
+- A video being put in place, or put back, as the PC stopped or its drive was unplugged was written
+  off when the drive wasn't connected at Tatami's next start. It's settled as soon as the drive is
+  there.
+- A folder taken off Shrink while Tatami was still looking through it left its videos behind,
+  counted but nowhere to be seen.
+- Videos on a drive that wasn't connected as Tatami came to measure them, or to name their sound
+  tracks' languages, weren't tried again till Tatami next started.
 
 ## 0.5.3 - 2026-12-31
 

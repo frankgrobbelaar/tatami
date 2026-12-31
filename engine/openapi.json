@@ -497,12 +497,13 @@
           "shrink"
         ],
         "summary": "Put Choices",
+        "description": "Keeps the choices sent, and no other: the screen they were made on may still show the\nfolder copies go to under a letter its drive had.",
         "operationId": "put_choices_choices_put",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Choices"
+                "$ref": "#/components/schemas/ChoicesMade"
               }
             }
           },
@@ -1945,6 +1946,55 @@
           "format"
         ],
         "title": "Choices"
+      },
+      "ChoicesMade": {
+        "properties": {
+          "to": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "folder"
+            ],
+            "title": "To"
+          },
+          "originals": {
+            "$ref": "#/components/schemas/Originals"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/Quality"
+          },
+          "format": {
+            "$ref": "#/components/schemas/Format"
+          },
+          "languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages"
+          }
+        },
+        "type": "object",
+        "title": "ChoicesMade",
+        "description": "The choices the owner made just now. One that isn't sent stays as it's kept."
       },
       "Chosen": {
         "properties": {
@@ -3830,6 +3880,13 @@
             "type": "array",
             "title": "Drives"
           },
+          "away": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Away"
+          },
           "finishTonight": {
             "anyOf": [
               {
@@ -3901,6 +3958,7 @@
           "guess",
           "encoder",
           "drives",
+          "away",
           "finishTonight",
           "finishNow",
           "giveOrTake",
@@ -3909,7 +3967,7 @@
           "languages"
         ],
         "title": "Plan",
-        "description": "The numbers for the ticked videos a job started now would take: those waiting in a job\nalready (`in_jobs`) aren't in them. While some are still being read (`reading`) their time\nisn't known, so there's no `work` and no finish."
+        "description": "The numbers for the ticked videos a job started now would take: those waiting in a job\nalready (`in_jobs`) aren't in them. While some are still being read (`reading`) their time\nisn't known, so there's no `work` and no finish. `away` is what Shrink waits for: each folder\nor video added that isn't there now, and the folder copies go to when its drive isn't."
       },
       "Quality": {
         "type": "string",
@@ -4088,6 +4146,10 @@
             "type": "integer",
             "title": "Leftalone"
           },
+          "alreadySmall": {
+            "type": "integer",
+            "title": "Alreadysmall"
+          },
           "reading": {
             "type": "boolean",
             "title": "Reading"
@@ -4100,6 +4162,7 @@
           "ticked",
           "tickedBytes",
           "leftAlone",
+          "alreadySmall",
           "reading"
         ],
         "title": "Sources"

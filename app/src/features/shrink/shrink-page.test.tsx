@@ -1,11 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { EngineProvider, type EngineStatus, type Plan, type Sources } from "@/lib/engine";
+import {
+  type Drive,
+  EngineProvider,
+  type EngineStatus,
+  type Plan,
+  type Sources,
+} from "@/lib/engine";
 import { fakeEngine, READY, SETTINGS } from "@/test/engine";
 import {
   CHOICES,
+  DRIVE_AWAY,
+  LEFT_ALONE,
   MEASURING,
   NO_SOURCES,
   NOT_FITTING,
@@ -24,8 +32,8 @@ const shell = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: shell.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
-/** The engine's answers for Shrink, as the boards draw it, with `change`'s over them. The choices
- * are kept as they're sent. */
+/** The engine's answers for Shrink, as the boards draw it, with `change`'s over them. Each choice
+ * sent is kept, and the others as they were. */
 function engine(change: Record<string, unknown> = {}) {
   let choices = CHOICES;
   return fakeEngine({
@@ -42,7 +50,7 @@ function engine(change: Record<string, unknown> = {}) {
     "POST /sources": SOURCES,
     "DELETE /sources": SOURCES,
     "PUT /choices": (init: RequestInit | undefined) => {
-      choices = JSON.parse(String(init?.body));
+      choices = { ...choices, ...JSON.parse(String(init?.body)) };
       return choices;
     },
     "POST /jobs": { id: 9 },
@@ -80,6 +88,11 @@ function renderShrink(status: EngineStatus = READY, picked: string[] | null = nu
       </EngineProvider>
     </QueryClientProvider>,
   );
+}
+
+/** So many seconds go by, with what's asked every so often asked again. */
+async function later(seconds: number) {
+  await act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
 }
 
 /** Opens a menu as a pointer does (Radix opens on the press, not the click). */
@@ -190,9 +203,10 @@ describe("ShrinkPage", () => {
     (await screen.findByRole("button", { name: "Open Concerts" })).click();
     (await screen.findByRole("checkbox", { name: "Concert 2018.mkv" })).click();
     const small = screen.getByRole("checkbox", {
-      name: "Concert 2023.mkv, left alone: Already small: it's HEVC",
+      name: "Concert 2023.mkv, left alone: Already small: it's HEVC.",
     });
     expect(small).toHaveAttribute("aria-disabled", "true");
+    expect(within(small).getByText("Already small: it's HEVC")).toBeInTheDocument(); // its tag
     small.click();
 
     await waitFor(() =>
@@ -202,6 +216,22 @@ describe("ShrinkPage", () => {
         { path: "D:\\Videos\\Concerts\\Concert 2018.mkv", ticked: false },
       ]),
     );
+  });
+
+  it("says in full, under its name, why a copy couldn't keep a video", async () => {
+    engine({
+      "/tree": { path: "D:\\Videos", children: LEFT_ALONE },
+      "/sources": { ...SOURCES, alreadySmall: 21 },
+    });
+    renderShrink();
+
+    const beach = await screen.findByRole("checkbox", { name: /^Beach.mkv, left alone/ });
+    expect(
+      within(beach).getByText(
+        "It's an MP4 inside, though it's named .mkv: rename it to .mp4 for Tatami to shrink it.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("24 left alone")).toBeInTheDocument(); // not all are small
   });
 
   it("ticks all, none, or only what's worth it", async () => {
@@ -242,6 +272,47 @@ describe("ShrinkPage", () => {
     expect(screen.getByRole("button", { name: "Open F:\\Phone" })).toBeDisabled();
   });
 
+  it("follows a drive that comes back while it's open, under another letter too", async () => {
+    vi.useFakeTimers({ now: SHRINK_NOW, shouldAdvanceTime: true });
+    let back = false; // F: at first not connected, then there as H:
+    const phone = { ...PHONE, path: "H:\\Phone", name: "H:\\Phone" };
+    engine({
+      "/plan": () => (back ? PLAN : DRIVE_AWAY),
+      "/sources": () => ({
+        ...SOURCES,
+        roots: [VIDEOS, back ? phone : { ...PHONE, connected: false }],
+      }),
+      "/choices": () => ({ ...CHOICES, to: "folder", folder: back ? "H:\\Small" : "F:\\Small" }),
+    });
+    renderShrink();
+    expect(await screen.findByText("Drive not connected")).toBeInTheDocument();
+    expect(await screen.findByText("F:\\Small")).toBeInTheDocument();
+    await screen.findByRole("img", { name: "F: isn't connected" });
+
+    back = true;
+    await later(4); // the plan is asked every few seconds
+
+    expect(await screen.findByText("H:\\Phone")).toBeInTheDocument();
+    expect(screen.queryByText("Drive not connected")).not.toBeInTheDocument();
+    expect(await screen.findByText("H:\\Small")).toBeInTheDocument();
+  });
+
+  it("asks where the copies go again once what was added is read through", async () => {
+    vi.useFakeTimers({ now: SHRINK_NOW, shouldAdvanceTime: true });
+    let read = false; // the engine looks for drives with another letter before it reads
+    engine({
+      "/sources": () => ({ ...SOURCES, reading: !read }),
+      "/choices": () => ({ ...CHOICES, to: "folder", folder: read ? "H:\\Small" : "F:\\Small" }),
+    });
+    renderShrink();
+    expect(await screen.findByText("F:\\Small")).toBeInTheDocument();
+
+    read = true;
+    await later(1);
+
+    expect(await screen.findByText("H:\\Small")).toBeInTheDocument();
+  });
+
   it("says a folder that isn't on its drive, and doesn't open it", async () => {
     engine({
       "/sources": {
@@ -273,11 +344,12 @@ describe("ShrinkPage", () => {
     (await screen.findByRole("menuitemradio", { name: /^Even closer/ })).click();
     await waitFor(() => expect(sent(fetch, "PUT", "/choices")).toHaveLength(4));
 
+    // Each change and nothing else: the others may have changed since this screen read them.
     expect(sent(fetch, "PUT", "/choices")).toEqual([
-      { ...CHOICES, originals: "keep" },
-      { ...CHOICES, originals: "keep", to: "folder" },
-      { ...CHOICES, originals: "keep", to: "folder", folder: "E:\\Smaller" },
-      { ...CHOICES, originals: "keep", to: "folder", folder: "E:\\Smaller", quality: "closer" },
+      { originals: "keep" },
+      { to: "folder" },
+      { folder: "E:\\Smaller" },
+      { quality: "closer" },
     ]);
   });
 
@@ -290,7 +362,7 @@ describe("ShrinkPage", () => {
     press(pill);
     (await screen.findByRole("menuitemradio", { name: /^Only these languages/ })).click();
     await waitFor(() => expect(sent(fetch, "PUT", "/choices")).toHaveLength(1));
-    expect(sent(fetch, "PUT", "/choices")).toEqual([{ ...CHOICES, languages: ["en"] }]);
+    expect(sent(fetch, "PUT", "/choices")).toEqual([{ languages: ["en"] }]);
 
     // The menu stays open on the languages the ticked videos have.
     const english = await screen.findByRole("menuitemcheckbox", { name: /^English/ });
@@ -304,7 +376,7 @@ describe("ShrinkPage", () => {
     );
     screen.getByRole("menuitemcheckbox", { name: /^Japanese/ }).click();
     await waitFor(() => expect(sent(fetch, "PUT", "/choices")).toHaveLength(2));
-    expect(sent(fetch, "PUT", "/choices")[1]).toEqual({ ...CHOICES, languages: ["en", "jpn"] });
+    expect(sent(fetch, "PUT", "/choices")[1]).toEqual({ languages: ["en", "jpn"] });
   });
 
   it("says the languages kept on the pill, and won't take the last one away", async () => {
@@ -376,6 +448,37 @@ describe("ShrinkPage", () => {
     expect(plan).toHaveTextContent("Make room on D:, or save the copies to a new folder.");
     expect(within(plan).getByRole("button", { name: "Start now" })).toBeDisabled();
     expect(within(plan).getByRole("button", { name: "Start tonight" })).toBeDisabled();
+  });
+
+  it("says a drive isn't connected, rather than that it has no room", async () => {
+    engine({ "/plan": DRIVE_AWAY });
+    renderShrink();
+
+    const plan = await screen.findByRole("region", { name: "What it comes to" });
+    expect(within(plan).getByRole("img", { name: "F: isn't connected" })).toBeInTheDocument();
+    expect(plan).toHaveTextContent("F: isn't connected.");
+    expect(plan).toHaveTextContent("Connect F:, or untick its videos.");
+    expect(plan).not.toHaveTextContent("Not enough room");
+    expect(plan).not.toHaveTextContent("0 KB");
+    expect(within(plan).getByRole("button", { name: "Start now" })).toBeDisabled();
+  });
+
+  it("lets a job start while a drive its originals stay on isn't connected", async () => {
+    const [here, away] = DRIVE_AWAY.drives as [Drive, Drive];
+    engine({
+      "/choices": { ...CHOICES, to: "folder", folder: "D:\\Smaller" },
+      "/plan": {
+        ...DRIVE_AWAY,
+        drives: [here, { ...away, comesBack: 0, needs: 0, fits: true }],
+        fits: true,
+        problem: null,
+      },
+    });
+    renderShrink();
+
+    const plan = await screen.findByRole("region", { name: "What it comes to" });
+    expect(plan).toHaveTextContent("Not connected · its videos wait till it is");
+    expect(within(plan).getByRole("button", { name: "Start tonight" })).toBeEnabled();
   });
 
   it("offers what would fit when the originals are kept a while", async () => {

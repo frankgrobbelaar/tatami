@@ -8,6 +8,8 @@ to date in the line's order (`follow`):
 - A video found under its ticks since it was made joins it. A folder ticked whole takes in what's
   added to it; one part ticked keeps exactly what was ticked, as its ticks are the videos
   themselves. A video waits in one job at a time: one waiting in another job isn't taken.
+- Its folders are those it was made from, on the drives they were on (tatami/drives.py). Another
+  drive's folder, added since where one of them was, isn't the job's.
 - A video that's gone (moved, renamed or deleted, while its drive is there) leaves it, and so
   does one that turned out not worth shrinking once it was read or measured (already small,
   shrunk already, left alone), as the tree says of it. One the index doesn't hold but that's
@@ -83,6 +85,7 @@ def choices_of(job: sqlite3.Row) -> library.Choices:
         kept.get("quality", "same"),
         kept.get("format", "hevc"),
         chosen_languages(kept.get("languages")),
+        kept.get("volume"),
     )
 
 
@@ -102,8 +105,8 @@ def follow(
         return set()
     kept = speeds.kept(conn)
     held = set(library.in_jobs(conn))
-    # A video's place: its drive, and the folder the owner added on it (library.there).
-    connected = library.reachable(library.roots(conn), connected)
+    # A video's place: its drive, and the folder the owner added on it.
+    reach = library.Reach(library.sources(conn), connected)
     snapshots: dict[str, tuple[library.Snapshot, dict[str, library.Video]]] = {}
     changed: set[int] = set()
     for job in line:
@@ -112,7 +115,8 @@ def follow(
             by_key = {key(video.path): video for video in snapshot.videos}
             snapshots[job["choices"]] = snapshot, by_key
         snapshot, by_key = snapshots[job["choices"]]
-        if _follow(conn, job, snapshot, by_key, kept, held, now, connected):
+        its_own = reach.of(library.sources_of(conn, job["id"]))
+        if _follow(conn, job, snapshot, by_key, kept, held, now, its_own):
             changed.add(int(job["id"]))
     return changed
 
@@ -125,10 +129,15 @@ def _follow(
     kept: dict[str, Speed],
     held: set[str],
     now: datetime,
-    connected: Callable[[str], bool],
+    reach: library.Reach,
 ) -> bool:
     """One job brought up to date. `held` are the videos waiting in a job in line, which those
-    it takes in join."""
+    it takes in join; `reach` is that of the job's own folders."""
+    others = library.of_another_drive(snapshot.sources, reach.sources)
+
+    def its_own(video: library.Video) -> bool:
+        return not any(at_or_inside(video.path, each) for each in others)
+
     job_id = int(job["id"])
     decisions = cast("list[str]", json.loads(job["ticks"]))
     begun = job["started_at"] is not None
@@ -144,8 +153,9 @@ def _follow(
             if row["state"] != "waiting" or row["started_at"] is not None:
                 continue
             video = by_key.get(key(row["path"]))
-            if video is None:  # not in the index: gone, unless it just isn't listed there
-                if connected(row["path"]) and not Path(row["path"]).exists():
+            if video is None or not its_own(video):
+                # Not in the index: gone, unless it just isn't listed there.
+                if reach.there(row["path"]) and not Path(row["path"]).exists():
                     changed |= _leave(conn, row["id"])
             elif video.tickable:
                 found = reckoned(snapshot.machine, kept, video)
@@ -161,6 +171,7 @@ def _follow(
                 or each in held
                 or not _since(video.seen_at, job["created_at"])
                 or not any(at_or_inside(video.path, decided) for decided in decisions)
+                or not its_own(video)
             ):
                 continue
             last += 1

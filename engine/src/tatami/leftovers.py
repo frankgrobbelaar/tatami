@@ -19,8 +19,8 @@ from typing import Any, cast
 
 from tatami import library
 from tatami.core import manifest as manifests
-from tatami.core.ticks import key
 from tatami.places import WORK, Places
+from tatami.system import on_drive
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +44,9 @@ def clear(
             video = _video(work)
             if video is None or not _old(work, now, days):
                 continue
-            if key(video) in library.in_jobs(conn):  # asked each time: a job may just have begun
+            # Asked each time, as a job may just have begun; and by where the video is on its
+            # drive, which may have had another letter when the work began.
+            if on_drive(video) in {on_drive(each) for each in library.in_jobs(conn)}:
                 continue
             try:
                 shutil.rmtree(work)

@@ -1,6 +1,8 @@
 """Tatami's database: one SQLite file, upgraded in place by numbered migrations."""
 
 import sqlite3
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from tatami.migrations import MIGRATIONS
@@ -23,6 +25,16 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
     return conn
+
+
+@contextmanager
+def writing(conn: sqlite3.Connection) -> Generator[None]:
+    """A transaction that writes by what it reads: nothing else writes from its first read on,
+    where a plain `with conn` keeps others out only from its first write. A `with conn` inside
+    ends it, so that comes last."""
+    conn.execute("BEGIN IMMEDIATE")
+    with conn:
+        yield
 
 
 def schema_version(conn: sqlite3.Connection) -> int:

@@ -34,6 +34,11 @@ def at_or_inside(path: str, folder: str) -> bool:
     return key(path) == key(folder) or inside(path, folder)
 
 
+def touch(one: str, other: str) -> bool:
+    """Whether two paths are the same, or one is under the other."""
+    return at_or_inside(one, other) or inside(other, one)
+
+
 def ticked(path: str, ticks: Collection[str]) -> bool:
     """Whether a path is ticked: it, or a folder above it, is in the set."""
     return any(at_or_inside(path, each) for each in ticks)

@@ -20,7 +20,9 @@ Tatami's docs are short pages, one subject each, written for the owner and for a
 - **Links are relative** and must resolve; anchors too.
 - **`design/` is generated.** `scripts/design-snapshot.mjs` writes it from the design canvases;
   never edit those pages by hand. When one changes, refresh them (see
-  [design/README.md](design/README.md)).
+  [design/README.md](design/README.md)). What was drawn after building has a page of its own
+  there, written by hand round pictures of Tatami's own screens; take those again when a screen
+  they show changes.
 - **Public pictures are made up.** The README's pictures (`readme/`) and the design boards
   (`design/`) show only frames drawn by code and made-up names: never a real film, series, photo,
   artwork or person. Any new one keeps to that.

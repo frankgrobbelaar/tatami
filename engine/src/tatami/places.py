@@ -8,13 +8,14 @@ own folder holds them instead: always writable when replacing the video is possi
 that needs the folder written to. Tests point the top folder somewhere of their own (`root_of`).
 """
 
+import contextlib
 import hashlib
 import logging
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
-from tatami.system import hide, volume_of
+from tatami.system import hide, on_drive, volume_of
 
 log = logging.getLogger(__name__)
 
@@ -36,9 +37,15 @@ class Places:
 
     def work_folder(self, source: Path, destination: Path) -> Path:
         """The folder a shrink of `source` works in, on `destination`'s drive: named by a digest
-        of the source's path, so a shrink stopped part way finds its pieces again."""
-        key = hashlib.sha256(str(source).casefold().encode("utf-8")).hexdigest()[:16]
-        return self._top(destination, WORK) / key
+        of the source's path on its drive, so a shrink stopped part way finds its pieces again,
+        whatever letter the drive has by then."""
+        top = self._top(destination, WORK)
+        work = top / _digest(on_drive(str(source)))
+        before = top / _digest(str(source).casefold())  # up to 0.5.3, by its letter too
+        if before.is_dir() and not work.exists():
+            with contextlib.suppress(OSError):
+                before.rename(work)
+        return work
 
     def quarantine_path(self, original: Path, day: date) -> Path:
         """Where an original is kept: under its drive's quarantine, by day, at its own path on
@@ -70,3 +77,7 @@ class Places:
             f"Tatami can't write on the drive of {path}, neither at its top nor beside it: "
             f"{problem}"
         )
+
+
+def _digest(path: str) -> str:
+    return hashlib.sha256(path.encode("utf-8")).hexdigest()[:16]

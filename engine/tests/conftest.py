@@ -18,7 +18,7 @@ from tatami.core.hardware import GIB
 from tatami.ffmpeg import Programs
 from tatami.hardware import Facts as PcFacts
 from tatami.places import Places
-from tests.working import CHECKED, DAY, FOUND, MB, NVIDIA, Clock, Stand, read
+from tests.working import CHECKED, DAY, FOUND, MB, NVIDIA, Clock, Letters, Stand, read
 
 TOKEN = "test-token"
 
@@ -36,6 +36,28 @@ def no_real_drives_top(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The day's clear-out looks for leftover work at the top of each drive Tatami has videos on
     (tatami/leftovers.py): in a test that's a folder of the test's own, never a real drive's."""
     monkeypatch.setattr("tatami.leftovers.Places", lambda: Places(root_of=lambda _: tmp_path))
+
+
+@pytest.fixture(autouse=True)
+def no_real_drives(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks Windows which drives this PC has: none has a volume to know it by, unless the
+    test makes some up (tests/test_drives.py)."""
+
+    def none() -> dict[str, str]:
+        return {}
+
+    monkeypatch.setattr("tatami.system.volumes", none)
+
+
+@pytest.fixture
+def letters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Letters:
+    """Made-up drives, to plug in under one letter and then another."""
+    found = Letters(tmp_path / "drives")
+    monkeypatch.setattr("tatami.system.volumes", found.now)
+    monkeypatch.setattr("tatami.system.top_of", found.top_of)
+    monkeypatch.setattr("tatami.library.connected", found.connected)
+    monkeypatch.setattr("tatami.library.drive_of", found.drive_of)
+    return found
 
 
 @pytest.fixture

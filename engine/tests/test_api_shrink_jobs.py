@@ -304,6 +304,26 @@ def test_a_folder_added_that_is_missing_from_its_drive_says_so(client: TestClien
     assert (root["connected"], root["found"]) == (True, False)  # its drive is there; it isn't
 
 
+def test_only_whats_small_is_counted_as_already_small(
+    client: TestClient, conn: sqlite3.Connection, videos: Path
+):
+    """One shrunk by Tatami is; one a copy couldn't keep whole isn't, though it's left alone."""
+    cover = ("cover", "It has a cover picture inside.")
+    for name, facts in (
+        ("Concert 2018.mkv", replace(H264, left={"hevc": cover, "av1": cover})),
+        ("Garden.mp4", replace(H264, tatami=True)),
+    ):
+        with conn:
+            conn.execute(
+                "UPDATE files SET facts = ? WHERE path = ?",
+                (json.dumps(facts_to_json(facts)), str(videos / name)),
+            )
+
+    found = client.get("/sources").json()
+
+    assert (found["videos"], found["leftAlone"], found["alreadySmall"]) == (3, 2, 1)
+
+
 def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path: Path):
     folder = tmp_path / "Videos"
     (folder / "Holidays").mkdir(parents=True)
@@ -326,7 +346,8 @@ def test_shrink_and_jobs(client: TestClient, conn: sqlite3.Connection, tmp_path:
     outside = client.post("/ticks", json={"path": str(tmp_path), "ticked": True})
     assert outside.status_code == 404
     ticked = client.post("/ticks/all").json()
-    assert (ticked["videos"], ticked["ticked"], ticked["leftAlone"]) == (5, 4, 1)
+    assert (ticked["videos"], ticked["ticked"]) == (5, 4)
+    assert (ticked["leftAlone"], ticked["alreadySmall"]) == (1, 1)
     assert ticked["tickedBytes"] == 8 * MB
 
     beach = str(folder / "Holidays" / "Beach.mkv")

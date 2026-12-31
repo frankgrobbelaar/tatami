@@ -3,14 +3,15 @@
 
 import re
 import shutil
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, TypedDict
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import Field
 
-from tatami import jobs, library
+from tatami import db, jobs, library, system
 from tatami.api.common import ApiModel, Database, Reading, Sampling, Working
 from tatami.api.jobs import line_ends
 from tatami.core import plan as rules
@@ -21,6 +22,7 @@ from tatami.core.languages import chosen as chosen_languages
 from tatami.core.languages import name_of
 from tatami.core.ticks import Tick
 from tatami.core.timeline import give_or_take, lay
+from tatami.planning import in_reach
 
 router = APIRouter(tags=["shrink"])
 
@@ -36,6 +38,17 @@ class Choices(ApiModel):
     languages: list[str] | None = None
 
 
+class ChoicesMade(TypedDict, total=False):
+    """The choices the owner made just now. One that isn't sent stays as it's kept."""
+
+    to: Literal["replace", "folder"]
+    originals: Originals
+    folder: str | None
+    quality: Quality
+    format: Format
+    languages: list[str] | None
+
+
 class Folder(ApiModel):
     kind: Literal["folder"] = "folder"
     path: str
@@ -45,7 +58,7 @@ class Folder(ApiModel):
     ticked: int
     ticked_bytes: int
     tick: Tick
-    connected: bool  # its drive is there
+    connected: bool  # its drive is there: the one it was added on, not another with its letter
     found: bool  # on a drive that's there: the folder the owner added, which it is or is under
     reading: bool
 
@@ -70,6 +83,7 @@ class Sources(ApiModel):
     ticked: int
     ticked_bytes: int
     left_alone: int
+    already_small: int  # of those: small as they are, or shrunk by Tatami
     reading: bool
 
 
@@ -114,7 +128,8 @@ class Spoken(ApiModel):
 class Plan(ApiModel):
     """The numbers for the ticked videos a job started now would take: those waiting in a job
     already (`in_jobs`) aren't in them. While some are still being read (`reading`) their time
-    isn't known, so there's no `work` and no finish."""
+    isn't known, so there's no `work` and no finish. `away` is what Shrink waits for: each folder
+    or video added that isn't there now, and the folder copies go to when its drive isn't."""
 
     videos: int
     reading: int
@@ -129,6 +144,7 @@ class Plan(ApiModel):
     guess: bool
     encoder: EncoderUsed | None
     drives: list[Drive]
+    away: list[str]
     finish_tonight: str | None
     finish_now: str | None
     give_or_take: float | None
@@ -151,12 +167,17 @@ def get_choices(conn: Database) -> Choices:
 
 
 @router.put("/choices")
-def put_choices(body: Choices, conn: Database, reader: Reading) -> Choices:
-    languages = chosen_languages(body.languages)
-    chosen = library.Choices(
-        body.to, body.originals, body.folder, body.quality, body.format, languages
-    )
-    library.keep_choices(conn, chosen)
+def put_choices(body: ChoicesMade, conn: Database, reader: Reading) -> Choices:
+    """Keeps the choices sent, and no other: the screen they were made on may still show the
+    folder copies go to under a letter its drive had."""
+    made: dict[str, Any] = {**body}
+    if "languages" in body:
+        made["languages"] = chosen_languages(body["languages"])
+    if "folder" in body:  # picked, the same one again too: it's on the drive that's there now
+        folder = body["folder"]
+        made["volume"] = system.volume_at(folder, system.volumes()) if folder else None
+    with db.writing(conn):
+        library.keep_choices(conn, replace(library.choices(conn), **made))
     reader.changed()
     return get_choices(conn)
 
@@ -169,7 +190,10 @@ def get_sources(conn: Database, reader: Reading) -> Sources:
 
 @router.post("/sources")
 def add_sources(body: Adding, conn: Database, reader: Reading) -> Sources:
-    library.add_sources(conn, body.paths, _now())
+    try:
+        library.add_sources(conn, body.paths, _now())
+    except library.SourceError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
     for path in body.paths:
         reader.ask(path)
     return _sources(conn, reader)
@@ -189,6 +213,7 @@ def tree(path: str, conn: Database, reader: Reading) -> Tree:
     if not any(ticks.at_or_inside(path, root) for root in snapshot.roots):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That folder isn't under Shrink's From.")
     by_path = {ticks.key(each.path): each for each in snapshot.videos}
+    reach = library.Reach(snapshot.sources)
     folders: list[Node] = []
     videos: list[Node] = []
     for child in snapshot.children(path):
@@ -196,7 +221,7 @@ def tree(path: str, conn: Database, reader: Reading) -> Tree:
         if video is not None:
             videos.append(_video(video, PureWindowsPath(child).name))
         else:
-            folders.append(_folder(snapshot, reader, child, PureWindowsPath(child).name))
+            folders.append(_folder(snapshot, reader, reach, child, PureWindowsPath(child).name))
     folders.sort(key=lambda node: _natural(node.name))
     videos.sort(key=lambda node: _natural(node.name))
     return Tree(path=path, children=folders + videos)
@@ -233,18 +258,28 @@ def tick_worth(conn: Database, reader: Reading) -> Sources:
 
 
 @router.get("/plan")
-def get_plan(conn: Database, sampler: Sampling, worker: Working) -> Plan:
+def get_plan(conn: Database, reader: Reading, sampler: Sampling, worker: Working) -> Plan:
+    reader.drives_changed()  # Shrink asks every few seconds while it's open
     snapshot = library.Snapshot(conn)
     chosen = snapshot.choices
     items = library.items(conn, snapshot)
     into = library.drive_of(chosen.folder) if chosen.to == "folder" and chosen.folder else None
     drives = {item.drive for item in items} | ({into} if into else set[str]())
+    # A drive another has the letter of isn't here: the room on that one isn't its own.
+    reach = library.Reach(snapshot.sources)
+    here = {item.drive for item in items if not reach.another(item.path)}
+    away = [root for root in snapshot.roots if not reach.there(root)]
+    if into and chosen.folder:
+        if system.same_drive(chosen.folder, chosen.volume, reach.volumes):
+            here.add(into)
+        if into not in here or not reach.drive(chosen.folder):
+            away.append(chosen.folder)
     numbers = rules.numbers(
         items,
         to="folder" if chosen.to == "folder" else "replace",
         originals=chosen.originals,
         into=into,
-        disks={drive: _disk(drive) for drive in drives},
+        disks={drive: _disk(drive) if drive in here else (0, 0) for drive in drives},
     )
     machine = snapshot.machine
     encoder = machine.encoder
@@ -266,11 +301,15 @@ def get_plan(conn: Database, sampler: Sampling, worker: Working) -> Plan:
         problem = "Choose the folder the copies go to."
     elif not numbers.fits:
         short = next(room for room in numbers.rooms if not room.fits)
-        problem = (
-            f"{short.drive} needs {jobs.size_words(short.needs)} free at a time and has "
-            f"{jobs.size_words(short.free)}. Make room there, or save the copies to a folder on "
-            "another drive."
-        )
+        if short.size:
+            problem = (
+                f"{short.drive} needs {jobs.size_words(short.needs)} free at a time and has "
+                f"{jobs.size_words(short.free)}. Make room there, or save the copies to a folder "
+                "on another drive."
+            )
+        else:
+            instead = "choose a folder on another drive" if into else "untick its videos"
+            problem = f"{short.drive} isn't connected. Connect it, or {instead}."
     return Plan(
         videos=numbers.videos,
         reading=reading,
@@ -281,7 +320,7 @@ def get_plan(conn: Database, sampler: Sampling, worker: Working) -> Plan:
         saves_percent=numbers.saves_percent,
         work=work,
         measured=numbers.measured,
-        measuring=sampler.going(items, worker.has_card()),
+        measuring=sampler.going(in_reach(items, reach), worker.has_card()),
         guess=numbers.guess,
         encoder=EncoderUsed(
             name=encoder.name,
@@ -301,6 +340,7 @@ def get_plan(conn: Database, sampler: Sampling, worker: Working) -> Plan:
             )
             for room in numbers.rooms
         ],
+        away=away,
         finish_tonight=lay(work, behind, "tonight", hours).isoformat()
         if work and behind is not None
         else None,
@@ -319,12 +359,13 @@ def _sources(conn: Database, reader: Reading) -> Sources:
     snapshot = library.Snapshot(conn)
     roots: list[Node] = []
     by_path = {ticks.key(each.path): each for each in snapshot.videos}
+    reach = library.Reach(snapshot.sources)
     for root in snapshot.roots:
         video = by_path.get(ticks.key(root))
         if video is not None:
             roots.append(_video(video, root))
         else:
-            roots.append(_folder(snapshot, reader, root, root))
+            roots.append(_folder(snapshot, reader, reach, root, root))
     chosen = snapshot.ticked()
     return Sources(
         roots=roots,
@@ -332,14 +373,17 @@ def _sources(conn: Database, reader: Reading) -> Sources:
         ticked=len(chosen),
         ticked_bytes=sum(each.bytes for each in chosen),
         left_alone=sum(1 for each in snapshot.videos if each.state in ("small", "left", "shrunk")),
+        already_small=sum(1 for each in snapshot.videos if each.state in ("small", "shrunk")),
         reading=reader.reading(),
     )
 
 
-def _folder(snapshot: library.Snapshot, reader: Reading, path: str, name: str) -> Folder:
+def _folder(
+    snapshot: library.Snapshot, reader: Reading, reach: library.Reach, path: str, name: str
+) -> Folder:
     under = snapshot.under(path)
     chosen = [each for each in under if each.ticked]
-    connected = library.connected(path)
+    connected = reach.drive(path) and not reach.another(path)
     return Folder(
         path=path,
         name=name,
@@ -349,7 +393,7 @@ def _folder(snapshot: library.Snapshot, reader: Reading, path: str, name: str) -
         ticked_bytes=sum(each.bytes for each in chosen),
         tick=ticks.state(len(chosen), sum(1 for each in under if each.tickable)),
         connected=connected,
-        found=not connected or library.there(path, snapshot.roots),
+        found=not connected or reach.missing(path) is None,
         reading=reader.reading(path),
     )
 

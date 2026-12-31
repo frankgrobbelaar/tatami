@@ -24,7 +24,7 @@ from tatami.core.media import Media
 from tatami.ffmpeg import Programs
 from tatami.hardware import Facts as PcFacts
 from tatami.migrations import MIGRATIONS
-from tatami.naming import Naming
+from tatami.naming import Naming, next_to_name
 from tatami.shrink import Choice, Outcome
 from tatami.tools import Tools
 from tatami.whisper import WhisperError
@@ -333,6 +333,23 @@ def test_the_background_names_the_ticked_videos_first_and_waits_for_a_job(
         "ORDER BY named.named_at, named.rowid"
     ).fetchall()
     assert [Path(row["path"]).name for row in named] == ["B.mkv", "A.mkv"]  # ticked first
+
+
+def test_a_video_whose_drive_isnt_connected_waits_to_be_named(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Tried while its drive was away, it wouldn't be tried again till Tatami next starts."""
+    folder = tmp_path / "Videos"
+    _library(conn, folder, {"Garden.mkv": JAPANESE_UNSAID})
+    found = next_to_name(conn, set())
+    assert found is not None
+    assert found[1] == str(folder / "Garden.mkv")
+
+    def not_there(_path: str) -> bool:
+        return False
+
+    monkeypatch.setattr(library, "connected", not_there)
+    assert next_to_name(conn, set()) is None
 
 
 def test_the_model_is_let_go_once_unused(

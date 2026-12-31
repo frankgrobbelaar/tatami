@@ -100,6 +100,26 @@ def test_nothing_is_dropped_when_the_drive_goes_while_its_looked_through(
     assert len(paths_in(conn)) == 3
 
 
+def test_a_folder_taken_off_while_its_looked_through_leaves_nothing_behind(
+    conn: sqlite3.Connection, videos: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Walking a big folder takes a while: one added by mistake may be off the list again by its
+    end, and its videos mustn't stay counted with no folder to remove them by."""
+    walk = library.walk
+
+    def removed_meanwhile(
+        root: str, unseen: list[str] | None = None
+    ) -> Iterator[tuple[str, int, int]]:
+        found = list(walk(root, unseen))
+        library.remove_source(conn, str(videos))
+        return iter(found)
+
+    monkeypatch.setattr(library, "walk", removed_meanwhile)
+
+    assert library.index(conn, str(videos), lambda: DAY) == 0
+    assert paths_in(conn) == []
+
+
 def test_a_source_whose_folder_is_missing_keeps_its_videos(
     conn: sqlite3.Connection, videos: Path, tmp_path: Path
 ):
@@ -108,7 +128,7 @@ def test_a_source_whose_folder_is_missing_keeps_its_videos(
     is forgotten: it's as a drive that isn't connected."""
     videos.rename(tmp_path / "Elsewhere")
 
-    assert not library.there(str(videos / "Garden.mp4"), library.roots(conn))
+    assert not library.Reach(library.sources(conn)).there(str(videos / "Garden.mp4"))
     assert library.index(conn, str(videos), lambda: DAY) == 0
     assert library.index(conn, str(videos / "Holidays"), lambda: DAY) == 0
     assert len(paths_in(conn)) == 3
