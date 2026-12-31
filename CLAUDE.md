@@ -480,6 +480,8 @@ Everything decided so far. Don't ask again; change only with the owner.
    connected is ("Folder not found"; Decisions › How videos are picked up), and the videos on a
    drive that isn't connected no longer dropped as an update reads them again. Released
    2026-12-31.
+9. Tatami 0.5.3: a finished video's card says an original is still kept while its drive isn't
+   connected (it had said deleted). Released 2026-12-31.
 
 **Still open from that review** (each seen in the code or measured, none built yet):
 - A copy's tracks: an MKV with a cover picture is refused after the whole shrink ("The copy has
