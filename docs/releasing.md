@@ -5,9 +5,8 @@ How a change becomes an installed, self-updating Tatami.
 ## The short version
 
 On GitHub, when `main` is ready: **Actions › Release › Run workflow**, keep "Use workflow from" on
-`main`, pick **patch**, **minor** or **major** (or type an exact version), and run it. Tatami
-hasn't been released yet: the code says `0.0.0`, so the first release is `0.1.0` (minor), and from
-there patch, minor or major picks the next.
+`main`, pick **patch**, **minor** or **major** (or type an exact version), and run it. The next
+version is picked from the one the code says.
 
 Releasing is the owner's call, with one exception (the owner, 2026-12-22: "You can commit & push,
 release as you like to main"): while Tatami 1.0 is built, Claude releases each tested piece as a

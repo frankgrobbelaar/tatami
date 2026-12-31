@@ -99,8 +99,12 @@ tooltip, and the way back from damaged records.
   shown, as Kura and Mado do in their `lib/engine.tsx`.
 - TanStack Query asks again on focus only when the page becomes visible, which never happens when
   the owner comes back from File Explorer beside Tatami. A screen that must follow the disk (the
-  tree of folders under From) hands the window's own focus to TanStack's `focusManager`, as
-  Mado's `lib/focus.ts` does with Tauri's focus event.
+  tree of folders under From) hands the window's own focus to TanStack's `focusManager`
+  (`lib/focus.ts`, with Tauri's focus event, as Mado does).
+- A drive can come, go or have another letter while Shrink is open. The plan, asked every few
+  seconds, says what isn't there (`away`); when that changes, the tree and the choices are asked
+  again (`useAfterDrives`), as their paths may have changed. So send the engine only what the
+  owner changed (`useSaveChoices`), never all that a screen shows.
 - Local state stays in components. Add a global store only when two distant screens truly share
   client-side state.
 

@@ -1,9 +1,9 @@
 # Engine: guide for coding agents
 
-The engine is everything Tatami does except draw the window: the local API the UI calls, the
-database, its backups, the tools Tatami downloads and the export, and, as Tatami grows, reading
-videos, measuring them, shrinking them and checking every copy. Python 3.14, run with uv. Start with
-[../AGENTS.md](../AGENTS.md) and [../CLAUDE.md](../CLAUDE.md).
+The engine is everything Tatami does except draw the window: reading videos, measuring them,
+shrinking them and checking every copy, the jobs and the drives they're on, the local API the UI
+calls, the database, its backups, the tools Tatami downloads and the export. Python 3.14, run with
+uv. Start with [../AGENTS.md](../AGENTS.md) and [../CLAUDE.md](../CLAUDE.md).
 
 ## Where things go
 

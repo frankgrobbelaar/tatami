@@ -52,4 +52,4 @@ Every tool Tatami uses, its version on 2026-12-22, and the page that explains ho
 | GitHub Actions | | CI and releases | [github-actions.md](stack/github-actions.md) |
 | NSIS | via Tauri | The Windows installer | [tauri.md](stack/tauri.md#installer) |
 
-Tools still to come get a page when they're first used.
+A new tool gets a page when it's first used.
