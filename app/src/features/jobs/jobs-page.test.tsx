@@ -574,6 +574,26 @@ describe("JobsPage", () => {
     expect(card).not.toHaveTextContent("deleted once this copy passed every check");
   });
 
+  it("says an original is still kept while its drive isn't connected, not that it was deleted", async () => {
+    engine({
+      "/jobs/6/files/41": { ...CARD, keptUntil: null, canPutBack: false, keptAway: true },
+    });
+    renderJobs();
+
+    const done = await screen.findByRole("region", { name: "Done" });
+    within(done).getAllByRole("button")[0]?.click();
+    const job = await screen.findByRole("dialog", {
+      name: "G:\\Recordings to replace, kept 7 days",
+    });
+    within(job)
+      .getByRole("button", { name: /^Concert 2015\.mkv/ })
+      .click();
+    const card = await screen.findByRole("dialog", { name: "Concert 2015.mkv" });
+    expect(card).toHaveTextContent("The original is still kept: its drive isn't connected now.");
+    expect(card).not.toHaveTextContent("then deleted");
+    expect(within(card).queryByRole("button", { name: "Put back" })).not.toBeInTheDocument();
+  });
+
   it("says on a video's card what Only these languages left out", async () => {
     engine({
       "/jobs/6/files/41": {

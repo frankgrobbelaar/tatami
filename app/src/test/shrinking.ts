@@ -601,6 +601,7 @@ export const CARD: FileCard = {
   canCompare: true,
   keptUntil: "2026-12-27",
   canPutBack: true,
+  keptAway: false,
 };
 
 /** A made-up frame: a stage under lights, as the boards draw one. The same scene before and after,

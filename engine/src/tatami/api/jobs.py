@@ -15,7 +15,7 @@ from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
-from tatami import jobs, probe
+from tatami import jobs, library, probe
 from tatami.api.common import ApiModel, Database, Paths, Reading, Toolbox, Working
 from tatami.core import moved, timeline
 from tatami.core.facts import label
@@ -211,6 +211,7 @@ class FileCard(ApiModel):
     can_compare: bool
     kept_until: str | None
     can_put_back: bool
+    kept_away: bool  # the original is still kept, on a drive that isn't connected now
 
 
 class Clearing(ApiModel):
@@ -814,12 +815,19 @@ def card_of(
     target = Path(kept["target"])
     before, after = int(row["bytes_before"]), int(row["bytes_after"] or kept["copy_size"])
     original = _where(row, kept, "before")
-    put_back_ok = (
+    still_kept = (
         kept["kind"] == "replace"
         and kept["state"] == "done"
         and row["state"] == "done"
         and kept["quarantine"] is not None
-        and Path(kept["quarantine"]).exists()
+    )
+    put_back_ok = still_kept and Path(kept["quarantine"]).exists()
+    # Kept its days, on a drive that isn't there now: it waits for the drive, not deleted.
+    away = (
+        still_kept
+        and not put_back_ok
+        and kept["keep"] == "week"
+        and not library.connected(kept["quarantine"])
     )
     quality = choices.get("quality")
     tracks = _tracks(conn, programs, target)
@@ -846,6 +854,7 @@ def card_of(
         can_compare=original is not None and original.exists() and target.exists(),
         kept_until=jobs.kept_until(kept["done_at"]) if put_back_ok else None,
         can_put_back=put_back_ok,
+        kept_away=away,
     )
 
 

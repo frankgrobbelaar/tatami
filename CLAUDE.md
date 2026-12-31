@@ -476,6 +476,10 @@ Everything decided so far. Don't ask again; change only with the owner.
 7. Tatami 0.5.1: the work nothing will carry on from cleared out daily (the pieces of videos
    moved away part way, or that failed), and a size that rounds to a thousand written in the
    unit above. Released 2026-12-30.
+8. Tatami 0.5.2: a folder added that's missing from its drive waited for as a drive that isn't
+   connected is ("Folder not found"; Decisions › How videos are picked up), and the videos on a
+   drive that isn't connected no longer dropped as an update reads them again. Released
+   2026-12-31.
 
 **Still open from that review** (each seen in the code or measured, none built yet):
 - A copy's tracks: an MKV with a cover picture is refused after the whole shrink ("The copy has

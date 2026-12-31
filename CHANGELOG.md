@@ -8,6 +8,11 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+### Fixed
+- A finished video's card said its original had been deleted while it was still kept, on a
+  drive that wasn't connected. It says the original is still kept, and Put back is there again
+  once the drive is.
+
 ## 0.5.2 - 2026-12-31
 
 ### Fixed

@@ -842,6 +842,9 @@ export interface FileCard {
   /** The day the kept original goes: null once it's deleted, or when the copy went to a folder. */
   keptUntil: string | null;
   canPutBack: boolean;
+  /** The original is still kept, on a drive that isn't connected now: not deleted, and not to
+   * be put back till the drive is there. */
+  keptAway: boolean;
 }
 
 export const useFileCard = (jobId: number, fileId: number) =>

@@ -213,7 +213,9 @@ at the middle of a video shrunk before Tatami kept it.
 
 A finished video's card (`GET /jobs/{id}/files/{fid}`) reads the job's row and its swap: what it
 was and became, the look, the copy's tracks (ffprobe, kept), when its kept original goes, and
-whether it can be put back (`swap.put_back`, journaled). Its frames are made with ffmpeg at most
+whether it can be put back (`swap.put_back`, journaled). An original kept on a drive that isn't
+connected now is said to be still kept (`keptAway`), never deleted: it can't be put back till
+the drive is there, and the clear-out waits for it too. Its frames are made with ffmpeg at most
 1280 wide and kept in the cache. Clearing the jobs' records (`POST /jobs/clear`, and Settings ›
 Your data's "Finished jobs", `historyDays`, forgotten daily by `care.py`) forgets records only:
 videos never change, and a job with an original still kept stays, so it can be put back. What a

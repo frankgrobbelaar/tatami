@@ -2317,6 +2317,10 @@
           "canPutBack": {
             "type": "boolean",
             "title": "Canputback"
+          },
+          "keptAway": {
+            "type": "boolean",
+            "title": "Keptaway"
           }
         },
         "type": "object",
@@ -2342,7 +2346,8 @@
           "moment",
           "canCompare",
           "keptUntil",
-          "canPutBack"
+          "canPutBack",
+          "keptAway"
         ],
         "title": "FileCard"
       },

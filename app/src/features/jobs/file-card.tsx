@@ -355,6 +355,7 @@ function KeptWords({ card, job, wentBack }: { card: Card; job: JobSummary; wentB
       </>
     );
   }
+  if (card.keptAway) return "The original is still kept: its drive isn't connected now.";
   if (job.to === "folder") return "The original stays where it was: this is its smaller copy.";
   if (job.originals === "keep") return "The original was kept 7 days, then deleted.";
   return "The original was deleted once this copy passed every check.";
