@@ -446,6 +446,31 @@ def test_videos_whose_source_folder_is_missing_wait_as_for_a_drive(
     assert len(states(conn)) == 3
 
 
+def test_videos_carry_on_once_their_source_folder_is_back(
+    conn: sqlite3.Connection, videos: Path, paths: DataPaths, stand: Stand, tmp_path: Path
+):
+    found = jobs.Jobs(
+        paths, lambda: Programs(("ffmpeg",), ("ffprobe",)), now=Clock(DAY), shrinker=stand,
+        places=Places(root_of=lambda _: paths.root),
+    )  # fmt: skip
+    job_id = found.add(conn, "now")
+    videos.rename(tmp_path / "Elsewhere")
+    found.start()
+    try:
+        assert found.wait(10)
+        assert stand.order == []
+        (tmp_path / "Elsewhere").rename(videos)
+        found.wake()
+        assert found.wait(10)
+    finally:
+        found.stop()
+
+    row = conn.execute("SELECT state, waiting_for FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    assert (row["state"], row["waiting_for"]) == ("done", None)
+    assert set(states(conn).values()) == {"done"}
+    assert len(stand.order) == 3
+
+
 def test_a_drive_not_connected_waits(
     conn: sqlite3.Connection, videos: Path, paths: DataPaths, stand: Stand
 ):

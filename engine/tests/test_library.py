@@ -146,6 +146,37 @@ def test_the_reader_forgets_nothing_on_a_drive_that_isnt_connected(
     assert len(paths_in(conn)) == 3
 
 
+def test_a_video_whose_place_went_as_it_was_read_is_kept(
+    conn: sqlite3.Connection, videos: Path, tmp_path: Path
+):
+    """The reader asks which places are there once for a while of reading (an unplugged share
+    can take a while to answer). What it knew can be a moment old: a video that can't be read
+    is forgotten only if its place is there as it's dropped."""
+    with conn:
+        conn.execute("UPDATE files SET facts = NULL")
+    videos.rename(tmp_path / "Elsewhere")
+
+    def a_moment_ago(_path: str) -> bool:
+        return True
+
+    read = library.read_one(conn, Programs(("ffmpeg",), ("ffprobe",)), DAY, is_there=a_moment_ago)
+
+    assert read is False  # nothing more can be read till the places are asked after again
+    assert len(paths_in(conn)) == 3
+
+
+def test_a_video_deleted_before_it_was_read_is_forgotten(conn: sqlite3.Connection, videos: Path):
+    with conn:
+        conn.execute("UPDATE files SET facts = NULL")
+    (videos / "Concert 2018.mkv").unlink()
+    (videos / "Garden.mp4").unlink()
+    (videos / "Holidays" / "Beach.mkv").unlink()
+
+    assert library.read_one(conn, Programs(("ffmpeg",), ("ffprobe",)), DAY) is True
+
+    assert len(paths_in(conn)) == 2  # the one whose turn it was
+
+
 def test_a_folder_that_is_gone_takes_its_videos_with_it(conn: sqlite3.Connection, videos: Path):
     (videos / "Holidays" / "Beach.mkv").unlink()
     (videos / "Holidays").rmdir()

@@ -68,6 +68,9 @@ STALE = 60.0  # seconds after which Shrink or Jobs asking reads every source aga
 TELL_EVERY = 2.0  # seconds between the reader's words of what it read, while it reads on
 _REST = 5.0  # seconds the reader rests with nothing to do; a change wakes it at once
 _DEBOUNCE = 2.0  # seconds after the ticks or choices change before the plan's search starts
+# Seconds the reader trusts which drives and folders are there while it reads on: an unplugged
+# network share can take a while to answer, so they aren't asked after for every video.
+_ASK_EVERY = 30.0
 CHOICES = "choices"
 
 
@@ -339,13 +342,20 @@ def read_again(conn: sqlite3.Connection, path: str) -> None:
         )
 
 
-def read_one(conn: sqlite3.Connection, programs: Programs, now: datetime) -> bool:
+def read_one(
+    conn: sqlite3.Connection,
+    programs: Programs,
+    now: datetime,
+    *,
+    is_there: Callable[[str], bool] | None = None,
+) -> bool:
     """Reads the next video not yet read with ffprobe, or whose facts an older Tatami worked out
     (from what was read then, unless the file changed). False when none waits that can be
     reached now: one whose drive isn't there (`there`) waits for it, and is never taken for
-    deleted."""
+    deleted. `is_there` is what the caller knows of which places are there (`reachable`), when
+    it asked a moment ago."""
     known = roots(conn)
-    is_there = reachable(known)
+    is_there = is_there or reachable(known)
     waiting = conn.execute(
         "SELECT id, path FROM files WHERE problem IS NULL AND (facts IS NULL OR "
         "COALESCE(json_extract(facts, '$.version'), 1) < ?) ORDER BY id",
@@ -363,9 +373,10 @@ def read_one(conn: sqlite3.Connection, programs: Programs, now: datetime) -> boo
             conn.execute("UPDATE files SET problem = ? WHERE id = ?", (str(error), row["id"]))
         return True
     except OSError:
-        if there(row["path"], known):  # gone, while its place is there
-            with conn:
-                conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
+        if not there(row["path"], known):
+            return False  # its place went a moment ago: it waits, till the places are asked after
+        with conn:  # gone, while its place is there
+            conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
         return True
     stat = path.stat()
     with conn:
@@ -723,6 +734,7 @@ class Reader:
         self._asked: set[str] = set()
         self._all = False
         self._read_at = 0.0
+        self._places: tuple[float, Callable[[str], bool]] | None = None  # which are there
         self._busy: set[str] = set()  # folders being walked or read
         self._reading = False
         self._changed_at: float | None = None
@@ -804,12 +816,15 @@ class Reader:
                 with self._lock:
                     self._busy.update(folders)
                 found = sum(index(conn, folder, self._now) for folder in folders)
+                self._places = None  # looked through just now: asked after again
                 if everything:
                     self._read_at = time.monotonic()
                 if found:
                     self._tell()
             programs = self._programs()
-            if programs is not None and read_one(conn, programs, self._now()):
+            if programs is not None and read_one(
+                conn, programs, self._now(), is_there=self._is_there(conn)
+            ):
                 with self._lock:
                     self._reading = True
                 self._tell(soon=True)
@@ -831,6 +846,14 @@ class Reader:
         if self._untold:
             self._tell()
         return False
+
+    def _is_there(self, conn: sqlite3.Connection) -> Callable[[str], bool]:
+        """Which places are there (`reachable`), asked after once for a while of reading."""
+        kept = self._places
+        if kept is None or time.monotonic() - kept[0] > _ASK_EVERY:
+            kept = (time.monotonic(), reachable(roots(conn)))
+            self._places = kept
+        return kept[1]
 
     def _tell(self, *, soon: bool = False) -> None:
         """Tells of what was found or read: at once, or with `soon` (a video read, more to
