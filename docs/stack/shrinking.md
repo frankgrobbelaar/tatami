@@ -1,14 +1,16 @@
 # Shrinking (one video made smaller, nothing lost)
 
-How Tatami makes one video smaller: it measures the setting that keeps the video's look, makes the
-copy in pieces on the graphics card, checks it four ways, and only then puts it in the original's
-place. Everything the original holds but the picture is copied as it is. The queue, the plan and
-the screens drive this; this page is the per-file pipeline under them.
+How Tatami makes one video smaller: it tries whether a copy could keep all the video holds, measures
+the setting that keeps its look, makes the copy in pieces on the graphics card, checks it four ways,
+and only then puts it in the original's place. Everything the original holds but the picture is
+copied as it is. The queue, the plan and the screens drive this; this page is the per-file pipeline
+under them.
 
 | Step | Where | Does |
 | --- | --- | --- |
 | Reading | `tatami/probe.py` | ffprobe's report, kept in `videos` by path, size and modified time |
 | Leaving alone | `tatami/core/decide.py` | The videos Tatami doesn't touch, each with its reason |
+| Trying | `tatami/trial.py` | A moment's copy, with everything the original holds but its picture, before any of the work |
 | Measuring | `tatami/search.py`, `tatami/core/search.py` | The quality search: the setting, and the size it comes to |
 | Making | `tatami/shrink.py`, `tatami/core/pieces.py` | The pieces, the join and the final mux |
 | Keeping Dolby Vision, HDR10+ | `tatami/layers.py`, `tatami/core/layers.py`, `tatami/core/matroska.py` | The extra layer out of the original and into the copy ([dolby-vision.md](dolby-vision.md)) |
@@ -38,15 +40,20 @@ Each reason is a short kind for the records and the words shown (`LeftAlone`):
 
 - no picture; Tatami's own copy (its tag inside, or the swap journal for a TS, which has nowhere
   for a tag);
-- a container that can't hold the format (`.mpg`, `.avi`, `.wmv`…; a TS takes HEVC only, as AV1
-  in MPEG-TS doesn't read back);
+- a container that can't hold the format (`.mpg`, `.avi`, `.wmv`…; a TS or a MOV takes HEVC only,
+  as AV1 in MPEG-TS doesn't read back and ffmpeg writes none into a MOV);
+- a file that isn't the kind its name says (an MP4 named `.mkv`): its copy is written as the kind
+  the name says, so it couldn't be the same. The words say what to rename it to;
 - more than one real picture (angles; a cover isn't one);
+- a cover picture in an MKV or a WebM: ffmpeg reads the attachment as a picture, and writes it back
+  as another video track (an MP4's cover it keeps as one);
 - Dolby Vision or HDR10+ whose extra layer a copy couldn't carry ([dolby-vision.md](dolby-vision.md)):
   into AV1, from a picture that isn't HEVC, Dolby Vision in a MOV or a transport stream or of a
   profile other than 5, 7 or 8, or profile 7's full enhancement layer;
 - colour finer than Tatami's formats keep (4:2:2, 4:4:4, RGB, or more than 10 bits);
 - interlaced, by the file's field order or, when it doesn't say, `idet` on three stretches;
 - a data track the container won't take again (a trial mux of it, an MP4's chapter track aside);
+- anything else a copy couldn't keep, as a trial of it finds ("Trying the copy first", below);
 - HDR10 on an encoder the PC check didn't see keep it;
 - already small: HEVC or AV1 at or under 1, 2, 4, 7 or 14 Mbps for 576p, 720p, 1080p, 1440p or
   2160p (half again above 31 frames a second: 50 or 60, not a 30-a-second video that averages a
@@ -63,6 +70,37 @@ Each reason is a short kind for the records and the words shown (`LeftAlone`):
   stays as it is now; or it's gone;
 - for now: open in another program, on a drive that isn't connected, or no room on the drive for
   the work (the copy, about twice over, and 200 MB).
+
+## Trying the copy first
+
+Most of what a container won't take back can't be read off the file: it's up to ffmpeg's muxer.
+An MP4 with its only subtitle track off comes back with it on, say, and the check would refuse the
+copy for that after hours of work. So the copy is tried first (`tatami/trial.py`), before the
+quality search, in about half a second whatever the video's length:
+
+1. The PC's encoder makes half a second of a made-up picture, as a piece is made.
+2. It's put together with everything else the original holds by the real copy's own command
+   (`mux_command`, with the tracks Only these languages keeps), reading only the original's last
+   second (`-sseof -1`).
+3. ffprobe reads the result, and the check's own rules compare it with the original
+   (`checks.unkept`): the kind of file, one picture, every track and its labels, the chapters and
+   Tatami's tag; not the picture or the length, which are the made-up one's.
+
+The end alone can be wrong about a video: a sound track that ended sooner has nothing in it, and an
+MP4 leaves an empty track out. So it only ever lets a video by. One it finds fault with is tried
+again with the whole of the original, exactly as its copy would be put together, and only what's
+wrong then leaves it alone. (`-t` instead of `-sseof` would read on through the whole file looking
+for a sparse track's next packet: 445 MB of 494 for one late subtitle.) A trial that can't be made
+or read says nothing of the video, which goes on as before the trial was there: its picture can't
+be made or won't go in even by itself (the card is busy), the drive went, or there's no room to
+try the whole of it.
+
+What refused a video is kept with it (`videos.refused`, and the Tatami that tried in `refused_by`),
+so Shrink's tree says so and unticks it, and a job leaves it alone at once. It stands till a newer
+Tatami tries again, and only while every track is kept, as Only these languages may leave out the
+one refused. The plan's background measuring tries a video first too. Fonts, covers, chapters
+and tracks of any kind all go through it; trouble in the middle of a track is still the check's to
+find.
 
 ## Measuring: the quality search
 
@@ -154,6 +192,7 @@ time ([dolby-vision.md](dolby-vision.md)):
   the file's own tags; the picture's stale statistics (`BPS`, `ENCODER`…) are dropped;
 - integer PCM up to 24 bits becomes FLAC, bit for bit with its depth, in MKV, MP4 and M4V; float
   PCM and every other container keep PCM as it is;
+- Dolby TrueHD in an MP4 is copied with `-strict experimental`, as ffmpeg writes it there only so;
 - HEVC in MP4, M4V and MOV is tagged `hvc1`, as Apple's players want (Dolby Vision profile 5,
   which plays only as Dolby Vision, `dvh1`);
 - a picture turned by a display matrix is turned the same way (`-display_rotation`, and
@@ -201,9 +240,10 @@ Before anything moves (`verify.py`; each check in `core/checks.py`):
    its length, as a file lasts as long as its longest track and that one may have been left out),
    the same tracks in the same order with the same codecs (the picture new, PCM as
    FLAC), languages, titles and dispositions (with Only these languages, the tracks kept, the
-   default moved and Whisper's languages), the same chapters, the same turn, and HDR10's
-   mastering display and light levels, as near as their units tell (HEVC's 50000ths, AV1's
-   65536ths).
+   default moved and Whisper's languages), the same chapters (an MP4 says only where each starts:
+   ffprobe gives the next one's start for its end, so there the starts and titles count), the same
+   turn, and HDR10's mastering display and light levels, as near as their units tell (HEVC's
+   50000ths, AV1's 65536ths).
 2. It's decoded whole, on the graphics card where it can be, with no errors and every frame (where
    the card complains, the processor decodes it again and decides), each frame at its own time
    (docs/stack/ffmpeg.md says why).

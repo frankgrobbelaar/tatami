@@ -169,6 +169,33 @@ def test_the_mux_takes_every_track_in_order_and_its_tags():
     assert command[-2:] == ["matroska", "copy.mkv"]
 
 
+def test_a_trial_reads_only_the_end_of_the_original():
+    """The same command, but for where it starts to read the original's own tracks."""
+    film = media("mkv", video(), audio(1), subtitle(2))
+
+    def command(ending: float | None) -> list[str]:
+        return mux_command(
+            FFMPEG, PurePath("pieces.txt"), PurePath("Concert 2018.mkv"), film,
+            ENCODERS["hevc_nvenc"], PurePath("copy.mkv"), first=Fraction(0), tag="Tatami 1.0.0",
+            ending=ending,
+        )  # fmt: skip
+
+    whole, end = command(None), command(1.0)
+
+    at = end.index("-sseof")
+    assert end[at : at + 4] == ["-sseof", "-1", "-i", "Concert 2018.mkv"]
+    assert end[:at] + end[at + 2 :] == whole
+
+
+def test_dolby_truehd_goes_into_an_mp4_only_when_ffmpeg_is_pressed():
+    pressed = _mux("mp4", video(), audio(1, "truehd"))
+
+    at = pressed.index("-strict")
+    assert pressed[at + 1] == "experimental"
+    assert "-strict" not in _mux("mkv", video(), audio(1, "truehd"))
+    assert "-strict" not in _mux("mp4", video(), audio(1, "eac3"))
+
+
 def test_mp4s_get_hvc1_flac_their_time_scale_and_their_tag_as_the_encoding_tool():
     command = _mux("mp4", video(time_base="1/30000"), audio(1, "pcm_s16le"))
 

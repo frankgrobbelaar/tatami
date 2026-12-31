@@ -1,9 +1,10 @@
 """Shrinking one video, start to end (docs/stack/shrinking.md): read it and decide whether it's
-worth it; measure the setting that keeps its look; make the new picture a few minutes at a time,
-each piece a file of its own; join the pieces and mux in everything else the original holds;
-check the copy; and only then put it in the original's place (or in the folder chosen). A Dolby
-Vision or HDR10+ video's extra layer is taken out of the original first and put into the joined
-picture before the copy is put together (tatami/layers.py, docs/stack/dolby-vision.md).
+worth it; try whether a copy could keep all it holds; measure the setting that keeps its look;
+make the new picture a few minutes at a time, each piece a file of its own; join the pieces and
+mux in everything else the original holds; check the copy; and only then put it in the
+original's place (or in the folder chosen). A Dolby Vision or HDR10+ video's extra layer is taken
+out of the original first and put into the joined picture before the copy is put together
+(tatami/layers.py, docs/stack/dolby-vision.md).
 
 A stop (pause, cancel, the night's end, the engine closing) kills ffmpeg and drops only the piece
 it was making: the next run finds the work folder's manifest and carries on from the next piece.
@@ -23,7 +24,7 @@ from fractions import Fraction
 from pathlib import Path, PurePath
 from typing import Literal, cast
 
-from tatami import __version__, layers, probe, search, swap, verify
+from tatami import __version__, layers, probe, search, swap, trial, verify
 from tatami.core import manifest as manifests
 from tatami.core import pieces as cut
 from tatami.core import speeds
@@ -172,6 +173,15 @@ def shrink(
         found = search.remembered(
             conn, video_id, encoder, choice.quality, size=before, least=choice.least
         )
+        if found is not None:
+            found = _as_chosen(found, media, keep, before, choice.least)
+        if found is None or found.left_alone is None:  # nothing says yet to leave it alone
+            reason = trial.remembered(
+                conn, programs, video_id, path, media, encoder, keep, work / "trial", stop
+            )
+            if reason is not None:
+                _tidy(work)
+                return Outcome(path, reason, before)
         if found is None:
             found = search.find(
                 programs, path, media, encoder, choice.quality, work / "search",
@@ -181,18 +191,11 @@ def shrink(
             measured = speeds.work("measuring", media, probes=len(found.probes))
             if found.seconds > 0:
                 _learn(conn, encoder, media, "measuring", measured / found.seconds, choice)
-        found = _without(found, media, keep, before, choice.least)
+            found = _as_chosen(found, media, keep, before, choice.least)
         seconds["measuring"] = time.monotonic() - began
-        if found.left_alone is not None or found.setting is None or found.predicted is None:
+        if found.left_alone is not None:
             _tidy(work)
             return Outcome(path, found.left_alone, before, seconds=seconds)
-        if found.tried is not None:  # this copy was made before, and left the video alone
-            still = stands(
-                found.tried, size=before, left_out=_left_out(media, keep), least=choice.least
-            )
-            if still is not None:
-                _tidy(work)
-                return Outcome(path, still, before, seconds=seconds)
         outcome = _make(
             conn, programs, path, media, choice, encoder, found,
             places=places, now=now, report=report, stop=stop, rest=rest, seconds=seconds,
@@ -274,15 +277,20 @@ def _left_alone(
     return None
 
 
-def _without(
+def _as_chosen(
     found: search.Found, media: Media, keep: Keeping, before: int, least: float
 ) -> search.Found:
-    """A search's prediction with what the copy leaves out taken off, and whether it's worth
-    shrinking decided again: dropping tracks can make a video worth it."""
-    if not keep.left_out or found.setting is None or found.predicted is None:
+    """A search as the tracks kept and the least saving have it: what the copy leaves out taken
+    off its size, and whether to leave the video alone decided again. Dropping tracks can make a
+    video worth it; a copy made before from this search that left it alone still does (`tried`)."""
+    if found.setting is None or found.predicted is None:
         return found
-    predicted = max(found.predicted - _left_out(media, keep), 1)
-    return replace(found, predicted=predicted, left_alone=not_worth(before, predicted, least))
+    left_out = _left_out(media, keep)
+    predicted = max(found.predicted - left_out, 1)
+    reason = not_worth(before, predicted, least)
+    if reason is None and found.tried is not None:
+        reason = stands(found.tried, size=before, left_out=left_out, least=least)
+    return replace(found, predicted=predicted, left_alone=reason)
 
 
 def _left_out(media: Media, keep: Keeping) -> int:

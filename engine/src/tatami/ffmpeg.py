@@ -26,6 +26,22 @@ BELOW_NORMAL = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 # own class whenever that is below normal.
 NORMAL = getattr(subprocess, "NORMAL_PRIORITY_CLASS", 0)
 _SAID_LINES = 200  # of what a program writes to its error output, the last kept
+# ffmpeg's lines that say only that something stopped, not why.
+_PLUMBING = (
+    "Error while opening encoder",
+    "Error initializing output stream",
+    "Error opening output file",
+    "Could not open encoder",
+    "Could not write header",
+    "Error sending frames",
+    "Task finished",
+    "Terminating thread",
+    "Error submitting a packet",
+    "Error muxing a packet",
+    "Nothing was written",
+    "Conversion failed",
+    "read_timestamp failed",  # the NUT reader's, as it opens a piece: nothing's wrong
+)
 _POLL = 0.2  # seconds between looks at whether to stop
 
 
@@ -178,12 +194,34 @@ def run_decoding(
 
 
 def last_words(said: Sequence[str], code: int) -> str:
-    """What ffmpeg said last that tells why, or its code."""
-    for line in reversed(said):
-        text = line.split("] ", 1)[1] if line.startswith("[") and "] " in line else line
-        if text.strip():
-            return text.strip().rstrip(".") + "."
-    return f"it stopped with code {code}."
+    """What ffmpeg said last that tells why, or that it stopped when that's all it said, or its
+    code."""
+    lines = _plain(said)
+    if not lines:
+        return f"it stopped with code {code}."
+    return _sentence((_telling(lines) or lines)[-1])
+
+
+def first_words(said: Sequence[str]) -> str | None:
+    """What ffmpeg said first that tells why, as an encoder that doesn't start does."""
+    telling = _telling(_plain(said))
+    return _sentence(telling[0]) if telling else None
+
+
+def _plain(said: Sequence[str]) -> list[str]:
+    """ffmpeg's lines without their "[hevc_nvenc @ 0x…]" in front."""
+    lines = [
+        line.split("] ", 1)[1] if line.startswith("[") and "] " in line else line for line in said
+    ]
+    return [line.strip() for line in lines if line.strip()]
+
+
+def _telling(lines: Sequence[str]) -> list[str]:
+    return [line for line in lines if not line.startswith(_PLUMBING)]
+
+
+def _sentence(line: str) -> str:
+    return line if line.endswith("!") else line.rstrip(".") + "."
 
 
 class _Lines:

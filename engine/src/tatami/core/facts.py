@@ -40,8 +40,8 @@ HDR10_WORDS = "This PC's encoder can't keep its HDR10 details, so a copy would l
 SHRUNK_WORDS = "Already shrunk by Tatami."
 # Which facts a video's are: those an older Tatami worked out are worked out again (2: Dolby
 # Vision and HDR10+ carried over, and whether the picture is PQ; 3: chapters out of the order
-# they play left alone).
-VERSION = 3
+# they play left alone; 4: covers in an MKV, and files that aren't the kind their name says).
+VERSION = 4
 
 
 @dataclass(frozen=True)
@@ -73,15 +73,15 @@ class Facts:
     def height_class(self) -> int:
         return height_class(self.width, self.height)
 
-    def left_out_bytes(
+    def left_out(
         self, chosen: Collection[str] | None, named: Mapping[int, str | None]
-    ) -> int:
-        """What a copy leaves out with the languages `chosen` (None: "Keep all"), Whisper's names
-        for its sound tracks that don't say their own in `named`."""
+    ) -> tuple[Track, ...]:
+        """The tracks a copy leaves out with the languages `chosen` (None: "Keep all"), Whisper's
+        names for its sound tracks that don't say their own in `named`."""
         if chosen is None:
-            return 0
+            return ()
         held, _ = kept(self.tracks, chosen, named)
-        return sum(track.bytes for track in self.tracks if track.index not in held)
+        return tuple(track for track in self.tracks if track.index not in held)
 
 
 def label(codec: str, width: int, height: int) -> str:
@@ -205,7 +205,8 @@ def state_of(
     made_here: bool = False,
 ) -> tuple[State, str | None]:
     """A video's state on the tree, and why when it isn't worth shrinking: from its facts first,
-    then from its quality search once one has run (`searched`: why it's left alone after it)."""
+    then from what was tried of it (`searched`: why it's left alone after a trial of its copy or
+    its quality search, once one has run)."""
     if made_here:  # shrunk here: so before the reader has read the copy, too
         return "shrunk", SHRUNK_WORDS
     if facts is None:

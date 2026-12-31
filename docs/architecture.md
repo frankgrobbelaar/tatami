@@ -93,8 +93,8 @@ Change a contract on both sides in the same commit.
 
 ## Shrinking a video
 
-One video at a time goes through `tatami/shrink.py`: read (`probe.py`), measured (`search.py`),
-made in pieces, checked (`verify.py`) and swapped (`swap.py`). The pure parts are in `tatami/core`:
+One video at a time goes through `tatami/shrink.py`: read (`probe.py`), its copy tried
+(`trial.py`), measured (`search.py`), made in pieces, checked (`verify.py`) and swapped (`swap.py`). The pure parts are in `tatami/core`:
 `media.py` (ffprobe's report), `decide.py` (what's left alone), `search.py` (the quality search),
 `pieces.py` (the pieces, the join, the mux), `checks.py`, `sizes.py` (the size a copy comes to),
 `encode.py` (each encoder's options), `manifest.py` (a shrink's work, written after each piece),
@@ -113,7 +113,7 @@ line up with their folders; the pure parts are
 
 | Table | Holds |
 | --- | --- |
-| `videos` | Each video read: path, size, modified time, ffprobe's report, and whether `idet` found it interlaced |
+| `videos` | Each video read: path, size, modified time, ffprobe's report, whether `idet` found it interlaced, and why a trial of its copy refused it, with the Tatami that tried (`refused…`) |
 | `searches` | Each quality search: video, encoder, quality, the encoder's options, the setting, the size predicted, the worst moment and mean, every probe; and how making the copy from it ended when that left the video alone (`tried…`: why, its words, the size it came to, the Tatami that tried, and when) |
 | `swaps` | The journal of every copy put in place, saved elsewhere or put back: its state (moving, deleting, done, cleared, putting back, put back, failed), the paths, sizes, keep or delete, and when |
 | `sources` | Shrink's From: each folder or file added, in the order added |

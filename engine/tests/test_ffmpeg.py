@@ -16,12 +16,13 @@ from tatami.ffmpeg import (
     FfmpegError,
     Programs,
     Stopped,
+    first_words,
     last_words,
     run,
     run_checked,
     run_decoding,
 )
-from tatami.pc_check import pace, why, with_times
+from tatami.pc_check import pace, with_times
 
 # A stand-in for ffmpeg: progress blocks on its output, a line on its error output, then what
 # its first argument says: "end", "fail", "hang" or "priority" (prints its priority class).
@@ -174,10 +175,25 @@ def test_a_pace_counts_from_the_first_frames_made():
 
 
 def test_why_an_encoder_didnt_start_without_ffmpegs_plumbing():
-    said = "[hevc_amf @ 0000020c] DLL amfrt64.dll failed to open\nError while opening encoder"
+    said = ["[hevc_amf @ 0000020c] DLL amfrt64.dll failed to open", "Error while opening encoder"]
 
-    assert why(said) == "DLL amfrt64.dll failed to open."
-    assert why("") is None
+    assert first_words(said) == "DLL amfrt64.dll failed to open."
+    assert first_words([]) is None
+
+
+def test_a_failure_says_what_went_wrong_not_only_that_it_stopped():
+    said = [
+        "[nut @ 0000017a24ba6a00] read_timestamp failed.",
+        "[mov @ 000002889f85d340] av1 only supported in MP4 and AVIF.",
+        "[out#0/mov @ 000002889f85e340] Could not write header (incorrect codec parameters ?): "
+        "Invalid argument",
+        "[vf#0:0 @ 000002889f86bf80] Task finished with error: Invalid argument",
+        "[out#0/mov @ 000002889f85e340] Nothing was written into output file, because at least "
+        "one of its streams received no packets.",
+    ]
+
+    assert last_words(said, 1) == "av1 only supported in MP4 and AVIF."
+    assert last_words(["Conversion failed!"], 1) == "Conversion failed!"
 
 
 def test_a_check_without_timings_keeps_the_last_tests_times():

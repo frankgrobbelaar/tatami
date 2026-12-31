@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from tatami.core.decide import READ_AS
 from tatami.core.media import Media, media_from_ffprobe
 
 MASTERING_HEVC = {
@@ -122,4 +123,7 @@ def report(
 
 
 def media(container: str = "mkv", *streams: dict[str, Any], **changes: Any) -> Media:
+    """What a file named .`container` holds, and the kind of file its name says unless
+    `format_name` says another."""
+    changes.setdefault("format_name", READ_AS.get(container, container))
     return media_from_ffprobe(report(*streams, **changes), container)

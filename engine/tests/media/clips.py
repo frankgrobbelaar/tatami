@@ -274,6 +274,89 @@ class Clips:
             path.write_bytes(made[:at] + made[first + len(_CHAPTER_ID) :][:1] + made[at + 1 :])
         return path
 
+    def covered(self) -> Path:
+        """An MKV with a cover picture inside."""
+        cover = self._make("cover.png", *_picture("1"), "-frames:v", "1")
+        return self._make(
+            "Recital 2019.mkv",
+            *("-i", str(self.phone()), "-map", "0", "-c", "copy"),
+            *("-attach", str(cover), "-metadata:s:t:0", "mimetype=image/png"),
+            *("-metadata:s:t:0", "filename=cover.png"),
+        )
+
+    def misnamed(self) -> Path:
+        """An MP4 whose name says it's an MKV."""
+        return self._make(
+            "Lecture 2014.mkv", *("-i", str(self.holiday()), "-c", "copy", "-f", "mp4")
+        )
+
+    def quiet_subtitles(self) -> Path:
+        """An MP4 whose subtitles (Spanish) are off, so nothing shows them unless they're chosen,
+        as many programs write them. ffmpeg only writes them on: their mark is taken off after."""
+        path = self._folder / "Interview 2020.mp4"
+        if not path.exists():
+            srt, _, _, _ = self._sidecars()
+            made = bytearray(
+                self._make(
+                    "Interview 2020 as made.mp4",
+                    *_picture("25"),
+                    *_tone(440),
+                    *("-i", str(srt), "-map", "0:v", "-map", "1:a", "-map", "2:s"),
+                    *("-c:v", "mpeg4", "-q:v", "2", "-g", "12", "-c:a", "aac", "-c:s", "mov_text"),
+                    *("-metadata:s:a:0", "language=eng", "-metadata:s:s:0", "language=spa"),
+                ).read_bytes()
+            )
+            header = made.rindex(b"tkhd", 0, made.rindex(b"sbtl"))  # the subtitles' own
+            made[header + 7] &= ~1  # the last of its flags' three bytes: "track enabled"
+            path.write_bytes(made)
+        return path
+
+    def chapters_together(self) -> Path:
+        """An MP4 with Nero's chapters only (a list of starts and titles, as some programs write
+        them), the last two starting together. ffmpeg writes QuickTime's beside them, as a track:
+        it and what points to it are struck out."""
+        path = self._folder / "Play 2018.mp4"
+        if not path.exists():
+            meta = self._folder / "three chapters.txt"
+            meta.write_text(THREE_CHAPTERS, encoding="utf-8")
+            made = bytearray(
+                self._make(
+                    "Play 2018 as made.mp4",
+                    *_picture("25"),
+                    *_tone(440),
+                    *("-i", str(meta), "-map", "0:v", "-map", "1:a", "-map_chapters", "2"),
+                    *("-c:v", "mpeg4", "-q:v", "2", "-g", "12", "-c:a", "aac"),
+                ).read_bytes()
+            )
+            moov = made.rindex(b"moov")
+            track = made.rindex(b"trak", 0, made.rindex(b"hdlr" + bytes(8) + b"text"))
+            made[track : track + 4] = b"free"
+            made[moov:] = made[moov:].replace(b"tref", b"free")
+            two, three = (made.rindex(title) - 9 for title in (b"\x03Two", b"\x05Three"))
+            made[three + 1 : three + 9] = made[two + 1 : two + 9]  # each start is 8 bytes
+            path.write_bytes(made)
+        return path
+
+    def short_commentary(self) -> Path:
+        """An MP4 whose second sound (PCM) ends halfway: nothing of it is in the last second."""
+        return self._make(
+            "Documentary 2013.mp4",
+            *_picture("25"),
+            *_tone(440),
+            *_tone(550, seconds=3),
+            *("-map", "0:v", "-map", "1:a", "-map", "2:a"),
+            *("-c:v", "mpeg4", "-q:v", "2", "-g", "12", "-c:a:0", "aac", "-c:a:1", "pcm_s24le"),
+        )
+
+    def cinema(self) -> Path:
+        """An MP4 with Dolby TrueHD sound, which ffmpeg writes into one only when it's pressed."""
+        return self._make(
+            "Premiere 2015.mp4",
+            *_picture("25"),
+            *_tone(440),
+            *("-c:v", "mpeg4", "-q:v", "2", "-g", "12", "-c:a", "truehd", "-strict", "-2"),
+        )
+
     def small_hevc(self, made: Path) -> Path:
         """A video already HEVC at a small bit rate: `made` remuxed under another name."""
         return self._make("Lecture 2023.mkv", "-i", str(made), "-map", "0", "-c", "copy")
@@ -304,6 +387,6 @@ def _picture(rate: str, *, seconds: int = SECONDS, size: str = "320x180") -> tup
     return ("-f", "lavfi", "-i", f"{drawn},scale={width}:{height}")
 
 
-def _tone(frequency: int) -> tuple[str, ...]:
-    source = f"sine=frequency={frequency}:sample_rate=48000:duration={SECONDS}"
+def _tone(frequency: int, *, seconds: int = SECONDS) -> tuple[str, ...]:
+    source = f"sine=frequency={frequency}:sample_rate=48000:duration={seconds}"
     return ("-f", "lavfi", "-i", source)

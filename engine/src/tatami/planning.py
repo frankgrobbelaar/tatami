@@ -13,11 +13,12 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from tatami import db, library, preferences, probe, search, speeds
+from tatami import db, library, preferences, probe, search, speeds, trial
 from tatami.config import DataPaths
 from tatami.core import plan
 from tatami.core import speeds as speed_rules
 from tatami.core.decide import left_alone
+from tatami.core.keeping import keeping
 from tatami.ffmpeg import FfmpegError, Programs, Stopped
 from tatami.places import Places
 
@@ -93,10 +94,18 @@ class Sampler:
                 if left_alone(media, encoder.format, keeps_hdr10=snapshot.machine.keeps_hdr10):
                     return True
                 work = self._places.work_folder(Path(path), Path(path)) / "plan"
+
+                def stop() -> bool:
+                    return self._busy() or stopping()
+
+                keep = keeping(media, snapshot.choices.languages, snapshot.named.get(video_id, {}))
+                if trial.remembered(
+                    conn, programs, video_id, Path(path), media, encoder, keep, work, stop
+                ):
+                    return True  # its container wouldn't give it all back: nothing to measure
                 result = search.find(
-                    programs, Path(path), media, encoder, quality, work,
-                    least=least, stop=lambda: self._busy() or stopping(),
-                )  # fmt: skip
+                    programs, Path(path), media, encoder, quality, work, least=least, stop=stop
+                )
                 search.keep(conn, video_id, encoder, quality, result, self._now())
                 video = media.video
                 if video is not None and result.seconds > 0:

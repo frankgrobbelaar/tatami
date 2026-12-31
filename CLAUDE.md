@@ -260,6 +260,19 @@ Everything decided so far. Don't ask again; change only with the owner.
   - **Start now**, beside "Waiting for the night (23:00)": the job starts there and then and
     runs straight through, as Run now makes a job for tonight further down the line. There's no
     way back to nights only (nothing was put aside to swap back): Pause holds it.
+- What a copy couldn't keep is found before the work, not after it (the owner, 2026-12-31: "Do the
+  3" again; decided for the owner, as below; built in 0.6.0;
+  [docs/stack/shrinking.md](docs/stack/shrinking.md), "Trying the copy first"):
+  - Known as soon as a video is read, so Shrink says so and unticks it: a cover picture inside an
+    MKV (a copy would hold it as a second video), and a file that isn't the kind its name says,
+    with what to rename it to. Tatami renames nothing.
+  - Everything else by a trial: half a second of a made-up picture put together with all the
+    video holds, by the copy's own command, and read back by the check's own rules. It can only
+    say no after trying the whole of the original; one that can't be made says nothing. A
+    refusal is remembered till a newer Tatami tries.
+  - What only looked wrong is shrunk: an MP4's chapters that start together (it doesn't say where
+    they end, so the check no longer asks), and Dolby TrueHD in an MP4.
+  - AV1 goes into no MOV: ffmpeg writes none.
 - How videos are picked up (the owner, 2026-12-30: "We need to improve how files are picked up in
   this app. For example I added new files to a folder, and a job was in queue, but sees the videos
   if we view the videos list but the esitmations are all wrong"; then, away for the night: "i want
@@ -503,10 +516,6 @@ Everything decided so far. Don't ask again; change only with the owner.
    connected (it had said deleted). Released 2026-12-31.
 
 **Still open from that review** (each seen in the code or measured, none built yet):
-- A copy's tracks: an MKV with a cover picture is refused after the whole shrink ("The copy has
-  2 pictures, not one."); so is an MP4 or M4V whose subtitle track isn't enabled, an MP4 named
-  `.mkv`, and MP4 chapters with no length or that overlap. A trial mux of every carried track
-  before any encoding would turn each into a reason given up front.
 - Transport streams fail the look check after two full encodes (the windows' seeking in a TS).
 - A swap that fails comes out as Windows' own words and leaves the checked copy behind (its
   work is cleared out a week on, as below); a "Save to a new folder" target that's already there

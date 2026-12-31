@@ -44,7 +44,7 @@ MUXERS: dict[str, str] = {
     "mts": "mpegts",
     "webm": "webm",
 }
-_MP4_FAMILY = frozenset({"mp4", "m4v", "mov"})
+MP4_FAMILY = frozenset({"mp4", "m4v", "mov"})
 _TRANSPORT = frozenset({"ts", "m2ts", "mts"})
 UNTAGGED = _TRANSPORT  # containers with nowhere for Tatami's tag
 # Tags of a track that describe its bytes as they were (mkvmerge's statistics, an encoder's
@@ -254,6 +254,7 @@ def mux_command(
     tag: str,
     keeping: Keeping | None = None,
     layers: Layers | None = None,
+    ending: float | None = None,
 ) -> list[str]:
     """ffmpeg muxing the copy: the joined picture (`joined`, the concat list, or with `layers`,
     the picture with its Dolby Vision or HDR10+ in, timed: tatami/core/matroska.py), put back at
@@ -261,7 +262,8 @@ def mux_command(
     in its place and order, its tags, dispositions and chapters, all copied, but integer PCM made
     FLAC where the container holds it. The copy is in the original's container, tagged as
     Tatami's. `keeping` says which tracks it carries when not all ("Only these languages"), the
-    languages Whisper named that it writes and the default moved."""
+    languages Whisper named that it writes and the default moved. A trial (tatami/trial.py) reads
+    only the original's last `ending` seconds."""
     video = media.video
     if video is None:
         raise ValueError("It has no picture to mux.")
@@ -275,6 +277,7 @@ def mux_command(
         *("-v", "error", "-y", "-copyts"),
         *_turn(video.rotation, flipped=video.flipped),
         *("-itsoffset", _seconds(first), *picture),
+        *(("-sseof", f"-{ending:g}") if ending is not None else ()),
         *("-i", str(source)),
     ]
     for stream in carried:
@@ -287,7 +290,7 @@ def mux_command(
         if stream.index == video.index:
             command += [f"-disposition:{place}", "+".join(sorted(stream.dispositions)) or "0"]
             command += _forget(stream, place)
-            if encoder.format == "hevc" and container in _MP4_FAMILY:
+            if encoder.format == "hevc" and container in MP4_FAMILY:
                 command += [f"-tag:{place}", picture_tag(layers)]  # what players expect
         elif flac and stream.integer_pcm:
             command += [f"-c:{place}", "flac", *_forget(stream, place)]
@@ -297,9 +300,19 @@ def mux_command(
             spoken = written(keeping.named[stream.index], container)
             command += [f"-metadata:s:{place}", f"language={spoken}"]
     command += [*_tagged(container, tag), *_container_options(container, video)]
-    if layers is not None and layers.dovi is not None and container in _MP4_FAMILY:
-        command += ["-strict", "unofficial"]  # ffmpeg writes an MP4's Dolby Vision box only so
+    if container in MP4_FAMILY:
+        command += _strictness(carried, layers)
     return [*command, "-f", MUXERS[container], str(out)]
+
+
+def _strictness(carried: Sequence[Stream], layers: Layers | None) -> list[str]:
+    """What ffmpeg writes into an MP4 only when asked to go past the standard: Dolby TrueHD,
+    which it calls experimental there, and Dolby Vision's record."""
+    if any(stream.codec == "truehd" for stream in carried):
+        return ["-strict", "experimental"]
+    if layers is not None and layers.dovi is not None:
+        return ["-strict", "unofficial"]
+    return []
 
 
 def _joined(joined: PurePath) -> list[str]:
@@ -333,7 +346,7 @@ def chapter_track(media: Media, stream: Stream) -> bool:
     """An MP4's or MOV's chapter track: a text track the muxer writes anew from the chapters
     (ffprobe calls it bin_data, as it does a camera's GPS and other data, which are kept)."""
     return (
-        media.container in _MP4_FAMILY
+        media.container in MP4_FAMILY
         and stream.kind == "data"
         and stream.codec == "bin_data"
         and stream.codec_tag == "text"
@@ -342,7 +355,7 @@ def chapter_track(media: Media, stream: Stream) -> bool:
 
 def _container_options(container: str, video: Video) -> list[str]:
     options: list[str] = []
-    if container in _MP4_FAMILY:
+    if container in MP4_FAMILY:
         base = video.time_base
         if base is not None and base.numerator == 1:
             options += ["-video_track_timescale", str(base.denominator)]

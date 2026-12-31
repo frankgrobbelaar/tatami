@@ -69,6 +69,7 @@ def test_containers_that_cant_hold_the_format_under_their_name(container: str):
         ("webm", "hevc", "A .webm holds AV1 only"),
         ("ts", "av1", "A .ts holds HEVC only"),
         ("m2ts", "av1", "A .m2ts holds HEVC only"),
+        ("mov", "av1", "A .mov holds HEVC only"),
     ],
 )
 def test_a_container_that_holds_the_other_format_only(container: str, format_: Format, words: str):
@@ -91,10 +92,64 @@ def test_two_pictures_are_left_alone():
     assert found.why == "pictures"
 
 
-def test_a_cover_isnt_a_second_picture():
-    cover = video(2, codec_name="mjpeg", disposition={"attached_pic": 1})
+COVER = video(2, codec_name="mjpeg", disposition={"attached_pic": 1})
 
-    assert left_alone(media("mp4", video(), audio(1), cover), "hevc") is None
+
+def test_a_cover_isnt_a_second_picture():
+    assert left_alone(media("mp4", video(), audio(1), COVER), "hevc") is None
+
+
+@pytest.mark.parametrize(("container", "format_"), [("mkv", "hevc"), ("webm", "av1")])
+def test_a_cover_ffmpeg_wouldnt_write_back_as_one_is_known_up_front(
+    container: str, format_: Format
+):
+    """ffmpeg reads a Matroska file's cover as a picture, and writes it back as another video
+    track: the check would refuse the copy, after the whole shrink."""
+    found = left_alone(media(container, video(), audio(1), COVER), format_)
+
+    assert found is not None
+    assert found.why == "cover"
+    assert found.words == (
+        f"It has a cover picture inside, which a .{container} copy couldn't keep as a cover."
+    )
+
+
+@pytest.mark.parametrize(
+    ("container", "format_name", "words"),
+    [
+        (
+            "mkv",
+            "mov,mp4,m4a,3gp,3g2,mj2",
+            "It's an MP4 inside, though it's named .mkv: rename it to .mp4 for Tatami to shrink "
+            "it.",
+        ),
+        (
+            "mp4",
+            "matroska,webm",
+            "It's an MKV inside, though it's named .mp4: rename it to .mkv for Tatami to shrink "
+            "it.",
+        ),
+        (
+            "m4v",
+            "mpegts",
+            "It's a transport stream inside, though it's named .m4v: rename it to .ts for Tatami "
+            "to shrink it.",
+        ),
+        (
+            "mkv",
+            "avi",
+            "It isn't the .mkv its name says (inside it's avi), so its copy would be another kind "
+            "of file.",
+        ),
+    ],
+)
+def test_a_file_that_isnt_the_kind_its_name_says(container: str, format_name: str, words: str):
+    """Its copy is written as the kind the name says, so the check would refuse it."""
+    found = left_alone(media(container, video(), audio(1), format_name=format_name), "hevc")
+
+    assert found is not None
+    assert found.why == "kind"
+    assert found.words == words
 
 
 def test_dolby_vision_and_hdr10_plus_are_shrunk_their_layer_carried_over():

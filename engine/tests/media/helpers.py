@@ -13,6 +13,7 @@ from pathlib import Path
 from tatami import probe
 from tatami.core.encode import Encoder
 from tatami.core.media import Media
+from tatami.core.pieces import carried_tracks
 from tatami.core.progress import Progress
 from tatami.ffmpeg import Programs
 from tatami.places import Places
@@ -87,7 +88,7 @@ def same_frames(programs: Programs, original: Path, copy: Path) -> tuple[Media, 
         for a, b in zip(old.times, new.times, strict=True)
     ]
     assert max(gaps) <= MS
-    for was, now in zip(before.streams, after.streams, strict=True):
+    for was, now in zip(carried_tracks(before), carried_tracks(after), strict=True):
         if was.start is not None and was.kind in ("video", "audio"):
             assert now.start is not None
             assert abs(was.start - now.start) <= MS, f"track {was.index} moved"

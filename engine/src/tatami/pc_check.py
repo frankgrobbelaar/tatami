@@ -32,7 +32,7 @@ from tatami import db, hardware, speeds
 from tatami.config import DataPaths
 from tatami.core.encode import ENCODERS, picture_options
 from tatami.core.hardware import Card, Checked, Tried, best_card, trying_order
-from tatami.ffmpeg import Programs
+from tatami.ffmpeg import Programs, first_words
 from tatami.hardware import UNKNOWN, Facts
 
 log = logging.getLogger(__name__)
@@ -52,17 +52,6 @@ _LIGHT = "1000,400"
 HDR10_FRAMES = (
     "format=yuv420p10le,"
     "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv"
-)
-# ffmpeg's lines that say only that something stopped, not why.
-_PLUMBING = (
-    "Error while opening encoder",
-    "Error initializing output stream",
-    "Could not open encoder",
-    "Error sending frames",
-    "Task finished",
-    "Terminating thread",
-    "Nothing was written",
-    "Conversion failed",
 )
 
 
@@ -468,17 +457,8 @@ def _try(programs: Programs, command: Sequence[str]) -> str | None:
         return "It took too long to start."
     if process.returncode == 0:
         return None
-    return why(err.decode("utf-8", "replace")) or f"It stopped with code {process.returncode}."
-
-
-def why(said: str) -> str | None:
-    """ffmpeg's line that says why, without its "[hevc_nvenc @ 0x…]" in front."""
-    for line in said.splitlines():
-        text = line.split("] ", 1)[1] if line.startswith("[") and "] " in line else line
-        text = text.strip()
-        if text and not any(text.startswith(each) for each in _PLUMBING):
-            return text.rstrip(".") + "."
-    return None
+    said = first_words(err.decode("utf-8", "replace").splitlines())
+    return said or f"It stopped with code {process.returncode}."
 
 
 def _fps(programs: Programs, command: Sequence[str]) -> float | None:

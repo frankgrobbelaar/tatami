@@ -73,7 +73,7 @@ def remembered(
             "INSERT INTO videos (path, size, modified, probe, read_at) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT (path) DO UPDATE SET size = excluded.size, "
             "modified = excluded.modified, probe = excluded.probe, read_at = excluded.read_at, "
-            "interlaced = NULL",
+            "interlaced = NULL, refused = NULL, refused_by = NULL",
             (str(path), stat.st_size, stat.st_mtime_ns, json.dumps(found), now.isoformat()),
         )
     (video_id,) = conn.execute("SELECT id FROM videos WHERE path = ?", (str(path),)).fetchone()

@@ -1,8 +1,9 @@
 """Videos Tatami leaves as they are, each with its reason: interlaced (idet tells when the file
-doesn't), a container that can't hold HEVC or AV1, two pictures, Tatami's own copy, a video
-already small, and one whose copy would save less than the least saving. (Dolby Vision, HDR10+
-and data tracks a container refuses can't be made with Tatami's ffmpeg: tests/core/test_decide.py
-covers them from ffprobe's reports.)"""
+doesn't), a container that can't hold HEVC or AV1, two pictures, a cover an MKV copy would lose,
+a file that isn't the kind its name says, Tatami's own copy, a video already small, and one whose
+copy would save less than the least saving. (Dolby Vision, HDR10+ and data tracks a container
+refuses can't be made with Tatami's ffmpeg: tests/core/test_decide.py covers them from ffprobe's
+reports.)"""
 
 import sqlite3
 import subprocess
@@ -27,6 +28,8 @@ pytestmark = pytest.mark.slow
         ("woven_quietly", "interlaced"),
         ("program_stream", "container"),
         ("two_views", "pictures"),
+        ("covered", "cover"),
+        ("misnamed", "kind"),
     ],
 )
 def test_videos_tatami_cant_shrink_whole_are_left_alone(

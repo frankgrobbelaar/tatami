@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from tatami.core.checks import decoded, differences, kept_look
+from tatami.core.checks import decoded, differences, kept_look, turned_on, unkept
 from tatami.core.keeping import keeping
 from tatami.core.media import Media
 from tests.core.reports import (
@@ -180,6 +180,81 @@ def test_chapters_and_length_must_be_kept():
     longer = differences(_original(), _copy(duration="1200.5"), "hevc")
     assert longer == ["The copy lasts 1200.500 s, not 1200.000 s."]
     assert differences(_original(), _copy(duration="1200.05"), "hevc") == []
+
+
+def chapters(*spans: tuple[float, float, str]) -> list[dict[str, Any]]:
+    return [
+        {"start_time": f"{start:.6f}", "end_time": f"{end:.6f}", "tags": {"title": title}}
+        for start, end, title in spans
+    ]
+
+
+def test_an_mp4s_chapters_are_their_starts_and_titles():
+    """An MP4 says where each chapter starts, not where it ends: ffprobe gives the next one's
+    start, or the file's end. Two that start together, or one past the end, read back with other
+    ends from the same starts, and nothing of them is lost."""
+    listed = chapters((0, 2, "One"), (2, 6, "Two"), (2, 6, "Three"))
+    original = media("mp4", video(), audio(1), chapters=listed)
+
+    def copy(*spans: tuple[float, float, str]) -> Media:
+        tags = {"encoder": "Tatami 1.0.0"}
+        return media("mp4", video(**NEW), audio(1), chapters=chapters(*spans), tags=tags)
+
+    assert differences(original, copy((0, 2, "One"), (2, 2, "Two"), (2, 6, "Three")), "hevc") == []
+    moved = differences(original, copy((0, 2, "One"), (3, 3, "Two"), (3, 6, "Three")), "hevc")
+    assert moved == ["Chapter 2 isn't the same in the copy."]
+    retitled = differences(original, copy((0, 2, "One"), (2, 2, "Two"), (2, 6, "3")), "hevc")
+    assert retitled == ["Chapter 3 isn't the same in the copy."]
+
+
+def test_an_mkvs_chapters_are_their_ends_too():
+    shorter = chapters((0, 599, "One"))
+
+    problems = differences(_original(), _copy(chapters=shorter), "hevc")
+
+    assert problems == ["Chapter 1 isn't the same in the copy."]
+
+
+def test_a_trial_is_asked_only_for_what_isnt_the_picture():
+    """The picture in a trial copy is a made-up one, and lasts a moment."""
+    stand_in = {"codec_name": "hevc", "width": 256, "height": 144, "color_primaries": "unknown"}
+
+    trial = _copy(picture=stand_in, duration="0.5")
+
+    assert differences(_original(), trial, "hevc") != []
+    assert unkept(_original(), trial) == []
+
+
+def test_a_trial_says_what_its_container_didnt_keep():
+    original = media("mp4", video(), audio(1), subtitle(2, "mov_text"))
+    shown = subtitle(2, "mov_text", disposition={"default": 1})
+    tags = {"encoder": "Tatami 1.0.0"}
+
+    trial = media("mp4", video(), audio(1), shown, tags=tags)
+    another = media("mp4", video(), audio(1), tags=tags, format_name="matroska,webm")
+    second = media("mp4", video(), video(1), subtitle(2, "mov_text"), tags=tags)
+
+    assert unkept(original, trial) == [
+        "Track 3's marks differ in the copy (lost: none; added: default)."
+    ]
+    assert unkept(original, another)[0].startswith("The copy is a matroska,webm file")
+    assert unkept(original, second)[0] == "The copy has 2 pictures, not one."
+
+
+def test_a_track_an_mp4_copy_turns_on_is_known_for_what_it_is():
+    off, on = subtitle(2, "mov_text"), subtitle(2, "mov_text", disposition={"default": 1})
+    english = subtitle(2, "mov_text", tags={"language": "eng"})
+    mp4, trial = media("mp4", video(), audio(1), off), media("mp4", video(), audio(1), on)
+    mkv = media("mkv", video(), audio(1), subtitle(2))
+
+    def found(original: Media, copy: Media) -> str | None:
+        return turned_on(original, copy, keeping(original, None, {}))
+
+    assert found(mp4, trial) == "subtitle"
+    assert found(mp4, mp4) is None
+    assert found(mp4, media("mp4", video(), audio(1))) is None  # it isn't there at all
+    assert found(mp4, media("mp4", video(), audio(1), english)) is None
+    assert found(mkv, media("mkv", video(), audio(1), on)) is None  # an MKV keeps marks as they are
 
 
 def test_the_copy_carries_tatamis_tag_where_its_container_can():

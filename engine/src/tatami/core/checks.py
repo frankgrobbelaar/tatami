@@ -3,6 +3,9 @@ original held it, with the picture in the new format (or, with "Only these langu
 kept, the languages Whisper named and the default moved). Pure: tatami/verify.py reads both files
 with ffprobe, decodes the copy whole and scores it with VMAF on fresh windows, and asks these.
 
+`unkept` asks the same of a trial copy, before any of the work (tatami/trial.py): of all but the
+picture, which is a made-up one there.
+
 Each check answers with a problem in plain words, or None.
 """
 
@@ -11,8 +14,8 @@ from fractions import Fraction
 from tatami.core.decide import FLAC_CONTAINERS
 from tatami.core.languages import canonical
 from tatami.core.layers import layers_of
-from tatami.core.media import Media, Stream, Video
-from tatami.core.pieces import UNTAGGED, Keeping, carried_tracks
+from tatami.core.media import Kind, Media, Stream, Video
+from tatami.core.pieces import MP4_FAMILY, UNTAGGED, Keeping, carried_tracks
 
 DURATION_FRAMES = 2  # the copy may differ in length by this many frames…
 DURATION_SECONDS = Fraction(1, 10)  # …or this, whichever is more
@@ -29,28 +32,70 @@ def differences(
 ) -> list[str]:
     """What the copy doesn't keep of the original, or is wrong in: an empty list when nothing.
     `keeping` says which tracks it carries when not every one as it is."""
-    problems: list[str] = []
-    if copy.format_name != original.format_name:
-        problems.append(
-            f"The copy is a {copy.format_name} file, not {original.format_name} like the original."
-        )
-    problems += _picture(original, copy, new_codec)
-    problems += _layers(original, copy)
-    problems += _tracks(original, copy, keeping)
-    problems += _chapters(original, copy)
-    problems += _duration(original, copy, keeping)
-    if copy.tatami is None and original.container not in UNTAGGED:
-        problems.append("The copy doesn't carry Tatami's tag.")
-    return problems
+    return [
+        *_kind(original, copy),
+        *_one_picture(copy),
+        *_picture(original, copy, new_codec),
+        *_layers(original, copy),
+        *_tracks(original, copy, keeping),
+        *_chapters(original, copy),
+        *_duration(original, copy, keeping),
+        *_tag(original, copy),
+    ]
+
+
+def unkept(original: Media, trial: Media, keeping: Keeping | None = None) -> list[str]:
+    """What a trial copy doesn't keep of the original, or is wrong in, its picture and its
+    length aside: they're a made-up picture's."""
+    return [
+        *_kind(original, trial),
+        *_one_picture(trial),
+        *_tracks(original, trial, keeping),
+        *_chapters(original, trial),
+        *_tag(original, trial),
+    ]
+
+
+def turned_on(original: Media, copy: Media, keeping: Keeping) -> Kind | None:
+    """The kind of the first track that's on in an MP4 copy and off in the original (nothing
+    plays it unless it's chosen), or None. ffmpeg turns on the first track of a kind when the
+    original has every one of them off."""
+    tracks = carried_tracks(copy)
+    if original.container not in MP4_FAMILY or len(tracks) != len(keeping.tracks):
+        return None
+    return next(
+        (
+            was.kind
+            for was, now in zip(keeping.tracks, tracks, strict=True)
+            if now.dispositions - keeping.marks_of(was) == frozenset({"default"})
+        ),
+        None,
+    )
+
+
+def _kind(original: Media, copy: Media) -> list[str]:
+    if copy.format_name == original.format_name:
+        return []
+    return [f"The copy is a {copy.format_name} file, not {original.format_name} like the original."]
+
+
+def _tag(original: Media, copy: Media) -> list[str]:
+    if copy.tatami is not None or original.container in UNTAGGED:
+        return []
+    return ["The copy doesn't carry Tatami's tag."]
+
+
+def _one_picture(copy: Media) -> list[str]:
+    if copy.video is None:
+        return ["The copy has no picture."]
+    return [f"The copy has {copy.pictures} pictures, not one."] if copy.pictures != 1 else []
 
 
 def _picture(original: Media, copy: Media, new_codec: str) -> list[str]:
     old, new = original.video, copy.video
     if old is None or new is None:
-        return ["The copy has no picture."] if new is None else []
+        return []
     problems: list[str] = []
-    if copy.pictures != 1:
-        problems.append(f"The copy has {copy.pictures} pictures, not one.")
     if new.codec != new_codec:
         problems.append(f"The copy's picture is {new.codec}, not {new_codec}.")
     if new.bit_depth != 10:
@@ -165,13 +210,16 @@ def _labels(place: str, before: Stream, after: Stream, keeping: Keeping | None) 
 
 
 def _chapters(original: Media, copy: Media) -> list[str]:
+    """Every chapter, where it was. An MP4 doesn't say where one ends (ffprobe gives the next
+    one's start, or the file's end), so there only their starts and titles count."""
     old, new = original.chapters, copy.chapters
     if len(old) != len(new):
         return [f"The copy has {len(new)} chapters, not {len(old)}."]
+    ends = original.container not in MP4_FAMILY
     for number, (before, after) in enumerate(zip(old, new, strict=True), start=1):
         if (
             abs(after.start - before.start) > CHAPTER_SLACK
-            or abs(after.end - before.end) > CHAPTER_SLACK
+            or (ends and abs(after.end - before.end) > CHAPTER_SLACK)
             or after.title != before.title
         ):
             return [f"Chapter {number} isn't the same in the copy."]

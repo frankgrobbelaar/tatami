@@ -1,11 +1,11 @@
 """Whether a video is worth shrinking, and when it isn't, why, in plain words. Every reason is kept
 with the video and shown beside it, so the owner never wonders why one was left as it is. Pure.
 
-Some reasons are known from what the file holds (`left_alone`), some only once its quality has
-been measured (`not_worth`), and some once the copy is made and checked (shrink.py); a video in
-use or on a drive that isn't connected is tried again later, so those aren't final. One that
-took all of the work to find is kept (`Tried`), and stands till something it came from changes
-(`stands`), so the same copy isn't made twice.
+Some reasons are known from what the file holds (`left_alone`), some from a trial of its copy
+(tatami/trial.py), some only once its quality has been measured (`not_worth`), and some once the
+copy is made and checked (shrink.py); a video in use or on a drive that isn't connected is tried
+again later, so those aren't final. One that took all of the work to find is kept (`Tried`), and
+stands till something it came from changes (`stands`), so the same copy isn't made twice.
 """
 
 from dataclasses import dataclass
@@ -16,7 +16,7 @@ from typing import Literal
 from tatami.core import choices
 from tatami.core.choices import FORMAT_NAMES, Format
 from tatami.core.layers import NO_RECORD, PROFILES
-from tatami.core.media import Media, Video
+from tatami.core.media import Kind, Media, Video
 from tatami.core.sizes import video_bit_rate
 from tatami.core.speeds import FAST_RATE
 
@@ -24,7 +24,9 @@ type Why = Literal[
     "no_picture",
     "shrunk",
     "container",
+    "kind",
     "pictures",
+    "cover",
     "dolby_vision",
     "hdr10plus",
     "interlaced",
@@ -33,6 +35,7 @@ type Why = Literal[
     "hdr10",
     "small",
     "chapters",
+    "trial",
     "best_fails",
     "saving",
     "look",
@@ -52,7 +55,7 @@ CONTAINERS: dict[str, frozenset[Format]] = {
     "mkv": frozenset({"hevc", "av1"}),
     "mp4": frozenset({"hevc", "av1"}),
     "m4v": frozenset({"hevc", "av1"}),
-    "mov": frozenset({"hevc", "av1"}),
+    "mov": frozenset({"hevc"}),  # ffmpeg writes AV1 into an MP4, never into a MOV
     # ffmpeg writes AV1 into a transport stream but can't read it back (it comes back as
     # bin_data), so these take HEVC only.
     "ts": frozenset({"hevc"}),
@@ -60,6 +63,22 @@ CONTAINERS: dict[str, frozenset[Format]] = {
     "mts": frozenset({"hevc"}),
     "webm": frozenset({"av1"}),
 }
+_MATROSKA, _MP4, _TRANSPORT = "matroska,webm", "mov,mp4,m4a,3gp,3g2,mj2", "mpegts"
+# The kind of file each extension says, as ffprobe names it (its format_name): a copy is written
+# as that kind, whatever the original is inside.
+READ_AS: dict[str, str] = {
+    **dict.fromkeys(("mkv", "webm"), _MATROSKA),
+    **dict.fromkeys(("mp4", "m4v", "mov"), _MP4),
+    **dict.fromkeys(("ts", "m2ts", "mts"), _TRANSPORT),
+}
+# What each kind is called, and an extension that says it.
+_KINDS = {
+    _MATROSKA: ("an MKV", "mkv"),
+    _MP4: ("an MP4", "mp4"),
+    _TRANSPORT: ("a transport stream", "ts"),
+}
+# Containers whose covers ffmpeg reads as pictures but can't write back as covers.
+_COVERS_LOST = frozenset({"mkv", "webm"})
 # Containers that hold FLAC: integer PCM becomes FLAC only in these.
 FLAC_CONTAINERS = frozenset({"mkv", "mp4", "m4v"})
 _CODEC_FORMAT: dict[str, Format] = {"hevc": "hevc", "av1": "av1"}
@@ -108,11 +127,19 @@ def left_alone(
     held = CONTAINERS.get(media.container)
     if held is None or format_ not in held:
         return LeftAlone("container", _container_words(media.container, format_, held))
+    if media.format_name != READ_AS[media.container]:
+        return LeftAlone("kind", _kind_words(media.container, media.format_name))
     if media.pictures > 1:
         return LeftAlone(
             "pictures",
             f"It has {media.pictures} pictures (angles or views), and Tatami shrinks videos "
             "with one.",
+        )
+    if media.covers and media.container in _COVERS_LOST:
+        return LeftAlone(
+            "cover",
+            f"It has a cover picture inside, which a .{media.container} copy couldn't keep as a "
+            "cover.",
         )
     if (layer := _layer_kept(media, format_)) is not None:
         return layer
@@ -204,6 +231,28 @@ def fetching(tool: str) -> LeftAlone:
         "moment.",
         final=False,
     )
+
+
+def unheld(container: str, said: str) -> LeftAlone:
+    """A video whose own container wouldn't take back what it holds, as a trial of its copy
+    found (tatami/trial.py), with ffmpeg's words."""
+    return LeftAlone(
+        "trial", f"A .{container} copy couldn't hold all that it does: ffmpeg said “{said}”"
+    )
+
+
+def unkept(container: str, problem: str) -> LeftAlone:
+    """A video whose trial copy didn't keep all it holds, with what the check said first."""
+    return LeftAlone("trial", f"A .{container} copy couldn't keep all it holds: {problem}")
+
+
+def turned_on(container: str, kind: Kind) -> LeftAlone:
+    """A video with a track that's off unless it's chosen, which its trial copy had on."""
+    off = {
+        "audio": "sound, which is off unless it's chosen",
+        "subtitle": "subtitles, which are off unless they're chosen",
+    }.get(kind, "picture, which is off unless it's chosen")
+    return LeftAlone("trial", f"A .{container} copy would turn on its {off}.")
 
 
 def already_small(media: Media) -> LeftAlone | None:
@@ -333,6 +382,20 @@ def _container_words(container: str, format_: Format, held: frozenset[Format] | 
         )
     others = " or ".join(FORMAT_NAMES[each] for each in sorted(held))
     return f"A {name} holds {others} only: choose that format for it."
+
+
+def _kind_words(container: str, format_name: str) -> str:
+    """A file that isn't the kind its extension says, and what to do about it."""
+    if format_name not in _KINDS:
+        return (
+            f"It isn't the .{container} its name says (inside it's {format_name}), so its copy "
+            "would be another kind of file."
+        )
+    kind, extension = _KINDS[format_name]
+    return (
+        f"It's {kind} inside, though it's named .{container}: rename it to .{extension} for "
+        "Tatami to shrink it."
+    )
 
 
 def _finer_colour(video: Video) -> str | None:

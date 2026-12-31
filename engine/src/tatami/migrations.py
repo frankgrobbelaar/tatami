@@ -191,4 +191,10 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     ALTER TABLE jobs ADD COLUMN ends_after INTEGER;  -- the job_files id it ends after
     ALTER TABLE jobs ADD COLUMN now_since TEXT;      -- it was for tonight till then
     """,
+    # 8. What a trial of a video's copy found its own container wouldn't give back, before any of
+    # the work (tatami/trial.py): kept with the video, so the tree says so and no job takes it.
+    """
+    ALTER TABLE videos ADD COLUMN refused TEXT;     -- why, in plain words
+    ALTER TABLE videos ADD COLUMN refused_by TEXT;  -- the Tatami that tried: "0.6.0"
+    """,
 )

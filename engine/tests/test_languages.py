@@ -65,10 +65,11 @@ def test_a_videos_facts_hold_its_sound_and_subtitles_with_their_sizes():
         Track(3, "subtitle", "eng", 200 * 100 // 8),
     )
     assert facts_from_json(facts_to_json(found)) == found
-    assert found.left_out_bytes(["eng"], {}) == 11_520_000  # the French, as FLAC
-    assert found.left_out_bytes(["fra"], {}) == 2500  # the English subtitles
-    assert found.left_out_bytes(["fra"], {2: "deu"}) == 2500 + 2_400_000
-    assert found.left_out_bytes(None, {}) == 0
+    french, unsaid, english = found.tracks
+    assert found.left_out(["eng"], {}) == (french,)
+    assert found.left_out(["fra"], {}) == (english,)
+    assert found.left_out(["fra"], {2: "deu"}) == (unsaid, english)
+    assert found.left_out(None, {}) == ()
 
 
 def test_facts_kept_before_they_held_tracks_read_as_none():

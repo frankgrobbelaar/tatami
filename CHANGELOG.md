@@ -15,8 +15,23 @@ Tatami shows these notes when it offers the update.
   tells you when it has ended. Done lists such a job as "ended early".
 - **Start now**, on a job waiting for its night: it starts there and then and runs straight
   through, rather than wait for the night.
+- **Each copy is tried before the work.** Tatami puts half a second of a made-up picture together
+  with everything else the video holds, and reads it back. A video whose copy couldn't keep it
+  all is left alone within a second, with why, where it took the whole shrink to find out: an MP4
+  whose subtitles are off unless they're chosen, say, which a copy would turn on.
+- Shrink says as soon as a video is read, and unticks it, when it has a cover picture inside an
+  MKV, which a copy couldn't keep as one, and when it isn't the kind of file its name says (an MP4
+  named .mkv), with what to rename it to.
 
 ### Fixed
+- An MP4 with Dolby TrueHD sound failed once all of its shrinking was done. It's shrunk, its
+  sound as it was.
+- An MP4 with chapters that start together, or one past its end, was left alone once all of its
+  shrinking was done, over where each chapter ends, which an MP4 doesn't say. It's shrunk, its
+  chapters as they were.
+- "Smallest" (AV1) for a .mov failed once all of its shrinking was done, as ffmpeg writes no AV1
+  into one. Shrink says a .mov holds HEVC only.
+- A video that failed often said only that nothing was written. It says what went wrong.
 - A job cancelled or paused in the moment Tatami was looking through its folders for the next
   video was taken up again, and that video shrunk. It stays cancelled, or paused.
 - A job made for tonight and then run now said its finish had moved because it was "Stopped

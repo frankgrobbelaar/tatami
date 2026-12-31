@@ -75,8 +75,10 @@ More that the siblings learnt, which holds for Tatami's checks:
   two frames 33 ms apart on one tick). So a decode that checks a copy passes every frame on at the
   time the file gives it (`-fps_mode passthrough -enc_time_base:v demux`), and what fails it is
   what ffmpeg says at `-v error` with that in place.
-- **A run that fails says ffmpeg's last line** ("Invalid data found when processing input"), kept
-  with the video, so Jobs can say why in a sentence.
+- **A run that fails says ffmpeg's last line that tells why** ("Invalid data found when processing
+  input"), kept with the video, so Jobs can say why in a sentence. The lines after it often say
+  only that something stopped ("Task finished with error", "Nothing was written into output
+  file"): those are passed over (`ffmpeg.last_words`).
 - **A stand-in in the tests.** `tests/test_ffmpeg.py` runs a small Python program in ffmpeg's
   place: it reports progress as `-progress` does, and fails, hangs or says its priority when a
   test asks. The real ffmpeg runs in `tests/media/` on videos made by code (lavfi's test pictures
@@ -96,6 +98,7 @@ program starts).
 | Its frames | `ffprobe -show_entries packet=pts,duration,flags -of csv`: every frame's time and the keyframes | `tatami/probe.py` |
 | Interlaced or not | `idet` on 3 stretches, when the file doesn't say | `tatami/probe.py` |
 | A data track | a trial mux of it into the same container | `tatami/probe.py` |
+| A trial of the copy | half a second of `testsrc2` made as a piece, then the copy's own command below with `-sseof -1` before the original; again without it when that finds fault | `tatami/trial.py`, `tatami/core/pieces.py` |
 | A probe | its windows (`-noaccurate_seek -ss … -i`, one input each) trimmed, joined and encoded; then `libvmaf` against the original's windows, lined up with `setpts=N/TB` | `tatami/core/search.py` |
 | A piece | `-copyts -noautorotate -ss -t -i … -frames:v N -fps_mode passthrough -enc_time_base:v demux -output_ts_offset 10` into NUT | `tatami/core/pieces.py` |
 | The copy | the concat demuxer over the pieces (`inpoint`, `duration`), every other track copied from the original | `tatami/core/pieces.py` |

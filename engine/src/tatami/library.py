@@ -11,7 +11,8 @@ Between readings it measures a spread of the ticked videos for the plan (tatami/
 never while a job has the card.
 
 A video's state (worth it, small, left alone, shrunk) comes from its facts with the choices as
-they are now (or a job's own), then from its quality search once one has run (`Snapshot`).
+they are now (or a job's own), then from what was tried of it: a trial of its copy that refused it,
+or its quality search, once one has run (`Snapshot`).
 """
 
 import json
@@ -28,7 +29,7 @@ from fractions import Fraction
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
-from tatami import db, hardware, preferences, probe, search, speeds
+from tatami import db, hardware, preferences, probe, search, speeds, trial
 from tatami.config import DataPaths
 from tatami.core import ticks as rules
 from tatami.core.choices import TARGETS, Format, Originals, Quality
@@ -474,6 +475,7 @@ class Snapshot:
         self.named = named_tracks(conn)
         self.in_jobs = in_jobs(conn)
         languages = self.choices.languages
+        refused = trial.standing(conn)
         self.videos: list[Video] = []
         for row in conn.execute(
             "SELECT id, path, folder, size, video_id, facts, problem, seen_at FROM files "
@@ -481,32 +483,28 @@ class Snapshot:
         ):
             facts = facts_from_json(json.loads(row["facts"])) if row["facts"] else None
             found = searches.get(row["video_id"]) if row["video_id"] is not None else None
-            searched: tuple[str, str] | None = None
+            named = self.named.get(row["video_id"], {})
+            gone = facts.left_out(languages, named) if facts is not None else ()
+            # a trial of its copy refused it with every track kept (tatami/trial.py)
+            reason = refused.get(row["video_id"]) if not gone else None
             after = None
             if found is not None:
                 if found["setting"] is None or found["predicted_size"] is None:
-                    reason = best_fails(TARGETS[self.choices.quality])
+                    reason = reason or best_fails(TARGETS[self.choices.quality])
                 else:
-                    after = int(found["predicted_size"])
-                    left_out = 0  # what the copy leaves out, as bytes in it
-                    if facts is not None and languages is not None:
-                        named = self.named.get(row["video_id"], {})
-                        left_out = in_copy(
-                            facts.left_out_bytes(languages, named), _container(row["path"])
-                        )
-                        after = max(after - left_out, 0)
-                    reason = not_worth(row["size"], after, least)
+                    # what the copy leaves out, as bytes in it
+                    left_out = in_copy(sum(track.bytes for track in gone), _container(row["path"]))
+                    after = max(int(found["predicted_size"]) - left_out, 0)
+                    reason = reason or not_worth(row["size"], after, least)
                     if reason is None and (tried := search.tried_of(found)) is not None:
                         # its copy was made, and left it alone (tatami/search.py)
                         reason = stands(tried, size=row["size"], left_out=left_out, least=least)
-                if reason is not None:
-                    searched = (reason.why, reason.words)
             state, why = state_of(
                 facts,
                 format_,
                 keeps_hdr10=self.machine.keeps_hdr10,
                 problem=row["problem"],
-                searched=searched,
+                searched=(reason.why, reason.words) if reason is not None else None,
                 made_here=(key(row["path"]), row["size"]) in made,
             )
             video = Video(
