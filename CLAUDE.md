@@ -543,7 +543,7 @@ Everything decided so far. Don't ask again; change only with the owner.
     isn't a drive); and Shrink saying why a video is left alone, and that a drive isn't connected,
     on a line of their own. Drawn after building in
     [docs/design/controls.html](docs/design/controls.html) and
-    [docs/design/shrink-says.html](docs/design/shrink-says.html).
+    [docs/design/shrink-says.html](docs/design/shrink-says.html). Released 2026-12-31.
 
 **Still open from that review** (each seen in the code or measured, none built yet):
 - Transport streams fail the look check after two full encodes (the windows' seeking in a TS).
