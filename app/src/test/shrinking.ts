@@ -311,6 +311,8 @@ export const NOW: JobNow = {
   createdAt: at(21, 14, 12),
   startedAt: at(21, 23, 0),
   endedAt: null,
+  endedEarly: false,
+  endsAfter: null,
   progress: 0.364,
   guess: false,
   why: null,
@@ -343,6 +345,19 @@ export const PAUSED: JobNow = {
   ...NOW,
   state: "paused",
   nights: NIGHTS,
+};
+
+/** The same job, asked to end after the video it's on: that video's work is all it has left. */
+export const ENDING: JobNow = {
+  ...NOW,
+  endsAfter: "Concert 2018.mkv",
+  workLeft: 7 * 60,
+  finish: at(23, 1, 41),
+  giveOrTake: 60,
+  nights: [
+    NIGHTS[0],
+    { ...NIGHTS[1], note: "ends 01:41", blocks: NIGHTS[1]?.blocks.slice(0, 33) },
+  ] as Night[],
 };
 
 /** A job started on Monday afternoon for tonight: waiting for its night. */
@@ -390,6 +405,8 @@ function summary(change: Partial<JobSummary> & Pick<JobSummary, "id" | "title">)
     createdAt: at(18, 10, 0),
     startedAt: at(18, 10, 1),
     endedAt: at(18, 20, 0),
+    endedEarly: false,
+    endsAfter: null,
     ...change,
   };
 }
@@ -477,6 +494,22 @@ export const FAMILY_JOB = summary({
   createdAt: at(22, 11, 0),
   startedAt: null,
   endedAt: null,
+});
+
+/** Ended after the video it was on, as asked, with most of its videos not started. */
+export const TRIPS_JOB = summary({
+  id: 3,
+  title: "F:\\Trips",
+  state: "cancelled",
+  endedEarly: true,
+  videos: 20,
+  done: 3,
+  bytesBefore: 64 * GB,
+  bytesAfter: 51 * GB,
+  work: 5 * 3600,
+  createdAt: at(17, 20, 0),
+  startedAt: at(17, 20, 1),
+  endedAt: at(17, 20, 52),
 });
 
 /** Cancelled before any of its videos was done. */

@@ -29,9 +29,10 @@ a folder the owner added that's missing whole from a drive that's there keeps it
 (`library.there`: the letter may hold another disk now, or the folder was moved or renamed). The
 tree says "Drive not connected" or "Folder not found", a video still to be read waits for its
 place, and nothing read or ticked is forgotten; a folder added that's really gone is the owner's
-to remove. Shrink reads every source again when asked and the last reading is a minute old. A video a job shrinks in its place, or puts
-back, is read again at once (`library.read_again`): the tree shows it shrunk straight away, then
-its copy's label once read, and an original put back with its own size.
+to remove. Shrink reads every source again when asked and the last reading is a minute old. A
+video a job shrinks in its place, or puts back, is read again at once (`library.read_again`): the
+tree shows it shrunk straight away, then its copy's label once read, and an original put back
+with its own size.
 
 A video moved or renamed is the same video (`probe._moved`): a path nothing was read for, whose
 size and modified time are those of exactly one video that's no longer where it was, takes that
@@ -131,6 +132,13 @@ it and frozen for the bar once the job begins.
   kept (the settings' `last_swap`: the job run, the one it stood in for and the hours it had) while
   the two stand so in line, so Jobs says so and Swap back (`POST /jobs/swap-back`) undoes it, each
   job's hours as they were; any other change to the head of the line forgets it.
+- **Start now** (the owner, 2026-12-31). The job now, made for tonight and waiting for its night,
+  runs straight through from now when asked (the same `run-now`, on the job at the head of the
+  line; Jobs' "Start now" beside "Waiting for the night"), resumed if it was paused. No job is
+  put aside for it, so there's nothing to swap back. When a job for tonight became one for now is
+  kept (`jobs.now_since`, by Start now and Run now alike; Swap back forgets it): the hours before
+  it count as a night job's in why the finish moved, which had read "Stopped for 18 h" for a job
+  that had only waited for its nights.
 - **Nights.** A job for tonight starts only in Settings › Shrinking's hours (23:00 till 07:00
   unless chosen) and waits for "the night (23:00)" by day. At the night's end the piece being made
   finishes, measuring or checking stops at once, and the work carries on the next night. With
@@ -140,21 +148,46 @@ it and frozen for the bar once the job begins.
   video goes back in line, not counted as a try. Cancelling stops it the same way, clears its
   pieces, and ends the job; the videos done stay done. A video being put in place finishes first:
   nothing is left half moved.
+- **Ending after a video** (the owner, 2026-12-31: "I want to add the ability to end a job after
+  the current file"). `Jobs.end_after` (`POST /jobs/{id}/end-after` with the video's id, from the
+  job now's menu while a video is being worked on) keeps the video the job ends after
+  (`jobs.ends_after`). That video is finished as any other, checked and put in place; no other of
+  the job's videos starts (`_choose` takes that one or none); and once it's over (done, left
+  alone or failed) the job ends, the rest as they were for Run again. A job that ends so on its
+  last video is simply done; else it's kept as cancelled with what it ended after, which Jobs
+  words as "ended early", and the owner is told ("Shrinking ended early", "5 of 20 videos shrunk ·
+  12 GB back"): it may be an hour since they asked. Till then `POST /jobs/{id}/keep-going` takes
+  the ask back. The ask names the video the screen showed: when that one is over already, the
+  job ends there and then, and a video the worker took up meanwhile goes back in line; when it
+  went back in line itself (a pause, the night's end, a job run in its place), it's finished
+  once the job carries on, and no other is (in Next, such a job says it "ends after one more
+  video"). While a job is ending, its work left, its finish and its nights are that video's
+  alone, the jobs behind it follow, and videos of it not yet read hold nothing up.
+- **Asks and the worker.** What's asked of a job (pause, cancel, end after a video, a job run in
+  its place) is written to the records first and the video being worked on looked at after; the
+  worker says which video it's on (`Jobs._live`) before it takes it in the records, and takes it
+  only while the job is still the one to work on (`Jobs._take`: at the head of the line, not
+  paused or over, not ending after another video). So an ask that lands as the worker moves on
+  is seen by one of the two. Before, a job cancelled or paused while the worker looked through
+  its folders for the next video was taken up again and that video shrunk. While a video is
+  worked on, whether it should rest (the night over, another job ahead) and whether its job was
+  cancelled (its pieces cleared) are asked of the records too, as they are at that moment: Start
+  now, or the night's hours changed in Settings, hold for the video being worked on.
 - **Recovery.** As the engine starts, `swap.recover` settles a swap a stop cut short, then a
   video caught mid-step is done (its swap finished), back in line, or failed once a crash cut it
   short twice.
 - **Drives gone, files held open, room.** A video whose drive isn't connected waits ("F: to be
   connected") while the others go, and so does one whose folder, as the owner added it, is
   missing from its drive ("F:\Phone to be there"); one that isn't there though its place is, is
-  left alone ("It isn't there any more: it was moved, renamed or deleted."). One open in another program is tried again after the others,
-  then every 30 s for 10 minutes, then left alone with the reason. A drive without room for the
-  copy makes the video wait ("room on D:") and the owner is told once; the job carries on by
-  itself when there's room, looked at every 30 s.
+  left alone ("It isn't there any more: it was moved, renamed or deleted."). One open in another
+  program is tried again after the others, then every 30 s for 10 minutes, then left alone with
+  the reason. A drive without room for the copy makes the video wait ("room on D:") and the owner
+  is told once; the job carries on by itself when there's room, looked at every 30 s.
 - **The end.** The owner is told what it came to ("312 videos shrunk · 1.5 TB back"), unless
-  notifications are off. A job over (done or cancelled) comes to what its videos came to: a video
-  it didn't shrink counts as it was, so a job cancelled before any was done saved nothing, whatever
-  its plan said. Run again makes a new job from the same ticks and choices, of the videos
-  not yet shrunk: a folder ticked whole takes in what's been added.
+  notifications are off. A job over (done, cancelled or ended early) comes to what its videos
+  came to: a video it didn't shrink counts as it was, so a job cancelled before any was done
+  saved nothing, whatever its plan said. Run again makes a new job from the same ticks and
+  choices, of the videos not yet shrunk: a folder ticked whole takes in what's been added.
 
 ## The bar, the time left and the finish
 
@@ -193,13 +226,14 @@ correction would make the job's time left come out short.
 `core/moved.py`, pure, says why the finish moved and how last night went:
 
 - **The finish moved** (`why`): the biggest of what moved it since the job began, in seconds of
-  the hours it may work in (straight through, or the night's): paused by the owner (`jobs`'
+  the hours it may work in (straight through, or the night's; for a job made for tonight and
+  told to run now, the night's till then: `job_seconds`' `since`): paused by the owner (`jobs`'
   `paused_for`, counted as it resumes); stopped otherwise, the time it could have worked but
   didn't, less the pauses ("Waited 35 min for room on D:" when it last waited for something but
   the night, `waited_on`, else "Stopped for 35 min"); its videos taking longer or shorter than
   measured (finished steps' time over their estimates, and the rest moved by the correction); the
-  work videos left alone won't need; and the work of videos that joined it since it began. It's said only when that's at least 10 minutes, or 5% of
-  the job's work, whichever is more.
+  work videos left alone won't need; and the work of videos that joined it since it began. It's
+  said only when that's at least 10 minutes, or 5% of the job's work, whichever is more.
 - **Last night** (`lastNight`, a job for tonight): the videos finished in the night that ended
   last (one whose last piece ran past the night's end counts in it), what their finished steps were
   estimated at times the correction from what was finished before that night began, and what they

@@ -8,6 +8,22 @@ Tatami shows these notes when it offers the update.
 
 ## Unreleased
 
+### Added
+- **End after this video.** The job now's menu ends the job once the video it's working on is
+  done: that video is finished, checked and put in place, no other starts, and the rest stay as
+  they are for Run again. Jobs says it's ending and when, with Keep going to take it back, and
+  tells you when it has ended. Done lists such a job as "ended early".
+- **Start now**, on a job waiting for its night: it starts there and then and runs straight
+  through, rather than wait for the night.
+
+### Fixed
+- A job cancelled or paused in the moment Tatami was looking through its folders for the next
+  video was taken up again, and that video shrunk. It stays cancelled, or paused.
+- A job made for tonight and then run now said its finish had moved because it was "Stopped
+  for" all the daytime hours it had only been waiting for its nights.
+- The night's hours changed in Settings while a video was being worked on counted only from the
+  next video, though Jobs already showed them. They count at once.
+
 ## 0.5.3 - 2026-12-31
 
 ### Fixed

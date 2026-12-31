@@ -30,6 +30,23 @@ def test_a_database_from_a_newer_tatami_is_left_alone(tmp_path: Path):
         assert db.schema_version(conn) == len(MIGRATIONS) + 1
 
 
+def test_jobs_made_before_they_could_end_early_are_as_they_were(tmp_path: Path):
+    with closing(db.connect(tmp_path / "tatami.db")) as conn:
+        for number, sql in enumerate(MIGRATIONS[:6], start=1):  # as 0.5.3 left them
+            conn.executescript(f"BEGIN;\n{sql}\nPRAGMA user_version = {number};\nCOMMIT;")
+        with conn:
+            conn.execute(
+                "INSERT INTO jobs (title, starts, choices, ticks, state, position, created_at) "
+                "VALUES ('D:\\Videos', 'tonight', '{}', '[]', 'waiting', 1, 'x')"
+            )
+
+        assert db.migrate(conn) == len(MIGRATIONS)
+
+        job = conn.execute("SELECT * FROM jobs").fetchone()
+        assert (job["title"], job["starts"], job["state"]) == ("D:\\Videos", "tonight", "waiting")
+        assert (job["ends_after"], job["now_since"]) == (None, None)
+
+
 def test_a_failing_migration_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     broken = "CREATE TABLE half_done (id INTEGER); THIS IS NOT SQL;"
     monkeypatch.setattr(db, "MIGRATIONS", (*MIGRATIONS, broken))

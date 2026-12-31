@@ -241,6 +241,25 @@ Everything decided so far. Don't ask again; change only with the owner.
   running, which stops at once (one piece lost at most, as a pause loses it) and waits first in
   Next, carrying on where it stopped; a job for tonight runs now when asked to. Jobs says what Run
   now did, with Swap back, while the line stands so.
+- The job now's controls (the owner, 2026-12-31: "Also I want to add the ability to end a job
+  after the current file", and "Do the 3" to what the night's review left as theirs to ask for,
+  a Start now on the job at the head of the line among them; decided for the owner, as below;
+  built in 0.6.0, drawn after building in [docs/design/controls.html](docs/design/controls.html)):
+  - **End after this video**, in the job now's menu while a video is being worked on. That video
+    is finished, checked and put in place; no other starts; and the job ends there, the rest as
+    they were for Run again. Jobs says "Ending after Concert 2018.mkv" with Keep going to take it
+    back, and "Ends today about 01:40" where it said "Done"; the owner is told when it has ended
+    ("Shrinking ended early", "5 of 20 videos shrunk · 12 GB back"), and Done says "ended early ·
+    5 of 20 done". A job that ends so on its last video is simply done. It's in the menu, beside
+    Cancel…, so Pause stays the one button; it isn't offered while nothing is being worked on
+    (paused, waiting for its night), where Cancel… does the same.
+  - The ask is for the video the screen showed. If that one is over by the time the engine
+    hears, the job ends there and then (a video taken up meanwhile goes back in line); if it
+    went back in line itself (a pause, the night's end, a job run in its place), it's finished
+    once the job carries on, and no other is.
+  - **Start now**, beside "Waiting for the night (23:00)": the job starts there and then and
+    runs straight through, as Run now makes a job for tonight further down the line. There's no
+    way back to nights only (nothing was put aside to swap back): Pause holds it.
 - How videos are picked up (the owner, 2026-12-30: "We need to improve how files are picked up in
   this app. For example I added new files to a folder, and a job was in queue, but sees the videos
   if we view the videos list but the esitmations are all wrong"; then, away for the night: "i want
@@ -497,11 +516,7 @@ Everything decided so far. Don't ask again; change only with the owner.
 - The check doesn't notice hidden MKV chapters or IETF language tags lost in a copy.
 - After a restore from backup, originals quarantined since the backup are never cleared out (the
   restored records don't know of them).
-- The nights' rows after the PC's clock changes its offset (a time zone, daylight saving); Run
-  now on a job for tonight says "Stopped for 39 h".
-- A job at the head of the line that waits for its night can't be started early: Run now is only
-  on the jobs in Next (the engine's `run_now` returns at once for the head job). It needs a
-  control on the job now, which is the owner's to ask for.
+- The nights' rows after the PC's clock changes its offset (a time zone, daylight saving).
 - A drive whose letter changed: its videos are known again under the new letter (what was read
   and measured comes along) once the owner adds its folders there, but the folders added, the
   ticks, the jobs in line and the journal still name the old letter: they wait for it, and so

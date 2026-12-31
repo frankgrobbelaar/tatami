@@ -1201,6 +1201,112 @@
         }
       }
     },
+    "/jobs/{job_id}/end-after": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "End After",
+        "description": "The job ends once this video of its is done (the one it's working on), starting no\nother; at once when that video is over already.",
+        "operationId": "end_after_jobs__job_id__end_after_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndingAfter"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/keep-going": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Keep Going",
+        "description": "Takes back the ask to end after its video: the job carries on with the rest.",
+        "operationId": "keep_going_jobs__job_id__keep_going_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs/{job_id}/move": {
       "post": {
         "tags": [
@@ -1264,7 +1370,7 @@
           "jobs"
         ],
         "summary": "Run Now",
-        "description": "The job put in place of the job now, which waits next in line.",
+        "description": "The job put in place of the job now, which waits next in line; or the job now itself,\nwaiting for its night, started now.",
         "operationId": "run_now_jobs__job_id__run_now_post",
         "security": [
           {
@@ -2176,6 +2282,20 @@
         ],
         "title": "EncoderUsed"
       },
+      "EndingAfter": {
+        "properties": {
+          "file": {
+            "type": "integer",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "EndingAfter",
+        "description": "The video a job is to end after: the one it's working on, as Jobs shows it."
+      },
       "ExportRequest": {
         "properties": {
           "folder": {
@@ -2832,6 +2952,21 @@
             ],
             "title": "Endedat"
           },
+          "endedEarly": {
+            "type": "boolean",
+            "title": "Endedearly"
+          },
+          "endsAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endsafter"
+          },
           "files": {
             "items": {
               "$ref": "#/components/schemas/FileRow"
@@ -2863,6 +2998,8 @@
           "createdAt",
           "startedAt",
           "endedAt",
+          "endedEarly",
+          "endsAfter",
           "files"
         ],
         "title": "JobFiles"
@@ -3001,6 +3138,21 @@
             ],
             "title": "Endedat"
           },
+          "endedEarly": {
+            "type": "boolean",
+            "title": "Endedearly"
+          },
+          "endsAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endsafter"
+          },
           "progress": {
             "type": "number",
             "title": "Progress"
@@ -3082,6 +3234,8 @@
           "createdAt",
           "startedAt",
           "endedAt",
+          "endedEarly",
+          "endsAfter",
           "progress",
           "guess",
           "why",
@@ -3235,6 +3389,21 @@
               }
             ],
             "title": "Endedat"
+          },
+          "endedEarly": {
+            "type": "boolean",
+            "title": "Endedearly"
+          },
+          "endsAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endsafter"
           }
         },
         "type": "object",
@@ -3259,7 +3428,9 @@
           "giveOrTake",
           "createdAt",
           "startedAt",
-          "endedAt"
+          "endedAt",
+          "endedEarly",
+          "endsAfter"
         ],
         "title": "JobSummary"
       },

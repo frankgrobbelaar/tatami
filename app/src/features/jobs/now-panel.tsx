@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Play, Video } from "lucide-react";
+import { ArrowLeftRight, ListEnd, Play, Video } from "lucide-react";
 import { Arrow } from "@/components/arrow";
 import { Panel } from "@/components/panel";
 import { Problem } from "@/components/problem";
@@ -40,8 +40,10 @@ export function fileProgress(file: FileNow): number {
 /**
  * The job running now (or paused, or waiting for its night): when it'll be done, how sure that
  * is and why it moved, how far it has got by work, and the video it's on, step by step. Pause and
- * Resume are always there; Cancel… asks first. Just after Run now put it in place of another job,
- * it says so, with Swap back.
+ * Resume are always there; Cancel… asks first. While a video is being worked on, its menu ends
+ * the job after that video: it then says so, and when, with Keep going. Waiting for its night,
+ * it starts now when asked. Just after Run now put it in place of another job, it says so, with
+ * Swap back.
  */
 export function NowPanel(props: {
   job: JobNow;
@@ -55,6 +57,8 @@ export function NowPanel(props: {
 }) {
   const { job } = props;
   const act = useJobAction();
+  const ending = useJobAction(); // End after this video, and Keep going
+  const starting = useJobAction(); // Start now
   const hours = useNightHours();
   const now = new Date();
   const paused = job.state === "paused";
@@ -62,6 +66,8 @@ export function NowPanel(props: {
   const percent = Math.floor(job.progress * 100);
   const finish = job.finish ? finishParts(job.finish, job.giveOrTake, now) : null;
   const label = paused ? "Paused" : job.startedAt || job.when === "now" ? "Now" : "Tonight";
+  const file = job.file;
+  const startNow = () => starting.mutate({ path: `/jobs/${job.id}/run-now` });
   return (
     <Panel
       aria-labelledby="now-heading"
@@ -105,6 +111,15 @@ export function NowPanel(props: {
           <RowMenu label="More for this job">
             <MenuItem onSelect={props.onVideos}>See its videos</MenuItem>
             <MenuSeparator />
+            {file && !paused && job.endsAfter === null && (
+              <MenuItem
+                onSelect={() =>
+                  ending.mutate({ path: `/jobs/${job.id}/end-after`, body: { file: file.id } })
+                }
+              >
+                End after this video
+              </MenuItem>
+            )}
             <MenuItem onSelect={props.onCancel}>Cancel…</MenuItem>
           </RowMenu>
         </div>
@@ -112,6 +127,13 @@ export function NowPanel(props: {
 
       {props.swappedFrom && (
         <Swapped from={props.swappedFrom} onSwapBack={props.onSwapBack} busy={props.swappingBack} />
+      )}
+      {job.endsAfter !== null && (
+        <Ending
+          video={job.endsAfter}
+          busy={ending.isPending}
+          onKeepGoing={() => ending.mutate({ path: `/jobs/${job.id}/keep-going` })}
+        />
       )}
 
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
@@ -129,7 +151,8 @@ export function NowPanel(props: {
               )
             ) : (
               <>
-                Done {finish.day} about <span className="font-medium font-mono">{finish.time}</span>
+                {job.endsAfter !== null ? "Ends" : "Done"} {finish.day} about{" "}
+                <span className="font-medium font-mono">{finish.time}</span>
               </>
             )}
           </p>
@@ -200,13 +223,31 @@ export function NowPanel(props: {
         </div>
       </div>
 
-      {job.waitingFor && <Waiting what={job.waitingFor} />}
+      {job.waitingFor && (
+        <Waiting
+          what={job.waitingFor}
+          onStartNow={paused ? undefined : startNow}
+          busy={starting.isPending}
+        />
+      )}
       {act.isError && (
         <Problem role="alert" className="text-13">
           Tatami couldn't {paused ? "resume" : "pause"} the job. {act.error.message}
         </Problem>
       )}
-      {job.file && <FileBox file={job.file} folder={job.to === "folder"} working={working} />}
+      {ending.isError && (
+        <Problem role="alert" className="text-13">
+          Tatami couldn't{" "}
+          {job.endsAfter !== null ? "keep the job going" : "set the job to end after this video"}.{" "}
+          {ending.error.message}
+        </Problem>
+      )}
+      {starting.isError && (
+        <Problem role="alert" className="text-13">
+          Tatami couldn't start the job now. {starting.error.message}
+        </Problem>
+      )}
+      {file && <FileBox file={file} folder={job.to === "folder"} working={working} />}
     </Panel>
   );
 }
@@ -221,17 +262,23 @@ function startedWords(words: string) {
   );
 }
 
-/** What the job waits for, said plainly: the night is the plan; anything else needs the owner. */
-function Waiting({ what }: { what: string }) {
+/** What the job waits for, said plainly: the night is the plan, and Start now doesn't wait for
+ * it; anything else needs the owner. */
+function Waiting(props: { what: string; onStartNow?: () => void; busy?: boolean }) {
+  const { what } = props;
   if (what.startsWith("the night")) {
     return (
-      <p
-        role="status"
-        className="flex items-center gap-2.5 rounded-card bg-raised px-3.5 py-3 text-13.5"
-      >
-        <StatusMark status="planned" />
-        Waiting for {what}. It starts by itself, Tatami open or in the tray.
-      </p>
+      <div className="flex items-center justify-between gap-4 rounded-card bg-raised px-3.5 py-3 text-13.5">
+        <p role="status" className="flex min-w-0 items-center gap-2.5">
+          <StatusMark status="planned" />
+          Waiting for {what}. It starts by itself, Tatami open or in the tray.
+        </p>
+        {props.onStartNow && (
+          <Button size="sm" className="shrink-0" disabled={props.busy} onClick={props.onStartNow}>
+            Start now
+          </Button>
+        )}
+      </div>
     );
   }
   return (
@@ -327,6 +374,24 @@ function FileBox({ file, folder, working }: { file: FileNow; folder: boolean; wo
       </ol>
       <ProgressBar value={fileProgress(file)} label={file.name} />
     </section>
+  );
+}
+
+/** The job is to end once `video` is done, as asked from its menu: Keep going takes that back. */
+function Ending(props: { video: string; onKeepGoing: () => void; busy: boolean }) {
+  return (
+    <div className="flex animate-fade-in items-center justify-between gap-4 rounded-card bg-accent-soft px-3 py-2 text-13 text-soft">
+      <p role="status" className="flex min-w-0 items-center gap-2">
+        <ListEnd size={15} aria-hidden="true" className="shrink-0 text-accent-fg" />
+        <span>
+          Ending after <span className="font-medium text-fg">{props.video}</span>. The rest stay as
+          they are, and Run again takes them later.
+        </span>
+      </p>
+      <Button size="sm" className="shrink-0" disabled={props.busy} onClick={props.onKeepGoing}>
+        Keep going
+      </Button>
+    </div>
   );
 }
 

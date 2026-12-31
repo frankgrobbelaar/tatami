@@ -1,0 +1,78 @@
+<!doctype html>
+<!-- The job now's controls, drawn after building (2026-12-31) from the app's own screens with
+     made-up data: app/src/features/jobs/controls-screens.test.tsx, shot by
+     scripts/readme-pictures.mjs in Sumi, dark and light (docs/design/README.md says how). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The job now's controls · Tatami design</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body { margin: 0; background: #ebebe8; color: #151516; font-family: 'Inter Tight', system-ui, sans-serif; }
+main { max-width: 1520px; box-sizing: border-box; padding: 60px 56px 64px; display: flex; flex-direction: column; gap: 40px; }
+.kicker { margin: 0; font-family: 'Geist Mono', monospace; font-size: 13px; letter-spacing: .06em; color: #55555b; }
+h1 { margin: 0; font-size: 50px; line-height: 1.06; font-weight: 700; letter-spacing: -.02em; }
+h2 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+p { margin: 0; font-size: 17px; line-height: 1.5; color: #3d3d42; max-width: 980px; }
+section { display: flex; flex-direction: column; gap: 14px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+img { width: 100%; height: auto; border-radius: 12px; box-shadow: 0 10px 32px rgb(0 0 0 / .18), 0 1px 4px rgb(0 0 0 / .15); }
+figcaption { font-family: 'Geist Mono', monospace; font-size: 13px; color: #55555b; }
+@media (max-width: 900px) { .pair { grid-template-columns: 1fr; } main { padding: 32px 16px; } h1 { font-size: 36px; } }
+</style>
+</head>
+<body>
+<main>
+<header style="display: flex; flex-direction: column; gap: 12px">
+<p class="kicker">TATAMI · 畳 · THE JOB NOW'S CONTROLS · DRAWN AFTER BUILDING, 2026-12-31</p>
+<h1>The job now's controls</h1>
+<p>Two things to ask of the job at the head of the line, beside Pause and Cancel: to end once the
+video it's on is done, and to start now when it's waiting for its night. Built in Tatami's three
+themes; these are Sumi, dark and light. Every name is made up.</p>
+</header>
+
+<section>
+<h2>End after this video</h2>
+<p>In the job's menu, with Cancel…, while a video is being worked on. Pause stays the one button
+beside it.</p>
+<div class="pair">
+<figure><img src="controls/menu-dark.png" alt="Jobs with the job now's menu open: See its videos, End after this video and Cancel…"><figcaption>Sumi, dark</figcaption></figure>
+<figure><img src="controls/menu-light.png" alt="The same in Sumi's light"><figcaption>Sumi, light</figcaption></figure>
+</div>
+</section>
+
+<section>
+<h2>Ending</h2>
+<p>The video is finished, checked and put in place, and no other starts. Jobs says which video
+the job ends after, with Keep going to take it back; the finish reads "Ends", with the time that
+video will be done, and the nights show only what's left of it.</p>
+<div class="pair">
+<figure><img src="controls/ending-dark.png" alt="Jobs with a job ending after Concert 2018.mkv: Keep going beside it, and Ends today about 01:40 in place of Done"><figcaption>Sumi, dark</figcaption></figure>
+<figure><img src="controls/ending-light.png" alt="The same in Sumi's light"><figcaption>Sumi, light</figcaption></figure>
+</div>
+</section>
+
+<section>
+<h2>Ended early</h2>
+<p>Done lists it with how far it got. The videos it didn't reach are as they were, and Run again
+takes them.</p>
+<div class="pair">
+<figure><img src="controls/ended-dark.png" alt="Jobs with nothing running, and in Done a job marked ended early, 3 of 20 done"><figcaption>Sumi, dark</figcaption></figure>
+<figure><img src="controls/ended-light.png" alt="The same in Sumi's light"><figcaption>Sumi, light</figcaption></figure>
+</div>
+</section>
+
+<section>
+<h2>Start now</h2>
+<p>A job made for tonight waits for its night. Start now runs it straight through from there
+and then.</p>
+<div class="pair">
+<figure><img src="controls/start-now-dark.png" alt="Jobs with a job waiting for the night (23:00), and Start now beside it"><figcaption>Sumi, dark</figcaption></figure>
+<figure><img src="controls/start-now-light.png" alt="The same in Sumi's light"><figcaption>Sumi, light</figcaption></figure>
+</div>
+</section>
+</main>
+</body>
+</html>

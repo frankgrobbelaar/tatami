@@ -13,7 +13,8 @@ night's hours (Settings > Shrinking), and the piece being made at the night's en
 the work stops till the next night. While a video is worked on, Windows doesn't sleep (with "Keep
 the PC awake" on), and ffmpeg runs at low priority unless that's turned off. A job waiting can be
 moved in line, or run now in place of the job now, which stops at once and waits next, carrying
-on where it stopped (Swap back undoes that).
+on where it stopped (Swap back undoes that). The job now, waiting for its night, starts now when
+asked to, and runs straight through from then.
 
 Pausing and cancelling stop ffmpeg at once and lose one piece at most; neither counts as a try.
 Only a crash does: a video a crash cut short twice is marked as not working. A video whose drive
@@ -21,6 +22,13 @@ isn't connected waits while the others go; one open in another program waits and
 after the others, and once nothing else is left, every 30 s for 10 minutes, then it's left alone
 with the reason (Run again tries it). A drive without room for the next copy makes the job wait,
 telling the owner once, and the job carries on by itself once there's room.
+
+A job asked to end after the video it's on finishes that one (checked and put in place), starts
+no other and ends there, the rest as they were for Run again; the ask can be taken back till then.
+
+What's asked of a job is written to the records first and the video being worked on looked at
+after, while the worker says which video it's on before it takes it in the records: an ask that
+lands as the worker moves on is seen by one or the other, never by neither.
 """
 
 import ctypes
@@ -157,7 +165,9 @@ class Jobs:
         self._live: Live | None = None
         self._pausing: set[int] = set()
         self._cancelling: set[int] = set()
-        self._yielding: set[int] = set()  # stopping at once for a job run in its place
+        # Stopping at once to go back in line: for a job run in its place, or as the job is to
+        # end after another of its videos.
+        self._yielding: set[int] = set()
         self._floor: dict[int, float] = {}  # each job's bar so far: it never moves back
         self._told_room: set[str] = set()
         self._following = threading.Lock()  # the line changes its videos one caller at a time
@@ -332,17 +342,24 @@ class Jobs:
         """A job in line put in place of the job now: it goes to the head of the line and runs
         straight through (a job for tonight runs now when asked to), resumed if it was paused.
         The job that was running stops at once, losing the piece being made as a pause does,
-        and waits next in line, to carry on where it stopped when its turn comes."""
+        and waits next in line, to carry on where it stopped when its turn comes. The job now
+        itself, made for tonight, runs straight through from now rather than wait for its night;
+        one that runs straight through already is left as it is."""
         order = _line(conn)
         if job_id not in order:
             raise JobError("That job is over, or isn't there.")
-        if order[0] == job_id:
-            return  # it's the job now already
-        self.resume(conn, job_id)
         starts = conn.execute("SELECT starts FROM jobs WHERE id = ?", (job_id,)).fetchone()[0]
+        if order[0] == job_id:
+            if starts == "tonight":
+                self.resume(conn, job_id)
+                with conn:
+                    _straight_through(conn, job_id, self._stamp())
+                self.wake()
+            return
+        self.resume(conn, job_id)
         swap = {"in": job_id, "out": order[0], "starts": starts}
         with conn:
-            conn.execute("UPDATE jobs SET starts = 'now' WHERE id = ?", (job_id,))
+            _straight_through(conn, job_id, self._stamp())
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
                 "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -366,7 +383,11 @@ class Jobs:
             raise JobError("There's nothing to swap back: the line has changed since.")
         order = _line(conn)
         with conn:
-            conn.execute("UPDATE jobs SET starts = ? WHERE id = ?", (swap["starts"], swap["in"]))
+            conn.execute(
+                "UPDATE jobs SET starts = ?1, "
+                "now_since = CASE WHEN ?1 = 'tonight' THEN NULL ELSE now_since END WHERE id = ?2",
+                (swap["starts"], swap["in"]),
+            )
             conn.execute("DELETE FROM settings WHERE key = ?", (_SWAP,))
         _renumber(conn, [swap["out"], swap["in"], *order[2:]])
         self._yield(swap["in"])
@@ -383,12 +404,44 @@ class Jobs:
     def cancel(self, conn: sqlite3.Connection, job_id: int) -> None:
         """Ends a job: the video being worked on stops at once (one being put in place finishes
         first: nothing is left half moved); the videos done stay done."""
-        with self._lock:
-            working = self._live is not None and self._live.job_id == job_id
-            if working:
+        _end(conn, job_id, "cancelled", self._stamp())
+        with self._lock:  # looked at once the records say so: the worker takes no video of it now
+            if self._live is not None and self._live.job_id == job_id:
                 self._cancelling.add(job_id)
-        if not working:
-            _end(conn, job_id, "cancelled", self._stamp())
+        self.wake()
+
+    def end_after(self, conn: sqlite3.Connection, job_id: int, file_id: int) -> None:
+        """The job ends once this video of its is done, checked and put in place (the one being
+        worked on, as the owner saw it): no other video of it starts, and those done stay done
+        (Run again takes the rest). When that video is over already, the job ends there and
+        then, and a video started since goes back in line; when it went back in line itself (a
+        pause, the night's end), it's finished once the job carries on, and no other is.
+        Raises JobError when the video isn't the job's."""
+        known = conn.execute(
+            "SELECT 1 FROM job_files WHERE id = ? AND job_id = ?", (file_id, job_id)
+        ).fetchone()
+        if known is None:
+            raise JobError("That video isn't in this job.")
+        with conn:
+            conn.execute(
+                "UPDATE jobs SET ends_after = ? "
+                "WHERE id = ? AND state IN ('waiting', 'running', 'paused')",
+                (file_id, job_id),
+            )
+        with self._lock:  # on another of its videos by now: that one stops, as none was to start
+            live = self._live
+            if live is not None and live.job_id == job_id and live.file_id != file_id:
+                self._yielding.add(job_id)
+        self.wake()
+
+    def keep_going(self, conn: sqlite3.Connection, job_id: int) -> None:
+        """Takes back the ask to end after a video: the job carries on with the rest."""
+        with conn:
+            conn.execute(
+                "UPDATE jobs SET ends_after = NULL "
+                "WHERE id = ? AND state IN ('waiting', 'running', 'paused')",
+                (job_id,),
+            )
         self.wake()
 
     # The worker
@@ -413,6 +466,8 @@ class Jobs:
         """Works on the next video that may go now. False when none can."""
         with closing(db.connect(self._paths.database)) as conn:
             self.keep_up(conn)
+            if self._end_as_asked(conn):
+                return True
             job = _head(conn)
             if job is None or job["state"] == "paused":
                 _stay_awake(False)
@@ -433,9 +488,11 @@ class Jobs:
                     "ffmpeg to be fetched" if programs is None else "an encoder that works here",
                 )
                 return False
-            self._look(conn, job)
-            chosen = self._choose(conn, job["id"], now)
-            if chosen is None:  # nothing left, unless its folders hold more by now
+            only: int | None = job["ends_after"]  # asked to end after this video: no other goes
+            if only is None:
+                self._look(conn, job)
+            chosen = self._choose(conn, job["id"], now, only)
+            if chosen is None and only is None:  # nothing left, unless its folders hold more now
                 self._look(conn, job, at_once=True)
                 chosen = self._choose(conn, job["id"], now)
             if isinstance(chosen, str):
@@ -444,24 +501,64 @@ class Jobs:
             if chosen is None:
                 self._finished(conn, job["id"])
                 return True
-            with conn:
-                file = conn.execute(
-                    "UPDATE job_files SET state = 'measuring', attempts = attempts + 1, "
-                    "started_at = COALESCE(started_at, ?) WHERE id = ? AND state = 'waiting' "
-                    "RETURNING *",
-                    (now.isoformat(), chosen),
-                ).fetchone()
-                conn.execute(
-                    "UPDATE jobs SET state = 'running', started_at = COALESCE(started_at, ?), "
-                    "waiting_for = NULL WHERE id = ?",
-                    (now.isoformat(), job["id"]),
-                )
-            if file is None:
+            live = Live(int(job["id"]), chosen, self._now())
+            with self._lock:
+                self._live = live  # said before it's taken: what's asked from here on stops it
+            file = self._take(conn, live)
+            if file is None:  # the job was paused, cancelled, put behind another or asked to
+                self._let_go(live.job_id)  # end after another video, in that moment
                 return True
             awake = preferences_keep_awake(conn)
             with _awake(awake):
-                self._run(conn, job, file, programs, machine)
+                self._run(conn, job, file, programs, machine, live)
             return True
+
+    def _take(self, conn: sqlite3.Connection, live: Live) -> sqlite3.Row | None:
+        """Marks the job as running and its video as being worked on, when the job is still
+        the one to work on (not paused, cancelled or put behind another since the worker looked,
+        nor asked to end after another video) and the video still waits. None otherwise, with
+        nothing changed."""
+        stamp = live.began.isoformat()
+        with conn:
+            still = conn.execute(
+                "UPDATE jobs SET state = 'running', started_at = COALESCE(started_at, ?1), "
+                "waiting_for = NULL WHERE id = ?2 AND state IN ('waiting', 'running') "
+                "AND (ends_after IS NULL OR ends_after = ?3) "
+                "AND id = (SELECT id FROM jobs WHERE state IN ('waiting', 'running', 'paused') "
+                "ORDER BY position, id LIMIT 1) RETURNING id",
+                (stamp, live.job_id, live.file_id),
+            ).fetchone()
+            if still is None:
+                return None
+            file: sqlite3.Row | None = conn.execute(
+                "UPDATE job_files SET state = 'measuring', attempts = attempts + 1, "
+                "started_at = COALESCE(started_at, ?) WHERE id = ? AND state = 'waiting' "
+                "RETURNING *",
+                (stamp, live.file_id),
+            ).fetchone()
+        return file
+
+    def _let_go(self, job_id: int) -> None:
+        """No video of the job is being worked on any more: what was asked of it while one was
+        has been done."""
+        with self._lock:
+            self._live = None
+            self._pausing.discard(job_id)
+            self._yielding.discard(job_id)
+            self._cancelling.discard(job_id)
+
+    def _end_as_asked(self, conn: sqlite3.Connection) -> bool:
+        """Ends each job asked to end after a video once that video is over (done, left alone or
+        failed), or isn't the job's any more. True when one ended."""
+        asked = conn.execute(
+            "SELECT id FROM jobs WHERE state IN ('waiting', 'running', 'paused') "
+            "AND ends_after IS NOT NULL AND NOT EXISTS (SELECT 1 FROM job_files "
+            "WHERE job_files.id = jobs.ends_after AND job_files.job_id = jobs.id "
+            "AND job_files.state NOT IN ('done', 'left', 'failed', 'put_back'))"
+        ).fetchall()
+        for row in asked:
+            self._ended_early(conn, int(row["id"]))
+        return bool(asked)
 
     def _look(self, conn: sqlite3.Connection, job: sqlite3.Row, *, at_once: bool = False) -> None:
         """Looks at the folders of the job being worked on again (what it was ticked for, while
@@ -483,14 +580,16 @@ class Jobs:
         if found:
             self.keep_up(conn)
 
-    def _choose(self, conn: sqlite3.Connection, job_id: int, now: datetime) -> int | str | None:
+    def _choose(
+        self, conn: sqlite3.Connection, job_id: int, now: datetime, only: int | None = None
+    ) -> int | str | None:
         """The next video of a job that may go now; what the job waits for when none may; None
-        when none is left."""
+        when none is left. With `only`, that video or none: the job ends after it."""
         rows = conn.execute(
             "SELECT id, path, held_since, held_until, reason FROM job_files "
-            "WHERE job_id = ? AND state = 'waiting' "
+            "WHERE job_id = ?1 AND state = 'waiting' AND (?2 IS NULL OR id = ?2) "
             "ORDER BY held_since IS NOT NULL, position, id",
-            (job_id,),
+            (job_id, only),
         ).fetchall()
         if not rows:
             return None
@@ -527,18 +626,14 @@ class Jobs:
         file: sqlite3.Row,
         programs: Programs,
         machine: library.Machine,
+        live: Live,
     ) -> None:
         encoder = machine.encoder
         assert encoder is not None  # noqa: S101 - chosen only with one
-        job_id, file_id = int(job["id"]), int(file["id"])
+        job_id, file_id, began = live.job_id, live.file_id, live.began
         kept = cast("dict[str, Any]", json.loads(job["choices"]))
         path = Path(file["path"])
         choice = _choice(conn, kept, path, json.loads(job["ticks"]), encoder.format)
-        hours = night_hours(conn)
-        began = self._now()
-        live = Live(job_id, file_id, began)
-        with self._lock:
-            self._live = live
 
         def report(progress: Progress) -> None:
             moment = time.monotonic()
@@ -553,11 +648,15 @@ class Jobs:
                 live.pace.feed(moment, progress.done)
 
         def rest() -> bool:
-            """The night's over, or a job was put ahead: the piece being made finishes first."""
-            if job["starts"] == "tonight" and not timeline.at_night(self._now(), hours):
+            """The night's over, or a job was put ahead: the piece being made finishes first.
+            Asked of the records as they are now: the job may have been told to run straight
+            through since, or the night's hours changed."""
+            head = _head(conn)
+            if head is None or int(head["id"]) != job_id:
                 return True
-            ahead = _head(conn)
-            return ahead is not None and int(ahead["id"]) != job_id
+            return head["starts"] == "tonight" and not timeline.at_night(
+                self._now(), night_hours(conn)
+            )
 
         def stop() -> bool:
             with self._lock:
@@ -590,14 +689,7 @@ class Jobs:
         else:
             self._outcome(conn, job_id, file_id, began, outcome, encoder.format)
         finally:
-            with self._lock:
-                self._live = None
-                self._pausing.discard(job_id)
-                self._yielding.discard(job_id)
-                cancelled = job_id in self._cancelling
-                self._cancelling.discard(job_id)
-            if cancelled:
-                _end(conn, job_id, "cancelled", self._stamp())
+            self._let_go(job_id)
 
     def _stopped(
         self,
@@ -609,11 +701,11 @@ class Jobs:
         choice: Choice,
         seconds: dict[Step, float],
     ) -> None:
-        """Back in line, not a try; the pieces made are kept, unless the job was cancelled."""
-        with self._lock:
-            cancelled = job_id in self._cancelling
+        """Back in line, not a try; the pieces made are kept, unless the job was cancelled (as
+        the records say, which a cancel writes before the worker is told to stop)."""
         self._back(conn, file_id, began, seconds=seconds)
-        if cancelled:
+        state = conn.execute("SELECT state FROM jobs WHERE id = ?", (job_id,)).fetchone()[0]
+        if state == "cancelled":
             target = choice.folder / (choice.inside or path.name) if choice.folder else path
             try:
                 work = self._places.work_folder(path, target)
@@ -774,23 +866,27 @@ class Jobs:
         with conn:
             conn.execute("UPDATE job_files SET runs = ? WHERE id = ?", (json.dumps(runs), file_id))
 
-    def _finished(self, conn: sqlite3.Connection, job_id: int) -> None:
+    def _finished(self, conn: sqlite3.Connection, job_id: int) -> bool:
         """A job with nothing left: done, and the owner told what it came to. Not when a video
-        joined it at the last moment (the worker takes it next), and with no word when every
-        video left it before its turn: there's nothing to tell."""
+        joined it at the last moment (the worker takes it next; False then), and with no word
+        when every video left it before its turn: there's nothing to tell."""
         if not _end(conn, job_id, "done", self._stamp(), none_left=True):
+            return False
+        videos, shrunk, back = _came_to(conn, job_id)
+        if videos:
+            words = f"{shrunk} video{'' if shrunk == 1 else 's'} shrunk · {size_words(back)} back"
+            self._tell(conn, "Shrinking is done", words)
+        return True
+
+    def _ended_early(self, conn: sqlite3.Connection, job_id: int) -> None:
+        """A job over as the owner asked, after the video it was on: done when that was its
+        last; else ended with the rest not started, and the owner told what it came to (it may
+        be an hour since they asked)."""
+        if self._finished(conn, job_id) or not _end(conn, job_id, "cancelled", self._stamp()):
             return
-        row = conn.execute(
-            "SELECT COUNT(*) AS videos, COUNT(*) FILTER (WHERE state = 'done') AS shrunk, "
-            "SUM(CASE WHEN state = 'done' THEN bytes_before - bytes_after ELSE 0 END) AS back "
-            "FROM job_files WHERE job_id = ?",
-            (job_id,),
-        ).fetchone()
-        if not row["videos"]:
-            return
-        shrunk, back = int(row["shrunk"] or 0), int(row["back"] or 0)
-        words = f"{shrunk} video{'' if shrunk == 1 else 's'} shrunk · {size_words(back)} back"
-        self._tell(conn, "Shrinking is done", words)
+        videos, shrunk, back = _came_to(conn, job_id)
+        words = f"{shrunk} of {videos} videos shrunk · {size_words(back)} back"
+        self._tell(conn, "Shrinking ended early", words)
 
     def _tell(self, conn: sqlite3.Connection, title: str, body: str) -> None:
         if _notifications(conn):
@@ -928,6 +1024,28 @@ def _choice(
         inside=inside,
         least=preferences.least_saving(conn),
         languages=frozenset(languages) if languages is not None else None,
+    )
+
+
+def _came_to(conn: sqlite3.Connection, job_id: int) -> tuple[int, int, int]:
+    """A job's videos, how many of them were shrunk, and the bytes that gave back."""
+    row = conn.execute(
+        "SELECT COUNT(*) AS videos, COUNT(*) FILTER (WHERE state = 'done') AS shrunk, "
+        "SUM(CASE WHEN state = 'done' THEN bytes_before - bytes_after ELSE 0 END) AS back "
+        "FROM job_files WHERE job_id = ?",
+        (job_id,),
+    ).fetchone()
+    return int(row["videos"]), int(row["shrunk"] or 0), int(row["back"] or 0)
+
+
+def _straight_through(conn: sqlite3.Connection, job_id: int, stamp: str) -> None:
+    """A job for tonight made one for now, and when: it runs straight through from here, and
+    waits for its night no longer."""
+    conn.execute(
+        "UPDATE jobs SET starts = 'now', now_since = ?, "
+        "waiting_for = CASE WHEN waiting_for LIKE 'the night%' THEN NULL ELSE waiting_for END "
+        "WHERE id = ? AND starts = 'tonight'",
+        (stamp, job_id),
     )
 
 

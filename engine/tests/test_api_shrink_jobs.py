@@ -142,6 +142,156 @@ def test_jobs_in_line_move_and_one_runs_now_in_place_of_the_job_now(
     assert over["bytesAfter"] == over["bytesBefore"]  # cancelled before any was shrunk
 
 
+def test_the_job_now_starts_now_when_asked_while_it_waits_for_its_night(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    job_id = a_job(client, conn, tmp_path / "Videos", "tonight")
+    assert client.get("/jobs").json()["now"]["when"] == "tonight"
+
+    started = client.post(f"/jobs/{job_id}/run-now").json()
+
+    assert (started["id"], started["when"]) == (job_id, "now")
+    screen = client.get("/jobs").json()
+    assert (screen["now"]["id"], screen["swappedFrom"]) == (job_id, None)
+
+
+def test_a_job_for_tonight_run_now_doesnt_count_its_days_as_stopped(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    """It began two nights ago and worked both nights through; told to run now this minute,
+    the days between weren't time it stood still."""
+    job_id = a_job(client, conn, tmp_path / "Videos", "tonight")
+    moment = datetime.now().astimezone()
+    hours = timeline.Hours(time(23, 0), time(7, 0))
+    night = timeline.night_begin(moment, hours)  # the night that ended last
+    if timeline.at_night(moment, hours):
+        night -= timedelta(days=1)
+    runs = [
+        [each.isoformat(), (each + timedelta(hours=8)).isoformat()]
+        for each in (night - timedelta(days=1), night)
+    ]
+    with conn:
+        conn.execute(
+            "UPDATE jobs SET state = 'running', started_at = ? WHERE id = ?",
+            (runs[0][0], job_id),
+        )
+        conn.execute(
+            "UPDATE job_files SET runs = ? WHERE id = "
+            "(SELECT MIN(id) FROM job_files WHERE job_id = ?)",
+            (json.dumps(runs), job_id),
+        )
+    assert client.get("/jobs").json()["now"]["why"] is None
+
+    client.post(f"/jobs/{job_id}/run-now")
+
+    assert client.get("/jobs").json()["now"]["why"] is None  # not "Stopped for 18 h"
+
+
+def test_a_job_ending_after_its_video_has_only_that_video_left(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    job_id = a_job(client, conn, tmp_path / "Videos", "now")
+    whole = client.get("/jobs").json()["now"]
+    assert (whole["endsAfter"], whole["endedEarly"]) == (None, False)
+    first = conn.execute(
+        "SELECT id, path FROM job_files WHERE job_id = ? ORDER BY position LIMIT 1", (job_id,)
+    ).fetchone()
+    asked = client.post(f"/jobs/{job_id}/end-after", json={"file": first["id"]})
+    assert asked.status_code == 200
+
+    ending = client.get("/jobs").json()["now"]
+    assert ending["endsAfter"] == Path(first["path"]).name
+    assert ending["workLeft"] == pytest.approx(whole["workLeft"] / 4)  # one of four alike
+    assert ending["finish"] < whole["finish"]
+    assert ending["videos"] == 4  # the job is still all of them
+
+    kept = client.post(f"/jobs/{job_id}/keep-going").json()
+    assert kept["workLeft"] == pytest.approx(whole["workLeft"])
+    assert client.get("/jobs").json()["now"]["endsAfter"] is None
+
+
+def test_a_job_ending_after_its_video_doesnt_wait_for_the_others_to_be_read(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    """Its finish is that video's: the ones not read yet won't be started, so their times
+    aren't needed for it."""
+    folder = tmp_path / "Videos"
+    four_videos(client, conn, folder)
+    library.index(conn, str(folder), lambda: DAY)
+    with conn:  # two of the four read so far
+        conn.execute(
+            "UPDATE files SET facts = ? WHERE path LIKE '%Part%'",
+            (json.dumps(facts_to_json(H264)),),
+        )
+    client.post("/ticks/all")
+    job_id = client.post("/jobs", json={"when": "now"}).json()["id"]
+    assert client.get("/jobs").json()["now"]["finish"] is None  # two still being read
+    read_one = conn.execute(
+        "SELECT id FROM job_files WHERE job_id = ? AND path LIKE '%Part 2%'", (job_id,)
+    ).fetchone()["id"]
+
+    client.post(f"/jobs/{job_id}/end-after", json={"file": read_one})
+
+    now = client.get("/jobs").json()["now"]
+    assert (now["reading"], now["endsAfter"]) == (0, "Part 2.mkv")
+    assert now["finish"] is not None
+
+
+def test_a_job_ends_only_after_a_video_of_its_own(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    job_id = a_job(client, conn, tmp_path / "Videos", "now")
+
+    refused = client.post(f"/jobs/{job_id}/end-after", json={"file": 999})
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "That video isn't in this job."
+    assert client.get("/jobs").json()["now"]["endsAfter"] is None
+    assert client.post("/jobs/99/end-after", json={"file": 1}).status_code == 404
+    assert client.post("/jobs/99/keep-going").status_code == 404
+
+
+def test_a_job_that_ended_after_its_video_says_it_ended_early(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    job_id = a_job(client, conn, tmp_path / "Videos", "now")
+    first = conn.execute("SELECT MIN(id) FROM job_files WHERE job_id = ?", (job_id,)).fetchone()[0]
+    with conn:
+        conn.execute("UPDATE job_files SET state = 'done', bytes_after = 1 WHERE id = ?", (first,))
+        conn.execute(
+            "UPDATE jobs SET state = 'cancelled', ends_after = ?, ended_at = ? WHERE id = ?",
+            (first, datetime.now().astimezone().isoformat(), job_id),
+        )
+
+    over = client.get("/jobs").json()["done"][0]["jobs"][0]
+
+    assert (over["state"], over["endedEarly"], over["done"]) == ("cancelled", True, 1)
+    assert over["endsAfter"] is None  # it has ended: said only of a job still to
+
+
+def test_a_job_put_behind_another_still_says_which_video_it_ends_after(
+    client: TestClient, conn: sqlite3.Connection, tmp_path: Path
+):
+    """Run now on another job puts it in Next with its ask as it was: the row says so, as its
+    work left is that one video's."""
+    folder = tmp_path / "Videos"
+    four_videos(client, conn, folder)
+    read(conn, folder)
+    ending = a_job_of(client, folder, "tonight", "Part 2.mkv", "Part 10.mkv")
+    other = a_job_of(client, folder, "tonight", "Concert 2018.mkv")
+    first = conn.execute(
+        "SELECT id FROM job_files WHERE job_id = ? AND path LIKE '%Part 2.mkv'", (ending,)
+    ).fetchone()["id"]
+    client.post(f"/jobs/{ending}/end-after", json={"file": first})
+
+    client.post(f"/jobs/{other}/run-now")
+
+    line = client.get("/jobs").json()
+    assert line["now"]["id"] == other
+    assert line["now"]["endsAfter"] is None
+    assert [(job["id"], job["endsAfter"]) for job in line["next"]] == [(ending, "Part 2.mkv")]
+
+
 def test_a_folder_added_that_is_missing_from_its_drive_says_so(client: TestClient, tmp_path: Path):
     folder = tmp_path / "Videos"
     folder.mkdir()

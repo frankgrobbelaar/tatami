@@ -58,7 +58,7 @@ function counts(job: JobDetail): string {
     `${job.done} done`,
     job.leftAlone > 0 && `${job.leftAlone} left alone`,
     job.failed > 0 && `${job.failed} didn't shrink`,
-    job.state === "cancelled" && "cancelled",
+    job.state === "cancelled" && (job.endedEarly ? "ended early" : "cancelled"),
   ]
     .filter(Boolean)
     .join(" · ");

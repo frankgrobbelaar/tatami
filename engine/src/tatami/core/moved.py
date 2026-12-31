@@ -34,10 +34,17 @@ def night_seconds(begin: datetime, end: datetime, hours: Hours) -> float:
     return total
 
 
-def job_seconds(begin: datetime, end: datetime, starts: Starts, hours: Hours) -> float:
-    """The seconds from `begin` to `end` a job may work in: every one, or the night's."""
+def job_seconds(
+    begin: datetime, end: datetime, starts: Starts, hours: Hours, since: datetime | None = None
+) -> float:
+    """The seconds from `begin` to `end` a job may work in: every one, or the night's. A job
+    made for tonight and told to run now at `since` could work only at night till then."""
     if starts == "tonight":
         return night_seconds(begin, end, hours)
+    if since is not None and begin < since:
+        return night_seconds(begin, min(end, since), hours) + max(
+            (end - since).total_seconds(), 0.0
+        )
     return max((end - begin).total_seconds(), 0.0)
 
 

@@ -6,12 +6,13 @@ import json
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
-from tatami import jobs, library, speeds
+from tatami import db, jobs, library, speeds
 from tatami.config import DataPaths
 from tatami.core import moved, timeline
 from tatami.core.progress import Step
@@ -29,6 +30,13 @@ from tests.working import (
     line,
     states,
 )
+
+
+def video_now(worker: jobs.Jobs) -> int:
+    """The video being worked on, as Jobs shows it."""
+    live = worker.live()
+    assert live is not None
+    return live.file_id
 
 
 def test_a_job_shrinks_every_ticked_video_and_says_so(
@@ -258,6 +266,232 @@ def test_cancelling_ends_the_job_and_keeps_what_is_done(
     }
 
 
+def test_a_cancelled_jobs_video_put_down_for_the_job_behind_has_its_pieces_cleared(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+    tmp_path: Path,
+):
+    """A cancel is written to the records before the worker is told to stop: in between, the
+    worker may put the video down for the job now at the head of the line, and must still
+    clear the pieces as for any cancelled job."""
+    found, _clock, _told = worker
+    cancelled = a_job_of(found, conn, videos, "now", "Concert 2018.mkv")
+    behind = a_job_of(found, conn, videos, "tonight", "Garden.mp4")
+    video = videos / "Concert 2018.mkv"
+    pieces = Places(root_of=lambda _: tmp_path).work_folder(video, video)
+    pieces.mkdir(parents=True)
+    (pieces / "piece 0001.mkv").write_bytes(b"\0")
+    stand.plan["Concert 2018.mkv"] = ["wait"]
+    found.start()
+    assert stand.started.wait(10)
+
+    with conn:  # what `cancel` writes first
+        conn.execute(
+            "UPDATE jobs SET state = 'cancelled', ended_at = ? WHERE id = ?",
+            (DAY.isoformat(), cancelled),
+        )
+    assert found.wait(10)
+
+    assert not pieces.exists()
+    assert (job_state(conn, cancelled), job_state(conn, behind)) == ("cancelled", "waiting")
+
+
+def test_a_job_asked_to_end_after_its_video_finishes_it_and_starts_no_other(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    del videos
+    found, _clock, told = worker
+    stand.plan["Concert 2018.mkv"] = ["gate"]
+    job_id = found.add(conn, "now")
+    found.start()
+    assert stand.started.wait(10)
+
+    found.end_after(conn, job_id, video_now(found))
+    stand.release.set()
+    assert found.wait(10)
+
+    assert job_state(conn, job_id) == "cancelled"
+    assert states(conn) == {
+        "Concert 2018.mkv": "done",
+        "Garden.mp4": "waiting",
+        "Beach.mkv": "waiting",
+    }
+    assert stand.order == ["Concert 2018.mkv"]
+    assert told == ["Shrinking ended early: 1 of 3 videos shrunk · 6 MB back"]
+    assert not conn.execute("SELECT ended_at IS NULL FROM jobs").fetchone()[0]
+
+
+def test_a_job_asked_to_end_after_its_last_video_is_simply_done(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    found, _clock, told = worker
+    stand.plan["Garden.mp4"] = ["gate"]
+    job_id = a_job_of(found, conn, videos, "now", "Garden.mp4")
+    found.start()
+    assert stand.started.wait(10)
+
+    found.end_after(conn, job_id, video_now(found))
+    stand.release.set()
+    assert found.wait(10)
+
+    assert job_state(conn, job_id) == "done"
+    assert told == ["Shrinking is done: 1 video shrunk · 2 MB back"]
+
+
+def test_a_job_asked_to_end_carries_on_when_the_ask_is_taken_back(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    del videos
+    found, _clock, _told = worker
+    stand.plan["Concert 2018.mkv"] = ["gate"]
+    job_id = found.add(conn, "now")
+    found.start()
+    assert stand.started.wait(10)
+
+    found.end_after(conn, job_id, video_now(found))
+    found.keep_going(conn, job_id)
+    stand.release.set()
+    assert found.wait(10)
+
+    assert job_state(conn, job_id) == "done"
+    assert set(states(conn).values()) == {"done"}
+
+
+def test_a_job_asked_to_end_still_finishes_its_video_after_a_pause(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    """The video it was on goes back in line with a pause; resumed, the job finishes that one,
+    and only that one."""
+    del videos
+    found, _clock, _told = worker
+    stand.plan["Concert 2018.mkv"] = ["gate", "done"]
+    job_id = found.add(conn, "now")
+    found.start()
+    assert stand.started.wait(10)
+
+    found.end_after(conn, job_id, video_now(found))
+    found.pause(conn, job_id)
+    assert found.wait(10)
+    assert job_state(conn, job_id) == "paused"
+    found.resume(conn, job_id)
+    assert found.wait(10)
+
+    assert job_state(conn, job_id) == "cancelled"
+    assert stand.order == ["Concert 2018.mkv", "Concert 2018.mkv"]
+    assert list(states(conn).values()) == ["done", "waiting", "waiting"]
+
+
+def test_a_job_asked_to_end_after_a_video_thats_over_ends_there_and_then(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    """The owner asked as the video they saw was finishing, and the worker had gone on to the
+    next by then: that one goes back in line, as none was to start."""
+    del videos
+    found, _clock, told = worker
+    stand.plan["Garden.mp4"] = ["gate"]
+    job_id = found.add(conn, "now")
+    found.start()
+    assert stand.started.wait(10)  # Concert 2018.mkv is done, and Garden.mp4 being worked on
+    seen = conn.execute("SELECT id FROM job_files WHERE state = 'done'").fetchone()["id"]
+
+    found.end_after(conn, job_id, seen)
+    assert found.wait(10)
+
+    assert job_state(conn, job_id) == "cancelled"
+    assert list(states(conn).values()) == ["done", "waiting", "waiting"]
+    assert stand.order == ["Concert 2018.mkv", "Garden.mp4"]
+    assert told == ["Shrinking ended early: 1 of 3 videos shrunk · 6 MB back"]
+    tried = conn.execute("SELECT attempts FROM job_files WHERE position = 1").fetchone()[0]
+    assert tried == 0  # stopping it wasn't a try
+
+
+def test_a_job_can_only_end_after_a_video_of_its_own(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    found, _clock, _told = worker
+    first = a_job_of(found, conn, videos, "now", "Concert 2018.mkv")
+    second = a_job_of(found, conn, videos, "tonight", "Garden.mp4")
+    other = conn.execute("SELECT id FROM job_files WHERE job_id = ?", (second,)).fetchone()["id"]
+
+    with pytest.raises(jobs.JobError):
+        found.end_after(conn, first, other)
+
+    assert conn.execute("SELECT ends_after FROM jobs WHERE id = ?", (first,)).fetchone()[0] is None
+
+
+def test_a_job_asked_to_end_ends_when_its_video_fails_instead(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    del videos
+    found, _clock, told = worker
+    stand.plan["Concert 2018.mkv"] = ["gate", "fail"]
+    job_id = found.add(conn, "now")
+    found.start()
+    assert stand.started.wait(10)
+    found.end_after(conn, job_id, video_now(found))
+    found.pause(conn, job_id)
+    assert found.wait(10)
+
+    found.resume(conn, job_id)
+    assert found.wait(10)
+
+    assert job_state(conn, job_id) == "cancelled"
+    assert list(states(conn).values()) == ["failed", "waiting", "waiting"]
+    assert told == ["Shrinking ended early: 0 of 3 videos shrunk · 0 MB back"]
+
+
+@pytest.mark.parametrize(("ask", "state"), [("cancel", "cancelled"), ("pause", "paused")])
+def test_a_job_stopped_as_the_worker_looks_for_its_next_video_starts_none(
+    conn: sqlite3.Connection, videos: Path, paths: DataPaths, stand: Stand, ask: str, state: str
+):
+    """The owner's ask lands after the worker has seen the job at the head of the line, and
+    before it takes a video of it: the job stays as asked, with no video started."""
+    del videos
+    asked: list[str] = []
+
+    def programs() -> Programs:  # the worker asks for these once it has the job in hand
+        if not asked:
+            asked.append(ask)
+            with closing(db.connect(paths.database)) as other:
+                getattr(found, ask)(other, job_id)
+        return Programs(("ffmpeg",), ("ffprobe",))
+
+    found = jobs.Jobs(
+        paths, programs, now=Clock(DAY), shrinker=stand, places=Places(root_of=lambda _: paths.root)
+    )
+    job_id = found.add(conn, "now")
+    found.start()
+    try:
+        assert found.wait(10)
+    finally:
+        found.stop()
+
+    assert asked == [ask]
+    assert job_state(conn, job_id) == state
+    assert stand.order == []
+    assert set(states(conn).values()) == {"waiting"}
+
+
 def test_a_video_a_crash_cut_short_twice_stops_being_tried(
     conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
 ):
@@ -293,6 +527,31 @@ def test_a_job_for_tonight_waits_for_the_night(
     found.wake()
     assert found.wait(10)
     assert job_state(conn, job_id) == "done"
+
+
+def test_a_job_for_tonight_keeps_to_the_nights_hours_as_they_are_now(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    """The night made shorter in Settings while a film is being worked on: it's put down at the
+    new end, as Jobs says it will be."""
+    found, clock, _told = worker
+    job_id = a_job_of(found, conn, videos, "tonight", "Concert 2018.mkv")
+    stand.plan["Concert 2018.mkv"] = ["wait"]
+    clock.moment = DAY.replace(hour=23, minute=5)
+    found.start()
+    assert stand.started.wait(10)
+
+    with conn:
+        conn.execute("INSERT INTO settings (key, value) VALUES ('night_end', '\"23:30\"')")
+    clock.moment = DAY.replace(hour=23, minute=45)
+    assert found.wait(10)
+
+    row = conn.execute("SELECT waiting_for FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    assert row["waiting_for"] == "the night (23:00)"
+    assert stand.order == ["Concert 2018.mkv"]
 
 
 def test_a_job_put_ahead_goes_first(
@@ -379,6 +638,88 @@ def test_run_now_resumes_a_paused_job_and_the_job_now_waits_next(
     assert line(conn) == [later, now]
     with pytest.raises(jobs.JobError):
         found.run_now(conn, 999)
+
+
+def test_run_now_starts_the_job_now_that_waits_for_its_night(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    del videos
+    found, clock, _told = worker
+    job_id = found.add(conn, "tonight")
+    found.start()
+    assert found.wait(10)
+    assert stand.order == []  # it's 14:00, and it waits for 23:00
+
+    clock.moment = DAY + timedelta(hours=1)
+    found.run_now(conn, job_id)
+    row = conn.execute(
+        "SELECT starts, now_since, waiting_for FROM jobs WHERE id = ?", (job_id,)
+    ).fetchone()
+    assert (row["starts"], row["now_since"]) == ("now", clock.moment.isoformat())
+    assert row["waiting_for"] is None  # not for the night any more
+    assert found.wait(10)
+
+    assert job_state(conn, job_id) == "done"
+    assert found.swapped_from(conn) is None  # no job was put aside for it
+
+
+def test_a_job_told_to_run_now_mid_video_works_on_past_the_nights_end(
+    conn: sqlite3.Connection,
+    videos: Path,
+    worker: tuple[jobs.Jobs, Clock, list[str]],
+    stand: Stand,
+):
+    """Asked as its night began, a video already taken up: that video isn't put down at the
+    night's end as a night job's would be."""
+    found, clock, _told = worker
+    job_id = a_job_of(found, conn, videos, "tonight", "Concert 2018.mkv")
+    stand.plan["Concert 2018.mkv"] = ["gate"]
+    clock.moment = DAY.replace(hour=23, minute=5)
+    found.start()
+    assert stand.started.wait(10)
+
+    found.run_now(conn, job_id)
+    clock.moment = DAY.replace(hour=7, minute=30) + timedelta(days=1)  # the night's over
+    threading.Event().wait(0.2)  # long enough for the worker to have asked whether to rest
+    stand.release.set()
+    assert found.wait(10)
+
+    assert job_state(conn, job_id) == "done"
+    assert stand.order == ["Concert 2018.mkv"]  # worked on once, never put down
+
+
+def test_run_now_resumes_the_job_now_when_it_was_paused_for_tonight(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    del videos
+    found, _clock, _told = worker
+    job_id = found.add(conn, "tonight")
+    found.pause(conn, job_id)
+
+    found.run_now(conn, job_id)
+
+    row = conn.execute("SELECT state, starts FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    assert (row["state"], row["starts"]) == ("waiting", "now")
+
+
+def test_a_job_for_tonight_run_now_keeps_when_and_swapping_back_forgets_it(
+    conn: sqlite3.Connection, videos: Path, worker: tuple[jobs.Jobs, Clock, list[str]]
+):
+    found, _clock, _told = worker
+    first = a_job_of(found, conn, videos, "now", "Concert 2018.mkv")
+    second = a_job_of(found, conn, videos, "tonight", "Garden.mp4")
+
+    def since(job_id: int) -> str | None:
+        return conn.execute("SELECT now_since FROM jobs WHERE id = ?", (job_id,)).fetchone()[0]
+
+    found.run_now(conn, second)
+    assert (since(first), since(second)) == (None, DAY.isoformat())
+
+    found.swap_back(conn)
+    assert since(second) is None  # for tonight again, as it was
 
 
 def test_swapping_back_puts_the_line_and_each_jobs_hours_as_they_were(

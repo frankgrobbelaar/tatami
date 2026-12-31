@@ -344,9 +344,10 @@ function WaitingMark({ job }: { job: JobSummary }) {
 }
 
 /** What a job waiting comes to, up to when it starts: how many videos and how long, or, once
- * begun, how far it got and what's left; and whether it runs nights only. While Tatami is still
- * reading some of its videos it says how many, in place of a time it doesn't know yet; and a job
- * whose videos all left it (moved, deleted, or shrunk already) says there's nothing left. */
+ * begun, how far it got and what's left (one video, when it was asked to end after it before
+ * another was run in its place); and whether it runs nights only. While Tatami is still reading
+ * some of its videos it says how many, in place of a time it doesn't know yet; and a job whose
+ * videos all left it (moved, deleted, or shrunk already) says there's nothing left. */
 function WaitingWords({ job }: { job: JobSummary }) {
   const mode = job.when === "tonight" ? "nights only" : "straight through";
   const reading = job.reading > 0 && (
@@ -373,6 +374,7 @@ function WaitingWords({ job }: { job: JobSummary }) {
       {job.state === "paused" && "Paused · "}
       <span className="font-mono">{job.done}</span> of{" "}
       <span className="font-mono">{job.videos}</span> done ·{" "}
+      {job.endsAfter !== null && "ends after one more video · "}
       {reading || (
         <>
           about <span className="font-mono">{about(job.workLeft)}</span> left
@@ -383,11 +385,14 @@ function WaitingWords({ job }: { job: JobSummary }) {
   );
 }
 
-/** What a finished job's tag says: what failed, that it was cancelled, or what it left alone; or
- * that nothing was left for it (every video it took in had gone, or was shrunk already). */
+/** What a finished job's tag says: what failed, that it was cancelled (or ended early, after the
+ * video it was on, as asked), or what it left alone; or that nothing was left for it (every
+ * video it took in had gone, or was shrunk already). */
 function endWords(job: JobSummary): string {
   if (job.failed > 0) return `${job.failed} didn't shrink`;
-  if (job.state === "cancelled") return `cancelled · ${job.done} of ${job.videos} done`;
+  if (job.state === "cancelled") {
+    return `${job.endedEarly ? "ended early" : "cancelled"} · ${job.done} of ${job.videos} done`;
+  }
   if (job.videos === 0) return "nothing left to shrink";
   return job.leftAlone > 0 ? `${job.leftAlone} left alone` : "none left alone";
 }

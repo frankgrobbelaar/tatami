@@ -47,6 +47,12 @@ class Moving(ApiModel):
     to: int
 
 
+class EndingAfter(ApiModel):
+    """The video a job is to end after: the one it's working on, as Jobs shows it."""
+
+    file: int
+
+
 class JobSummary(ApiModel):
     id: int
     title: str
@@ -71,6 +77,11 @@ class JobSummary(ApiModel):
     created_at: str
     started_at: str | None
     ended_at: str | None
+    # It ended once the video it was on was done, as the owner asked, the rest not started.
+    ended_early: bool
+    # The video a job in line ends after, by name, when asked to: `work_left` (and the job
+    # now's `finish`) are that video's alone, as no other of its videos will be started.
+    ends_after: str | None
 
 
 class StepNow(ApiModel):
@@ -330,6 +341,26 @@ def cancel(job_id: int, conn: Database, worker: Working) -> JobSummary:
     return _view(conn, worker).summary(job_id)
 
 
+@router.post("/jobs/{job_id}/end-after")
+def end_after(job_id: int, body: EndingAfter, conn: Database, worker: Working) -> JobSummary:
+    """The job ends once this video of its is done (the one it's working on), starting no
+    other; at once when that video is over already."""
+    _job(conn, job_id)
+    try:
+        worker.end_after(conn, job_id, body.file)
+    except jobs.JobError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    return _view(conn, worker).summary(job_id)
+
+
+@router.post("/jobs/{job_id}/keep-going")
+def keep_going(job_id: int, conn: Database, worker: Working) -> JobSummary:
+    """Takes back the ask to end after its video: the job carries on with the rest."""
+    _job(conn, job_id)
+    worker.keep_going(conn, job_id)
+    return _view(conn, worker).summary(job_id)
+
+
 @router.post("/jobs/{job_id}/move")
 def move(job_id: int, body: Moving, conn: Database, worker: Working) -> JobSummary:
     _job(conn, job_id)
@@ -342,7 +373,8 @@ def move(job_id: int, body: Moving, conn: Database, worker: Working) -> JobSumma
 
 @router.post("/jobs/{job_id}/run-now")
 def run_now(job_id: int, conn: Database, worker: Working) -> JobSummary:
-    """The job put in place of the job now, which waits next in line."""
+    """The job put in place of the job now, which waits next in line; or the job now itself,
+    waiting for its night, started now."""
     _job(conn, job_id)
     try:
         worker.run_now(conn, job_id)
@@ -478,6 +510,8 @@ class _View:
                 if each["state"] == "waiting"
                 and each["started_at"] is None
                 and key(each["path"]) in unread
+                # asked to end after a video: the others won't start, read or not
+                and row["ends_after"] in (None, each["id"])
             )
             self.reading[row["id"]] = reading
             if row["state"] == "paused" or reading or cursor is None:
@@ -497,10 +531,15 @@ class _View:
         return [jobs.file_work(row, self.live) for row in self.files[job_id]]
 
     def _left(self, job_id: int) -> float:
+        """The work a job has left: every video's not yet over, or, asked to end after one,
+        that video's alone."""
         works = self.works(job_id)
         factor = timeline.correction(works)
+        only = self.row(job_id)["ends_after"]
         total = 0.0
         for work in works:
+            if only is not None and work.id != only:
+                continue
             if self.live is not None and self.live.file_id == work.id:
                 total += self._live_left(work, factor)
             else:
@@ -555,6 +594,21 @@ class _View:
             created_at=row["created_at"],
             started_at=row["started_at"],
             ended_at=row["ended_at"],
+            ended_early=row["state"] == "cancelled" and row["ends_after"] is not None,
+            ends_after=self._ends_after(row),
+        )
+
+    def _ends_after(self, row: sqlite3.Row) -> str | None:
+        """The name of the video a job in line is to end after, when asked to."""
+        if row["ends_after"] is None or row["state"] not in ("waiting", "running", "paused"):
+            return None
+        return next(
+            (
+                PureWindowsPath(each["path"]).name
+                for each in self.files[row["id"]]
+                if each["id"] == row["ends_after"]
+            ),
+            None,
         )
 
     def now(self, job_id: int) -> JobNow:
@@ -580,6 +634,7 @@ class _View:
         if row["state"] == "paused":
             return None
         starts: timeline.Starts = "tonight" if row["starts"] == "tonight" else "now"
+        since = jobs.moment(row["now_since"])  # made for tonight, told to run now then
         rows = self.files[job_id]
         paused = float(row["paused_for"] or 0.0)
         stopped = 0.0
@@ -590,11 +645,11 @@ class _View:
                 for start, end in cast("list[list[str]]", json.loads(each["runs"])):
                     begun, over = jobs.moment(start), jobs.moment(end)
                     if begun is not None and over is not None:
-                        worked += moved.job_seconds(begun, over, starts, self.hours)
+                        worked += moved.job_seconds(begun, over, starts, self.hours, since)
             live = self.live
             if live is not None and live.job_id == job_id:
-                worked += moved.job_seconds(live.began, self.now_at, starts, self.hours)
-            available = moved.job_seconds(began, self.now_at, starts, self.hours)
+                worked += moved.job_seconds(live.began, self.now_at, starts, self.hours, since)
+            available = moved.job_seconds(began, self.now_at, starts, self.hours, since)
             stopped = max(available - worked - paused, 0.0)
         left = [work for work, each in zip(works, rows, strict=True) if each["state"] == "left"]
         # Videos added to its folders since it began (tatami/following.py): more to do.
@@ -689,10 +744,13 @@ class _View:
             if work is not None:
                 left = self._live_left(work, factor)
                 running = timeline.Running(live.file_id, live.began, left)
+        only = self.row(job_id)["ends_after"]  # asked to end after it: no other is planned
         planned = [
             (work.id, timeline.file_left(work, factor))
             for work, row in zip(works, rows, strict=True)
-            if row["state"] == "waiting" and (live is None or live.file_id != work.id)
+            if row["state"] == "waiting"
+            and (live is None or live.file_id != work.id)
+            and (only is None or work.id == only)
         ]
         found = timeline.nights(
             runs=runs,

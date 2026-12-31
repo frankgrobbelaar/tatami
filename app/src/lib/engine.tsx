@@ -637,6 +637,11 @@ export interface JobSummary {
   createdAt: string;
   startedAt: string | null;
   endedAt: string | null;
+  /** It ended once the video it was on was done, as asked, with the rest not started. */
+  endedEarly: boolean;
+  /** The video a job in line ends after, by name, when asked to: `workLeft` and `finish` are
+   * that video's alone, as no other of its videos will be started. */
+  endsAfter: string | null;
 }
 
 export type FileStep = "measuring" | "shrinking" | "checking" | "swapping";
@@ -761,7 +766,10 @@ export function useLookAtJobs() {
 }
 /** Starts a job from the ticks and choices: `start.mutate({ path: "/jobs", body: { when } })`. */
 export const useStartJob = () => useEngineAction<JobSummary>(["/jobs", "/sources", "/plan"]);
-/** Pauses, resumes, cancels or runs a job again: `act.mutate({ path: "/jobs/7/pause" })`. */
+/** Pauses, resumes, cancels or runs a job again: `act.mutate({ path: "/jobs/7/pause" })`; sets
+ * it to end after the video it's on (`{ path: "/jobs/7/end-after", body: { file: 129 } }`) or
+ * takes that back ("/jobs/7/keep-going"); and starts the job now that waits for its night, or
+ * runs one in place of the job now ("/jobs/7/run-now"). */
 export const useJobAction = () => useEngineAction<JobSummary>(["/jobs", "/sources", "/plan"]);
 /** Forgets finished jobs' records, keeping the last day's, week's or month's, or none:
  * `clear.mutate({ path: "/jobs/clear", body: { keep: "week" } })`. Videos never change. */

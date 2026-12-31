@@ -184,4 +184,11 @@ MIGRATIONS: Final[tuple[str, ...]] = (
     ALTER TABLE searches ADD COLUMN tried_by TEXT;       -- the Tatami that tried: "0.5.0"
     ALTER TABLE searches ADD COLUMN tried_at TEXT;
     """,
+    # 7. Two things the owner asks of a job: to end once the video it's on is done (it ends
+    # after that one, and starts no other), and to run now though it was made for tonight (when
+    # that was, so the hours before it count as a night job's in why its finish moved).
+    """
+    ALTER TABLE jobs ADD COLUMN ends_after INTEGER;  -- the job_files id it ends after
+    ALTER TABLE jobs ADD COLUMN now_since TEXT;      -- it was for tonight till then
+    """,
 )

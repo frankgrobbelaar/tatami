@@ -47,6 +47,16 @@ def test_a_job_for_now_may_work_every_second_and_one_for_tonight_only_at_night()
     assert moved.job_seconds(at(22, 10), at(22, 15), "tonight", NIGHT) == 0.0
 
 
+def test_a_job_for_tonight_told_to_run_now_could_work_only_at_night_till_then():
+    began, told = at(21, 23), at(23, 14)  # Monday 23:00; told to run now on Wednesday at 14:00
+    two_nights = 16 * 60 * MINUTE
+
+    assert moved.job_seconds(began, at(23, 15), "now", NIGHT, told) == two_nights + 60 * MINUTE
+    assert moved.job_seconds(began, at(22, 3), "now", NIGHT, told) == 4 * 60 * MINUTE  # before
+    assert moved.job_seconds(at(23, 14, 30), at(23, 15), "now", NIGHT, told) == 30 * MINUTE
+    assert moved.job_seconds(began, at(23, 15), "tonight", NIGHT, told) == two_nights  # put back
+
+
 def test_nothing_much_moved_says_nothing():
     assert moved.why(Moved(paused=9 * MINUTE, slower=-5 * MINUTE, work=60 * MINUTE)) is None
 

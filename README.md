@@ -77,6 +77,11 @@ The nights' timeline draws each video as a block: done, now, or planned. Tatami 
 last night it said 8 h 00, and it took 7 h 52. Each video is shrunk a few minutes at a time, so if
 the PC stops or the night ends, the next night carries on from the same piece.
 
+Jobs wait in line. Drag one to change the order, or Run now to put it in place of the job
+running. The job running can be paused, cancelled, or told to end after the video it's on: that
+video is finished and put in place, and the rest wait for Run again. A job waiting for its night
+can be started now instead.
+
 ![A finished video: the same moment before and after, its quality score, what it saved, the checks it passed, and Put back](docs/readme/card.png)
 
 ### 4. See what each video kept

@@ -40,3 +40,10 @@ with made-up data, drawn by `app/src/features/shrink/languages-screens.test.tsx`
 again: `node scripts/readme-pictures.mjs --screens app/src/features/shrink/languages-screens.test.tsx
 --out <folder> --theme sumi`, then copy `languages-<screen>-sumi-<scheme>.png` here as
 `<screen>-<scheme>.png`.
+
+[controls.html](controls.html) is the job now's controls (2026-12-31), drawn after they were
+built for the same reason: the job's menu with End after this video, the job ending after the
+video it's on with Keep going, Done with a job that ended early, and a job waiting for its night
+with Start now, in Sumi dark and light, its pictures in [controls/](controls/). They're drawn by
+`app/src/features/jobs/controls-screens.test.tsx` and taken again the same way, from
+`controls-<screen>-sumi-<scheme>.png`.

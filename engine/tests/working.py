@@ -46,14 +46,16 @@ class Stand:
     """Stands in for shrink.shrink: reports its steps, stops when asked, and does as `plan`
     says for each video (by name): "done", "hold" (open elsewhere), "room", "tools" (its extra
     layer's tool not here yet), "wait" (till
-    stopped), "lost" (left alone after its check, as its look fell short), "fail" (an error
-    while shrinking) or "retry" (made again after its check, then waiting till stopped).
+    stopped), "gate" (done once `release` is set, or stopped before), "lost" (left alone after
+    its check, as its look fell short), "fail" (an error while shrinking) or "retry" (made again
+    after its check, then waiting till stopped).
     `before` is called with each video's name as its shrink starts."""
 
     def __init__(self) -> None:
         self.plan: dict[str, list[str]] = {}
         self.order: list[str] = []
         self.started = threading.Event()
+        self.release = threading.Event()  # lets a "gate" video go on to be done
         self.before: Callable[[str], None] = lambda _name: None
         self.work: dict[Step, float] = {}  # what one copy of a video is worth, a step
 
@@ -85,6 +87,12 @@ class Stand:
             while not stop():
                 threading.Event().wait(0.01)
             raise Stopped
+        if action == "gate":
+            self.started.set()
+            while not self.release.is_set():
+                if stop():
+                    raise Stopped
+                threading.Event().wait(0.01)
         if action == "hold":
             return Outcome(path, in_use(), before)
         if action == "room":

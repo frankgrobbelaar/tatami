@@ -17,6 +17,7 @@ import {
   at,
   CARD,
   CONCERTS_JOB,
+  ENDING,
   FAMILY_JOB,
   JOBS,
   JOBS_NOW,
@@ -26,6 +27,7 @@ import {
   RECORDINGS_VIDEOS,
   SHRINK_NOW,
   TAPES,
+  TRIPS_JOB,
   WAITING,
 } from "@/test/shrinking";
 import { leftOutWords } from "./file-card";
@@ -479,6 +481,107 @@ describe("JobsPage", () => {
 
     await waitFor(() => expect(sent(fetch, "POST", "/jobs/7/cancel")).toBe(1));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("ends the job after the video it's on, when asked from its menu", async () => {
+    const fetch = engine({ "POST /jobs/7/end-after": null });
+    renderJobs();
+
+    press(await screen.findByRole("button", { name: "More for this job" }));
+    (await screen.findByRole("menuitem", { name: "End after this video" })).click();
+
+    await waitFor(() => expect(sent(fetch, "POST", "/jobs/7/end-after")).toBe(1));
+    // The video it meant, as the screen showed it: the engine may be on the next by then.
+    expect(sentBodies(fetch, "POST", "/jobs/7/end-after")).toEqual([{ file: 129 }]);
+    expect(sent(fetch, "POST", "/jobs/7/cancel")).toBe(0);
+  });
+
+  it("says a job is ending after its video, and when, and keeps it going when asked", async () => {
+    const fetch = engine({ "/jobs": { ...JOBS, now: ENDING }, "POST /jobs/7/keep-going": null });
+    renderJobs();
+
+    const now = await screen.findByRole("region", { name: "Now" });
+    expect(now).toHaveTextContent("Ends today about 01:40");
+    expect(now).not.toHaveTextContent("Done today");
+    expect(now).toHaveTextContent("7 min of work left");
+    expect(within(now).getByRole("status")).toHaveTextContent(
+      "Ending after Concert 2018.mkv. The rest stay as they are, and Run again takes them later.",
+    );
+    press(within(now).getByRole("button", { name: "More for this job" }));
+    await screen.findByRole("menuitem", { name: "Cancel…" });
+    expect(screen.queryByRole("menuitem", { name: "End after this video" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+    fireEvent.click(await within(now).findByRole("button", { name: "Keep going" }));
+    await waitFor(() => expect(sent(fetch, "POST", "/jobs/7/keep-going")).toBe(1));
+  });
+
+  it("offers to end after a video only while one is being worked on", async () => {
+    engine({ "/jobs": { ...JOBS, now: PAUSED } });
+    renderJobs();
+
+    press(await screen.findByRole("button", { name: "More for this job" }));
+    await screen.findByRole("menuitem", { name: "Cancel…" });
+    expect(screen.queryByRole("menuitem", { name: "End after this video" })).toBeNull();
+  });
+
+  it("says so when the job couldn't be set to end after its video", async () => {
+    engine(); // the engine answers 404
+    renderJobs();
+
+    press(await screen.findByRole("button", { name: "More for this job" }));
+    (await screen.findByRole("menuitem", { name: "End after this video" })).click();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Tatami couldn't set the job to end after this video.",
+    );
+  });
+
+  it("says a job in line ends after one more video, when asked to before another was run", async () => {
+    engine({ "/jobs": { ...JOBS, next: [{ ...ENDING, id: 12 }, TAPES] } });
+    renderJobs();
+
+    const next = await screen.findByRole("region", { name: "Next" });
+    const [ending, tapes] = within(next).getAllByRole("listitem");
+    expect(ending).toHaveTextContent(
+      "128 of 312 done · ends after one more video · about 5 min left · nights only",
+    );
+    expect(tapes).not.toHaveTextContent("ends after");
+  });
+
+  it("says a job that ended after its video ended early, in Done and on its card", async () => {
+    engine({
+      "/jobs": { ...JOBS, done: [{ day: "2026-12-17", jobs: [TRIPS_JOB] }] },
+      "/jobs/3": { ...TRIPS_JOB, files: [] },
+    });
+    renderJobs();
+
+    const done = await screen.findByRole("region", { name: "Done" });
+    const row = within(done).getByRole("button");
+    expect(row).toHaveTextContent("64 GB to 51 GB");
+    expect(row).toHaveTextContent("ended early · 3 of 20 done");
+    row.click();
+    const job = await screen.findByRole("dialog", { name: "F:\\Trips to replace, kept 7 days" });
+    expect(job).toHaveTextContent("20 videos · 3 done · ended early");
+  });
+
+  it("starts the job now that waits for its night, when asked", async () => {
+    vi.setSystemTime(new Date(SHRINK_NOW.getTime() + 10 * 60_000));
+    const fetch = engine({ "/jobs": { ...JOBS, now: WAITING }, "POST /jobs/7/run-now": null });
+    renderJobs();
+
+    const now = await screen.findByRole("region", { name: "Tonight" });
+    fireEvent.click(within(now).getByRole("button", { name: "Start now" }));
+
+    await waitFor(() => expect(sent(fetch, "POST", "/jobs/7/run-now")).toBe(1));
+  });
+
+  it("offers Start now only to a job that waits for its night", async () => {
+    engine({ "/jobs": { ...JOBS, now: { ...NOW, waitingFor: "room on D:" } } });
+    renderJobs();
+
+    await screen.findByRole("region", { name: "Now" });
+    expect(screen.queryByRole("button", { name: "Start now" })).toBeNull();
   });
 
   it("waits for the night, and says it starts by itself", async () => {
